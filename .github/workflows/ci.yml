@@ -23,7 +23,7 @@ jobs:
         run: agenteval-bench tiered --phase expanded --strict-ledger --out tiered-expanded-report.json
       - name: Upload expanded report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tiered-expanded-report
           path: tiered-expanded-report.json
