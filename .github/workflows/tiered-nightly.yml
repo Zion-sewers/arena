@@ -24,7 +24,7 @@ jobs:
         run: agenteval-bench tiered --phase nightly --mutants 8 --out tiered-nightly-report.json
       - name: Upload nightly report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tiered-nightly-report
           path: tiered-nightly-report.json
