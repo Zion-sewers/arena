@@ -109,13 +109,13 @@ jobs:
           echo "no previous completed run: first run, starting at version 1"
       - name: Download corpus (when supplied)
         if: inputs.corpus-artifact
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.corpus-artifact }}
           path: corpus-in
       - name: Download candidate outputs (when supplied)
         if: inputs.candidate-artifact
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.candidate-artifact }}
           path: candidate-out
