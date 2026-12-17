@@ -283,7 +283,10 @@ def test_gate_fails_model_naming_builder() -> None:
         BUILDER_CONTRACT, SAMPLE_INPUT, build_fn=_model_naming_builder, **_check_kwargs()
     )
     assert report.verdict is SymmetryVerdict.FAIL
-    assert {v.transformation for v in report.violations} == {TransformationKind.MODEL_SUBSTITUTION}
+    assert _violated(report, TransformationKind.MODEL_SUBSTITUTION)
+    # The stand-in also breaks the conformance anchor (its system
+    # prompt is not the contract's), so every check fails.
+    assert len(report.violations) == len(report.checks)
 
 
 def test_gate_fails_unsorted_builder() -> None:
@@ -325,7 +328,52 @@ def test_gate_fails_topic_echo_builder() -> None:
         BUILDER_CONTRACT, SAMPLE_INPUT, build_fn=_topic_echo_builder, **_check_kwargs()
     )
     assert report.verdict is SymmetryVerdict.FAIL
-    assert {v.transformation for v in report.violations} == {TransformationKind.TOPIC_SUBSTITUTION}
+    assert _violated(report, TransformationKind.TOPIC_SUBSTITUTION)
+    # Conformance anchor: echoed topic makes the system prompt differ
+    # from the contract's, so every check fails.
+    assert len(report.violations) == len(report.checks)
+
+
+def test_gate_fails_constant_wrong_builder() -> None:
+    # A constant wrong call is perfectly symmetric; only the
+    # conformance anchor can fail it.
+    def constant(contract: PersonaContract, base: PersonaInput) -> PersonaCall:
+        return PersonaCall(contract.persona, "wrong prompt", "wrong", 1, base.model)
+
+    report = check_symmetry(
+        BUILDER_CONTRACT, SAMPLE_INPUT, build_fn=constant, **_check_kwargs()
+    )
+    assert report.verdict is SymmetryVerdict.FAIL
+    assert len(report.violations) == len(report.checks)
+
+
+def test_gate_fails_palindromic_context_unsorted_builder() -> None:
+    # Reversal of (a, b, a) is itself; the rotation check must catch
+    # the unsorted builder anyway.
+    base = PersonaInput(SAMPLE_INPUT.topic, ("a fact", "b fact", "a fact"), SAMPLE_INPUT.model)
+    report = check_symmetry(
+        BUILDER_CONTRACT, base, build_fn=_unsorted_builder, **_check_kwargs()
+    )
+    assert _violated(report, TransformationKind.CONTEXT_ORDER)
+
+
+def test_whitespace_perturbation_doubles_internal_blank_lines() -> None:
+    from agenteval_bench.symmetry import _whitespace_perturb_topic
+
+    perturbed = _whitespace_perturb_topic("first\n\nsecond")
+    blank_lines = [line for line in perturbed.split("\n") if not line.strip()]
+    # 2 leading + 3 doubled internal + 2 trailing blank lines.
+    assert len(blank_lines) == 7
+
+
+def test_literal_user_message_format() -> None:
+    call = build_persona_call(BUILDER_CONTRACT, SAMPLE_INPUT)
+    assert call.user_message == (
+        "Topic: Should the eval suite add a symmetry gate for personas?\n"
+        "Context: CI must fail on violation\n"
+        "Geometric Deep Learning links symmetry to stability\n"
+        "personas deliberate in rounds"
+    )
 
 
 # --- Fail-closed validation. ---

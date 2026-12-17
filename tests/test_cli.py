@@ -359,3 +359,10 @@ def test_symmetry_cli_writes_json_report(monkeypatch, capsys, tmp_path):
         "dreamer",
     ]
     assert all(p["violations"] == [] for p in payload["personas"])
+
+def test_symmetry_cli_refuses_unknown_args(monkeypatch, capsys):
+    # A mistyped flag must not silently run the gate and exit 0.
+    code, _out, err = _run(["symmetry", "--otu", "report.json"], monkeypatch, capsys)
+    assert code == 2
+    assert "no arguments besides --out" in err
+

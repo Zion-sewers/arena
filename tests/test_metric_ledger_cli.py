@@ -2351,6 +2351,24 @@ def test_growth_scan_catches_integer_format_mutations(monkeypatch, capsys):
             _assert_stdout_covered(out + mutated_line, "simpson", patterns)
 
 
+def test_symmetry_scans_persona_count(monkeypatch, capsys):
+    # arena#52 rebase: symmetry prints per-persona PASS/FAIL lines and
+    # one exact count (personas passing / personas registered). The
+    # count is a declared component of the gate verdict, not a soft
+    # metric; any other rendered number fails the scan.
+    code, out, _ = _run(["symmetry"], monkeypatch, capsys)
+    assert code == 0, out
+    assert "verdict: PASS" in out
+    _assert_stdout_covered(
+        out,
+        "symmetry",
+        [
+            (r"^verdict: (?:PASS|FAIL) \(\d+/\d+ personas pass\)$",
+             None, "exact passing-persona count (declared component)"),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2378,6 +2396,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("prespec", None): "test_prespec_scans_review_gate",
     ("register-analysis-plan", None): "test_register_analysis_plan_scans_nothing_numeric",
     ("bugsmith", None): "test_bugsmith_scans_validated_share",
+    ("symmetry", None): "test_symmetry_scans_persona_count",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
     ("snapshot", "show"): "test_snapshot_show_audits_pass_rate",
     ("snapshot", "compare"): "test_snapshot_compare_audits_pass_rate",
