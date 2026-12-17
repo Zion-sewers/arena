@@ -54,6 +54,10 @@ src/agenteval_bench/
   decision.py     # Decision system: evidence -> uncertainty -> threshold -> action
                   #   (Dimension/RiskLevel/DecisionAction, Wilson intervals, decide)
   decision_demo.py # Seeded end-to-end demo of the decision system
+  symmetry.py     # Persona symmetry gate: declared symmetry contracts per
+                  #   persona (PersonaContract, check_symmetry;
+                  #   INVARIANT / EQUIVARIANT; violations fail the gate)
+  symmetry_demo.py # Seeded end-to-end demo of the symmetry gate
   validity.py     # Measurement validity: every metric carries a reliability
                   #   column (ValidityGrade, validate_proxy, ValidityReport)
   validity_demo.py # Seeded end-to-end demo of measurement validity
@@ -156,6 +160,7 @@ docs/             # Specifications, archive, roadmap references
 | `ShipVerdict`        | OEC + guardrails + trust gates (SRM, A/A, replication); SHIP only when all pass. |
 | `ReviewGateReport`   | Analysis pre-specification: 10-question gate over a finding vs its registered plan; CONFIRMED / EXPLORATORY_ONLY / REFUSED. |
 | `Selection`          | /diverge selection record: winner vs conventional scores, margin, closed outcome, reason from measured facts; only a token-level-diverse selection graded under the canonical policy with a non-overconfident p may decide on high stakes. |
+| `SymmetryReport`   | Persona symmetry gate: each persona declares its symmetry contract (model substitution / whitespace / context order invariant, topic substitution equivariant); violations FAIL with the transformation named. |
 | `cli.main`           | Parse argv, load suite, build replay `agent_fn`, print summary + gate. |
 
 ### 4.3 Data-flow diagram
@@ -263,6 +268,7 @@ table:
 | `diverge` | selection made | bad input | refused (paraphrase set / overconfident p / single sample on high stakes) | — |
 | `perturb` | STABLE | UNSTABLE | UNMEASURED (a regime is missing a recording or a recorded input) | bad input / bad policy / recording answers the wrong input |
 | `register-design` | registered | — | bad input | — |
+| `symmetry` | all personas pass | violation | bad input | — |
 
 > The `compare` and `report` subcommands described in earlier drafts are **`planned`**
 > (see §9) and are **not** implemented in v0.1.0; invoking an unknown command exits `1`.
@@ -326,6 +332,7 @@ print(result.summary())
 | OEC ship gate (OEC + guardrails + trust gates) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | Analysis pre-specification (10-question review gate) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | Anti-mode-collapse /diverge (5 candidates + p_conventional) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
+| Persona symmetry gate (declared contracts per persona; violations fail the gate) | ✅ shipped (CLI + CI demo; live ritual sync-tested only) | v0.1.0  |
 | Perturbation stability (clean / light / adversarial triple-regime) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | CLI `run` + CI gate    | ✅ shipped  | v0.1.0         |
 | Golden replay suites   | ✅ shipped  | v0.1.0         |
