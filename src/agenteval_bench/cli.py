@@ -2060,6 +2060,9 @@ def cmd_symmetry(args: list[str]) -> int:
     )
 
     args, out = _flag(args, "--out")
+    if args:
+        print(f"Error: symmetry takes no arguments besides --out, got {args}", file=sys.stderr)
+        return 2
     reports = check_all_personas(SAMPLE_INPUT)
     lines = ["Persona symmetry gate (arena#52):"]
     for report in reports:

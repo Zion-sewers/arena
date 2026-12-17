@@ -311,8 +311,12 @@ BuildFn = Callable[[PersonaContract, PersonaInput], PersonaCall]
 
 
 def _whitespace_perturb_topic(topic: str) -> str:
-    """Add trailing spaces to every line and blank lines at both ends."""
-    return "\n\n" + "\n".join(line + "   " for line in topic.split("\n")) + "\n\n"
+    """Trailing spaces per line, blank lines at both ends, and every
+    internal blank-line run doubled (the declared contract claims
+    invariance to doubled blank lines, so the perturbation must
+    actually produce them)."""
+    doubled = topic.replace("\n\n", "\n\n\n\n")
+    return "\n\n" + "\n".join(line + "   " for line in doubled.split("\n")) + "\n\n"
 
 
 def apply_transformation(
@@ -441,6 +445,17 @@ def check_symmetry(
     if not isinstance(base, PersonaInput):
         raise TypeError(f"base must be a PersonaInput, got {base!r}")
     base_call = build_fn(contract, base)
+    # Conformance anchor: symmetry alone cannot catch a builder that
+    # returns a constant wrong call (it is perfectly symmetric). The
+    # base call must conform to the contract and the input model;
+    # non-conformance fails every declared check.
+    conforms = (
+        isinstance(base_call, PersonaCall)
+        and base_call.persona is contract.persona
+        and base_call.system_prompt == contract.system_prompt
+        and base_call.max_tokens == contract.max_tokens
+        and base_call.model == base.model
+    )
     checks: list[SymmetryCheck] = []
     violations: list[SymmetryViolation] = []
     for declared in contract.symmetries:
@@ -450,7 +465,12 @@ def check_symmetry(
             if transformation is TransformationKind.MODEL_SUBSTITUTION:
                 alt = apply_transformation(transformation, base, alternate_model=alternate_model)
                 alt_call = build_fn(contract, alt)
-                passed = _payload(alt_call) == _payload(base_call)
+                passed = (
+                    conforms
+                    and alt_call.persona is contract.persona
+                    and alt_call.model == alternate_model
+                    and _payload(alt_call) == _payload(base_call)
+                )
                 detail = (
                     "payload identical across models" if passed else "payload differs across models"
                 )
@@ -459,7 +479,18 @@ def check_symmetry(
             else:
                 alt = apply_transformation(transformation, base)
                 alt_call = build_fn(contract, alt)
-                passed = alt_call == base_call
+                passed = conforms and alt_call == base_call
+                if transformation is TransformationKind.CONTEXT_ORDER:
+                    # Reversal is vacuous on palindromic item sequences
+                    # (a, b, a); a rotation is not. Check both.
+                    items = base.context_items
+                    rotated = items[1:] + items[:1] if len(items) > 1 else items
+                    rot_call = build_fn(
+                        contract, PersonaInput(base.topic, rotated, base.model)
+                    )
+                    if rot_call != base_call:
+                        passed = False
+                        alt_call = rot_call
                 detail = (
                     f"call identical after {transformation.value}"
                     if passed
@@ -472,7 +503,9 @@ def check_symmetry(
             alt_call = build_fn(contract, alt)
             expected_message = _format_user_message(alternate_topic, base.context_items)
             passed = (
-                alt_call.user_message == expected_message
+                conforms
+                and alt_call.persona is contract.persona
+                and alt_call.user_message == expected_message
                 and alt_call.system_prompt == base_call.system_prompt
                 and alt_call.max_tokens == base_call.max_tokens
                 and alt_call.model == base_call.model
