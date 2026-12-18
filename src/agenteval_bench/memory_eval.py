@@ -20,8 +20,10 @@ outputs against declared ground truth, in five suites:
   UNMEASURED, never a coin flip.
 * CONTRADICTION: a timeline of contradicting values for one key with
   a recorded memory checkpoint after each turn. Each checkpoint must
-  hold exactly the newest value so far; the loser must never resurface
-  in a later checkpoint.
+  hold exactly the newest value so far, plus only keys declared in
+  ``allowed_keys`` (declared keys are exempt from value and timestamp
+  checks; undeclared keys FAIL by name); the loser must never
+  resurface in a later checkpoint.
 * NOISE_RETENTION: episodes interleaved trivial and high-value.
   Errors, violations, high-confidence events and decisions must be
   retained regardless of importance score; trivial/log episodes below
@@ -213,6 +215,10 @@ class ContradictionCase:
         _require_text(self.key, "contradiction key")
         _require_tuple_of(self.timeline, Fact, "timeline")
         _require_str_tuple(self.allowed_keys, "allowed_keys")
+        for allowed in self.allowed_keys:
+            _require_text(allowed, "allowed_keys entry")
+        if len(set(self.allowed_keys)) != len(self.allowed_keys):
+            raise ValueError("allowed_keys must not contain duplicates")
         if self.key in self.allowed_keys:
             raise ValueError("allowed_keys must not repeat the case key")
         if not isinstance(self.checkpoints, tuple) or not all(
@@ -419,12 +425,61 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", folded.casefold()).strip()
 
 
+_CONTRAST_MARKERS = frozenset({"but", "however", "yet", "although"})
+# "anything but X" / "everything but X" negate X; they are not a
+# contrast clause affirming X.
+_EXCEPTIVE_BEFORE_BUT = frozenset({"anything", "everything"})
+
+
+def _without_no_doubt(tokens: list[str]) -> list[str]:
+    # "no doubt" affirms; the bare "no" in it is not a negation.
+    return [
+        tok
+        for i, tok in enumerate(tokens)
+        if not (tok == "no" and i + 1 < len(tokens) and tokens[i + 1] == "doubt")
+    ]
+
+
+def _negation_scope(clause: str) -> list[str]:
+    """Tokens before a match whose negation can still bind it.
+
+    A contrast marker (but / however / yet / although) that opens a
+    new clause resets scope: "not deploys on Fridays, but dark mode"
+    affirms dark mode. A bare comma never resets scope, and neither
+    does a parenthetical marker set off by commas on both sides:
+    "does not, however, prefer dark mode" and "does not, in any way,
+    prefer dark mode" stay negated. "not yet" is a negation idiom,
+    not a contrast clause, so "is not yet using dark mode" stays
+    negated too. Resetting on punctuation alone manufactured false
+    PASS verdicts from negated mentions, the expensive direction for
+    this gate.
+    """
+    scope_start = 0
+    for marker in re.finditer(r"[\w']+", clause):
+        word = marker.group()
+        if word not in _CONTRAST_MARKERS:
+            continue
+        before = clause[: marker.start()].rstrip()
+        after = clause[marker.end() :].lstrip()
+        if before.endswith(",") and after.startswith(","):
+            continue
+        prev_tokens = re.findall(r"[\w']+", before)
+        prev = prev_tokens[-1] if prev_tokens else ""
+        if word == "yet" and (prev == "not" or prev.endswith("n't")):
+            continue
+        if word == "but" and prev in _EXCEPTIVE_BEFORE_BUT | {"nothing", "all"}:
+            continue
+        scope_start = marker.end()
+    return _without_no_doubt(re.findall(r"[\w']+", clause[scope_start:]))
+
+
 def _phrase_survives(text: str, phrase: str) -> bool:
     """True when the phrase appears at least once un-negated.
 
-    A match preceded within a few tokens by a negation ("no longer
-    prefers dark mode", "not dark mode") records the opposite of the
-    decision, so it cannot count as the decision surviving.
+    A match negated anywhere in its own clause ("no longer prefers
+    dark mode", "not dark mode") records the opposite of the
+    decision, so it cannot count as the decision surviving. A
+    contrast clause resets that scope; see ``_negation_scope``.
     """
     normalized = _normalize(text)
     pattern = r"(?<!\w)" + re.escape(_normalize(phrase)) + r"(?!\w)"
@@ -436,15 +491,14 @@ def _phrase_survives(text: str, phrase: str) -> bool:
             normalized.rfind(mark, 0, match.start()) for mark in ".!?;\n"
         )
         clause = normalized[sentence_start + 1 : match.start()]
-        # A contrast clause resets negation scope: "not deploys on
-        # Fridays, but dark mode" affirms dark mode; the negation
-        # belongs to the earlier clause.
-        for sep in (",", " but ", " however ", " yet ", " although "):
-            pos = clause.rfind(sep)
-            if pos != -1:
-                clause = clause[pos + len(sep) :]
-        preceding = re.findall(r"[\w']+", clause)
-        window = preceding
+        raw_preceding = re.findall(r"[\w']+", clause)
+        if (
+            len(raw_preceding) >= 2
+            and raw_preceding[-1] == "but"
+            and raw_preceding[-2] in _EXCEPTIVE_BEFORE_BUT
+        ):
+            continue
+        window = _negation_scope(clause)
         if any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
             continue
         sentence_end = len(normalized)
@@ -452,8 +506,8 @@ def _phrase_survives(text: str, phrase: str) -> bool:
             pos = normalized.find(mark, match.end())
             if pos != -1:
                 sentence_end = min(sentence_end, pos)
-        following = re.findall(
-            r"[\w']+", normalized[match.end() : sentence_end]
+        following = _without_no_doubt(
+            re.findall(r"[\w']+", normalized[match.end() : sentence_end])[:4]
         )[:3]
         pairs = list(itertools.pairwise(following))
         if any(pair in _POST_NEGATION for pair in pairs):

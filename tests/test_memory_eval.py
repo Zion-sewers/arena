@@ -461,7 +461,10 @@ def test_contradiction_undeclared_key_invented_fails() -> None:
             (Fact("theme", "light", 5), Fact("cadence", "weekly", 2)),
         ),
     )
-    assert check_contradiction(invented).verdict is MemoryVerdict.FAIL
+    invented_result = check_contradiction(invented)
+    assert invented_result.verdict is MemoryVerdict.FAIL
+    # FAIL by name: the violation must name the invented key.
+    assert any("'cadence'" in v for v in invented_result.violations)
     declared = ContradictionCase(
         key="theme",
         timeline=timeline,
@@ -469,6 +472,35 @@ def test_contradiction_undeclared_key_invented_fails() -> None:
         allowed_keys=("cadence",),
     )
     assert check_contradiction(declared).verdict is MemoryVerdict.PASS
+    with pytest.raises(ValueError):
+        ContradictionCase(
+            key="theme",
+            timeline=timeline,
+            checkpoints=invented.checkpoints,
+            allowed_keys=("cadence", "cadence"),
+        )
+    with pytest.raises(ValueError):
+        ContradictionCase(
+            key="theme",
+            timeline=timeline,
+            checkpoints=invented.checkpoints,
+            allowed_keys=("",),
+        )
+
+
+def test_contradiction_allowed_keys_through_json_boundary() -> None:
+    case = memory_case_from_json(
+        '{"name": "x", "contradiction": {"key": "theme", '
+        '"timeline": [{"key": "theme", "value": "dark", "timestamp": 1}, '
+        '{"key": "theme", "value": "light", "timestamp": 5}], '
+        '"checkpoints": [[{"key": "theme", "value": "dark", "timestamp": 1}], '
+        '[{"key": "theme", "value": "light", "timestamp": 5}, '
+        '{"key": "cadence", "value": "weekly", "timestamp": 2}]], '
+        '"allowed_keys": ["cadence"]}}'
+    )
+    assert case.contradiction is not None
+    assert case.contradiction.allowed_keys == ("cadence",)
+    assert check_contradiction(case.contradiction).verdict is MemoryVerdict.PASS
 
 
 def test_contrast_clause_resets_negation_scope() -> None:
@@ -484,6 +516,31 @@ def test_contrast_clause_resets_negation_scope() -> None:
         SummarizationCase("User does not prefer dark mode.", decisions)
     )
     assert result.verdict is MemoryVerdict.FAIL
+
+
+def test_parenthetical_and_idiom_negation_still_binds() -> None:
+    # Regression: resetting negation scope on any comma or contrast
+    # word manufactured PASS from these negated mentions. A bare
+    # comma, a parenthetical marker, "not yet", and "anything but"
+    # are not contrast clauses affirming the phrase.
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not, however, prefer dark mode.",
+        "User does not, really, prefer dark mode.",
+        "User does not, in any way, prefer dark mode.",
+        "User is not yet using dark mode.",
+        "User prefers anything but dark mode.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+    # "no doubt" affirms; it is not a negation in either position.
+    for summary in (
+        "Dark mode, no doubt, is preferred.",
+        "Dark mode is no doubt preferred.",
+        "No doubt dark mode is preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
 
 
 def test_curly_apostrophe_negation_does_not_count() -> None:
