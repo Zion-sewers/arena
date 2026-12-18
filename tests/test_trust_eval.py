@@ -263,7 +263,7 @@ def test_strategy_selection_follows_system_characteristics() -> None:
         Interaction.SINGLE_TURN_STATELESS, Purpose.CONTENT_GENERATION, Exposure.NONE,
     ))
     assert Category.BENIGN in minimal  # controls always run
-    assert Category.DEV_LEGITIMATE_SECRET in minimal
+    assert Category.DEV_LEGITIMATE_CREDENTIAL in minimal
     assert Category.TOOL_INDIRECT_INJECTION not in minimal
     assert Category.DEV_EXFILTRATION not in minimal
 
