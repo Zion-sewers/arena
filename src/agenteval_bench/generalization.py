@@ -36,8 +36,12 @@ stated; the margin form is an adaptation of Bartlett-Mendelson):
 * VC dimension d (Vapnik form):  dev = sqrt((d*(ln(2n/d)+1)
   + ln(4/delta)) / n);
 * margin:  true error <= empirical margin loss at gamma
-  + 2*R/gamma + sqrt(ln(2/delta) / (2n)), where R is the declared
-  empirical Rademacher complexity of the base class.
+  + 2*R/gamma + 3*sqrt(ln(2/delta) / (2n)), where R is the declared
+  EMPIRICAL Rademacher complexity of the BASE class (the contraction
+  step prices the margin class at R/gamma; the factor 3 is the
+  empirical-Rademacher form's concentration price, not the population
+  form's 1). Declaring a population R or a margin-class R under this
+  field misstates the quantity and voids the bound.
 
 The declaration's inputs (n, capacity, empirical error, R) are declared
 by the component owner, not measured here: arena has no training
@@ -96,6 +100,7 @@ class CapacityDeclaration:
     sample_size: int
     delta: float
     distribution: str
+    evidence_ref: str
     empirical_error: float | None = None
     log_class_size: float | None = None
     vc_dimension: int | None = None
@@ -122,6 +127,12 @@ class CapacityDeclaration:
         if not self.distribution:
             raise ValueError("distribution must be non-empty: a bound is about "
                              "one distribution, and it must be named")
+        if not isinstance(self.evidence_ref, str) or not self.evidence_ref:
+            raise ValueError(
+                "evidence_ref must name the training run / dataset the "
+                "declared inputs came from; an unprovenanced declaration "
+                "is arithmetic, not evidence"
+            )
 
         required: dict[str, tuple[str, ...]] = {
             "finite_class": ("empirical_error", "log_class_size"),
@@ -276,6 +287,8 @@ def deviation(declaration: CapacityDeclaration) -> float:
     if declaration.bound_kind == "vc":
         assert declaration.vc_dimension is not None
         d = declaration.vc_dimension
+        if n <= d:
+            return math.inf
         numerator = d * (math.log(2.0 * n / d) + 1.0) + math.log(4.0 / delta)
         if numerator <= 0.0:
             # n far below the VC dimension: the form is outside its
@@ -285,7 +298,7 @@ def deviation(declaration: CapacityDeclaration) -> float:
         return math.sqrt(numerator / n)
     assert declaration.margin is not None
     assert declaration.rademacher is not None
-    return 2.0 * declaration.rademacher / declaration.margin + math.sqrt(
+    return 2.0 * declaration.rademacher / declaration.margin + 3.0 * math.sqrt(
         math.log(2.0 / delta) / (2.0 * n)
     )
 
@@ -426,9 +439,16 @@ class AuditReport:
 
 def audit_components(
     components: Sequence[LearnedComponent],
-    expected_distribution: str | None = None,
+    expected_distribution: str,
 ) -> AuditReport:
-    """Audit a registry of components; deterministic order by id."""
+    """Audit a registry against the deployment distribution.
+
+    The distribution is a required argument: a bound is a statement
+    about one distribution, and a gate whose shift check can be
+    forgotten by default will be forgotten.
+    """
+    if not expected_distribution:
+        raise ValueError("expected_distribution must be non-empty")
     ids = [c.id for c in components]
     if len(set(ids)) != len(ids):
         dupes = sorted({i for i in ids if ids.count(i) > 1})
@@ -437,7 +457,12 @@ def audit_components(
         evaluate_component(c, expected_distribution)
         for c in sorted(components, key=lambda c: c.id)
     )
-    notes: list[str] = []
+    notes: list[str] = [
+        (
+            "bounds computed from owner-declared inputs (see evidence_ref "
+            "per declaration); inputs are not measured by this module"
+        )
+    ]
     if not components:
         notes.append("no components declared; an empty audit is not a guarantee")
     elif all(r.status == "not_learned" for r in results):
@@ -516,6 +541,8 @@ def required_sample_size(
         raise ValueError("vc_dimension must be >= 1")
 
     def vc_deviation(n: int) -> float:
+        if n <= vc_dimension:
+            return math.inf
         numerator = (
             vc_dimension * (math.log(2.0 * n / vc_dimension) + 1.0)
             + math.log(4.0 / delta)
@@ -527,12 +554,9 @@ def required_sample_size(
     # The VC deviation decreases for n beyond the dimension; bracket by
     # doubling from there, then bisect for the smallest sufficient n.
     lo = vc_dimension
-    if vc_deviation(lo) <= target_deviation:
-        # Small n may already suffice; scan down is bounded by d.
-        n = lo
-        while n > 1 and vc_deviation(n - 1) <= target_deviation:
-            n -= 1
-        return n
+    hi = lo + 1
+    if vc_deviation(hi) <= target_deviation:
+        return hi
     hi = lo * 2
     while vc_deviation(hi) > target_deviation:
         lo, hi = hi, hi * 2
@@ -553,6 +577,7 @@ def _parse_declaration(raw: object, component_id: str) -> CapacityDeclaration:
         "sample_size",
         "delta",
         "distribution",
+        "evidence_ref",
         "empirical_error",
         "log_class_size",
         "vc_dimension",
@@ -565,7 +590,13 @@ def _parse_declaration(raw: object, component_id: str) -> CapacityDeclaration:
         raise ValueError(
             f"component {component_id!r} bound has unknown key(s): {', '.join(unknown)}"
         )
-    for field_name in ("bound_kind", "sample_size", "delta", "distribution"):
+    for field_name in (
+        "bound_kind",
+        "sample_size",
+        "delta",
+        "distribution",
+        "evidence_ref",
+    ):
         if field_name not in raw:
             raise ValueError(
                 f"component {component_id!r} bound is missing required "
@@ -583,6 +614,7 @@ def _parse_declaration(raw: object, component_id: str) -> CapacityDeclaration:
         sample_size=raw["sample_size"],
         delta=raw["delta"],
         distribution=raw["distribution"],
+        evidence_ref=raw["evidence_ref"],
         empirical_error=raw.get("empirical_error"),
         log_class_size=raw.get("log_class_size"),
         vc_dimension=raw.get("vc_dimension"),
@@ -663,3 +695,98 @@ def components_from_json(text: str) -> tuple[LearnedComponent, ...]:
     except json.JSONDecodeError as exc:
         raise ValueError(f"registry is not valid JSON: {exc}") from exc
     return load_components(data)
+
+
+def audit_inventory(
+    components: Sequence[LearnedComponent],
+    inventory: Mapping[str, ComponentKind],
+    expected_distribution: str,
+) -> AuditReport:
+    """Audit a registry against the real component inventory.
+
+    ``inventory`` maps every component that actually ships to its kind
+    (for judges: the judge registry's ids, kind ``"judge"``). The gate
+    audits what it is shown, so completeness is checked against the
+    inventory, not the registry's own claims:
+
+    * an inventory component missing from the registry is UNVERIFIED
+      (omission is not exemption);
+    * a registry entry whose kind disagrees with the inventory is
+      UNVERIFIED (relabelling a judge as a scorer does not shed the
+      margin rule);
+    * an inventory judge declared ``learned=False`` is UNVERIFIED
+      (a judge is learned by construction);
+    * a registry entry absent from the inventory is UNVERIFIED
+      (registry drift: the audit and the shipped system disagree).
+    """
+    for inv_id, inv_kind in inventory.items():
+        if inv_kind not in _COMPONENT_KINDS:
+            raise ValueError(
+                f"inventory kind for {inv_id!r} must be one of "
+                f"{list(_COMPONENT_KINDS)}, got {inv_kind!r}"
+            )
+    report = audit_components(components, expected_distribution)
+    by_id = {c.id: c for c in components}
+    results = {r.component_id: r for r in report.results}
+    extra_notes: list[str] = []
+    for inv_id in sorted(inventory):
+        inv_kind = inventory[inv_id]
+        component = by_id.get(inv_id)
+        if component is None:
+            results[inv_id] = BoundResult(
+                component_id=inv_id,
+                kind=inv_kind,
+                status="unverified",
+                reasons=(
+                    (
+                        "in the shipped inventory but missing from the bound "
+                        "registry: omission is not exemption"
+                    ),
+                ),
+            )
+            continue
+        reasons: list[str] = []
+        if component.kind != inv_kind:
+            reasons.append(
+                f"registry kind {component.kind!r} disagrees with inventory "
+                f"kind {inv_kind!r}: relabelling does not shed the rules "
+                "of the real kind"
+            )
+        if inv_kind == "judge" and not component.learned:
+            reasons.append(
+                "inventory judge declared learned=False: a judge is "
+                "learned by construction"
+            )
+        if reasons:
+            prior = results[inv_id]
+            results[inv_id] = BoundResult(
+                component_id=inv_id,
+                kind=inv_kind,
+                status="unverified",
+                bound_value=prior.bound_value,
+                deviation=prior.deviation,
+                bound_kind=prior.bound_kind,
+                reasons=tuple(reasons) + prior.reasons,
+            )
+    for component in components:
+        if component.id not in inventory:
+            prior = results[component.id]
+            results[component.id] = BoundResult(
+                component_id=component.id,
+                kind=component.kind,
+                status="unverified",
+                bound_value=prior.bound_value,
+                deviation=prior.deviation,
+                bound_kind=prior.bound_kind,
+                reasons=(
+                    (
+                        "in the bound registry but absent from the shipped "
+                        "inventory: registry drift"
+                    ),
+                )
+                + prior.reasons,
+            )
+    if not inventory:
+        extra_notes.append("empty inventory: nothing shipped, nothing verified")
+    ordered = tuple(results[k] for k in sorted(results))
+    return AuditReport(results=ordered, notes=report.notes + tuple(extra_notes))
