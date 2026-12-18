@@ -793,11 +793,6 @@ def evaluate_batch(
                     f"no {kind} faithfulness probe: that half of "
                     "faithfulness is unmeasured"
                 )
-        surfaces = [
-            surface
-            for case in cases
-            for surface in (*case.assumptions, case.trace_text)
-        ]
         case_tokens = frozenset().union(
             *(
                 _content_tokens(surface)
