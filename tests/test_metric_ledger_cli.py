@@ -2403,6 +2403,46 @@ def test_memory_scans_retrieval_delta(monkeypatch, capsys):
     )
 
 
+
+def test_cost_scans_expected_calls(monkeypatch, capsys):
+    # arena#59: expected_calls_per_request is the one printed metric,
+    # filed HARD in the ledger (measured net-call mean over declared
+    # requests) and audited in the report; the per-step factors and
+    # the budget are declared components of the gate verdict.
+    code, out, _ = _run(
+        ["cost", "--events", _examples("cost-run.json"), "--budget", "3.0"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "cost gate: PASS" in out
+    assert "Metric ledger (cost): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "cost",
+        [
+            (
+                (
+                    r"^Expected-cost table \(arena#59\): \d+ requests, "
+                    r"expected_calls_per_request \d"
+                ),
+                "expected_calls_per_request",
+                "expected-calls table header",
+            ),
+            (
+                r"^  \S+ \[[a-z_+]+\]: P\(triggered\) \d",
+                None,
+                "per-step factor row (declared components)",
+            ),
+            (
+                r"^cost gate: (?:PASS|FAIL) \(expected_calls_per_request \d",
+                "expected_calls_per_request",
+                "cost gate verdict line",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2432,6 +2472,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("bugsmith", None): "test_bugsmith_scans_validated_share",
     ("symmetry", None): "test_symmetry_scans_persona_count",
     ("memory", None): "test_memory_scans_retrieval_delta",
+    ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
     ("snapshot", "show"): "test_snapshot_show_audits_pass_rate",
     ("snapshot", "compare"): "test_snapshot_compare_audits_pass_rate",

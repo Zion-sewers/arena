@@ -68,6 +68,10 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.diverge_demo
       - name: Persona symmetry demo (declared contracts; violations fail the gate)
         run: PYTHONPATH=src python -m agenteval_bench.symmetry_demo
+      - name: Expected-cost gate demo (table measured; inflated agent trips budget at flat quality)
+        run: PYTHONPATH=src python -m agenteval_bench.expected_cost_demo
+      - name: Expected-cost CLI (recorded run within declared budget)
+        run: agenteval-bench cost --events examples/cost-run.json --budget 3.0
       - name: Perturbation-stability demo (clean / light / adversarial; robust STABLE, naive UNSTABLE on the drop, fragile UNSTABLE on light)
         run: PYTHONPATH=src python -m agenteval_bench.perturbation_demo
       - name: Metric-ledger demo (every metric lists assumptions; soft needs hard backup; assumption-free refused)

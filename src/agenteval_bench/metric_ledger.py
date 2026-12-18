@@ -1163,6 +1163,37 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "expected_calls_per_request": MetricSpec(
+            name="expected_calls_per_request",
+            kind=MetricKind.HARD,
+            phenomenon="memoization-adjusted expected calls per "
+            "request over a logged multi-step run (arena#59)",
+            assumptions=(
+                _a(
+                    "The number is the measured net-call mean: per "
+                    "step P(triggered) x calls-when-triggered x "
+                    "(1 - memoization rate) equals net calls over "
+                    "declared requests exactly",
+                    "an expected-calls figure is quoted from assumed "
+                    "trigger or cache rates instead of a logged run",
+                ),
+                _a(
+                    "The request denominator is declared by the "
+                    "caller; requests that triggered nothing still "
+                    "count, so rates are not inflated by silent "
+                    "requests vanishing from the log",
+                    "a denominator inferred from logged events "
+                    "shrinks and every rate rises",
+                ),
+                _a(
+                    "Calls are counted, not priced: managed-API and "
+                    "self-hosted calls both count as one, and a "
+                    "mixed-regime step is named rather than averaged",
+                    "a single expected-calls number is compared "
+                    "across deployment topologies as if priced alike",
+                ),
+            ),
+        ),
         "retrieval_delta": MetricSpec(
             name="retrieval_delta",
             kind=MetricKind.HARD,

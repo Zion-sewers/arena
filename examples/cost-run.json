@@ -1,0 +1,325 @@
+{
+  "requests": 10,
+  "events": [
+    {
+      "request": 0,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 0,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 1,
+      "tier": "managed_api"
+    },
+    {
+      "request": 0,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 0,
+      "step": "reflection",
+      "triggered": true,
+      "calls": 2,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 1,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 1,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 1,
+      "tier": "managed_api"
+    },
+    {
+      "request": 1,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 1,
+      "step": "reflection",
+      "triggered": true,
+      "calls": 2,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 2,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 2,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 2,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 2,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 3,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 3,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 3,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 3,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 4,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 4,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 4,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 4,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 5,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 5,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 5,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 5,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 6,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 6,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 6,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 6,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 7,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 7,
+      "step": "retrieval",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 7,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 7,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 8,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 8,
+      "step": "retrieval",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 8,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 8,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 9,
+      "step": "router",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 9,
+      "step": "retrieval",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    },
+    {
+      "request": 9,
+      "step": "reasoning",
+      "triggered": true,
+      "calls": 1,
+      "memoized_calls": 0,
+      "tier": "self_hosted"
+    },
+    {
+      "request": 9,
+      "step": "reflection",
+      "triggered": false,
+      "calls": 0,
+      "memoized_calls": 0,
+      "tier": "managed_api"
+    }
+  ]
+}

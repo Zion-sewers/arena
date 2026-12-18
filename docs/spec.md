@@ -58,6 +58,10 @@ src/agenteval_bench/
                   #   persona (PersonaContract, check_symmetry;
                   #   INVARIANT / EQUIVARIANT; violations fail the gate)
   symmetry_demo.py # Seeded end-to-end demo of the symmetry gate
+  expected_cost.py # Expected-cost regression gate: memoization-adjusted
+                  #   expected calls per request (StepEvent log -> table,
+                  #   CostBudget gate, Pareto frontier, tier-aware)
+  expected_cost_demo.py # Seeded end-to-end demo of the cost gate
   validity.py     # Measurement validity: every metric carries a reliability
                   #   column (ValidityGrade, validate_proxy, ValidityReport)
   validity_demo.py # Seeded end-to-end demo of measurement validity
@@ -161,6 +165,7 @@ docs/             # Specifications, archive, roadmap references
 | `ReviewGateReport`   | Analysis pre-specification: 10-question gate over a finding vs its registered plan; CONFIRMED / EXPLORATORY_ONLY / REFUSED. |
 | `Selection`          | /diverge selection record: winner vs conventional scores, margin, closed outcome, reason from measured facts; only a token-level-diverse selection graded under the canonical policy with a non-overconfident p may decide on high stakes. |
 | `SymmetryReport`   | Persona symmetry gate: each persona declares its symmetry contract (model substitution / whitespace / context order invariant, topic substitution equivariant); violations FAIL with the transformation named. |
+| `CostReport`       | Expected-cost gate: per-step P(triggered) x calls-when-triggered x (1 - memoization rate) from a logged run; over-budget FAILs even when quality improves; mixed-regime steps named. |
 | `cli.main`           | Parse argv, load suite, build replay `agent_fn`, print summary + gate. |
 
 ### 4.3 Data-flow diagram
@@ -269,6 +274,7 @@ table:
 | `perturb` | STABLE | UNSTABLE | UNMEASURED (a regime is missing a recording or a recorded input) | bad input / bad policy / recording answers the wrong input |
 | `register-design` | registered | — | bad input | — |
 | `symmetry` | all personas pass | violation | bad input | — |
+| `cost` | within budget | over budget | bad input | — |
 
 > The `compare` and `report` subcommands described in earlier drafts are **`planned`**
 > (see §9) and are **not** implemented in v0.1.0; invoking an unknown command exits `1`.
@@ -325,7 +331,7 @@ print(result.summary())
 |------------------------|-------------|----------------|
 | Deterministic scoring  | ✅ shipped  | v0.1.0         |
 | Measurement-validity column (decide + scorer) | ✅ shipped | v0.1.0  |
-| Metric-assumption ledger (every reported metric lists its assumptions; audit derived from the live report; unbacked soft metrics flagged) | ✅ shipped (36 entries; all report commands incl. bugsmith and tracebench regress; tracebench mine/baseline carry an in-report notice; dispatch test classifies every command; growth-scan test pins every printed rendering to an audited metric) | v0.1.0  |
+| Metric-assumption ledger (every reported metric lists its assumptions; audit derived from the live report; unbacked soft metrics flagged) | ✅ shipped (37 entries; all report commands incl. bugsmith and tracebench regress; tracebench mine/baseline carry an in-report notice; dispatch test classifies every command; growth-scan test pins every printed rendering to an audited metric) | v0.1.0  |
 | Judge decorrelation (HOST != FAMILY) | ✅ shipped | v0.1.0  |
 | Judge calibration (confidence is not evidence) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | Coverage requirements before learning or ranking (mask sparse cells) | ✅ shipped (alt-test ranking live; generic learning gate protocol only) | v0.1.0  |
@@ -333,6 +339,7 @@ print(result.summary())
 | Analysis pre-specification (10-question review gate) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | Anti-mode-collapse /diverge (5 candidates + p_conventional) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | Persona symmetry gate (declared contracts per persona; violations fail the gate) | ✅ shipped (CLI + CI demo; live ritual sync-tested only) | v0.1.0  |
+| Expected-cost regression gate (memoization-adjusted expected calls; budget FAILs at flat quality) | ✅ shipped (CLI + CI demo) | v0.1.0  |
 | Perturbation stability (clean / light / adversarial triple-regime) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | CLI `run` + CI gate    | ✅ shipped  | v0.1.0         |
 | Golden replay suites   | ✅ shipped  | v0.1.0         |
