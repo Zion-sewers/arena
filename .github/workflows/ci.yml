@@ -76,3 +76,5 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.memory_eval_demo
       - name: Memory eval CLI (recorded case, all five suites required)
         run: agenteval-bench memory --case examples/memory-case.json --require-all
+      - name: Trust-tiered adversarial eval demo (matrix exact; block-all fails on false positives; leakage caught; bypass delta logged)
+        run: PYTHONPATH=src python -m agenteval_bench.trust_eval_demo
