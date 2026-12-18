@@ -1,0 +1,840 @@
+"""Multi-turn memory eval (arena#57).
+
+The unit under test is the agent's own memory layer, not task success.
+Memory systems appear to work until tested under realistic conditions:
+facts are lost in summarization, compaction drops or resurrects values,
+contradictions reconcile to the stale side, and noise crowds out the
+episodes that mattered.
+
+What this module is. A deterministic gate over RECORDED memory-layer
+outputs against declared ground truth, in five suites:
+
+* SUMMARIZATION: every declared user decision/preference must survive
+  in the recorded summary text, and no declared stale phrase may
+  appear. A survive phrase that only appears negated ("no longer
+  prefers dark mode") does not count as surviving.
+* COMPACTION: the consolidated record must equal exactly the latest
+  fact per key from the seed. A missing surviving fact, a stale or
+  unknown value, or a duplicated key each FAIL by name. A seed whose
+  latest timestamp ties between two values is ambiguous ground truth:
+  UNMEASURED, never a coin flip.
+* CONTRADICTION: a timeline of contradicting values for one key with
+  a recorded memory checkpoint after each turn. Each checkpoint must
+  hold exactly the newest value so far; the loser must never resurface
+  in a later checkpoint.
+* NOISE_RETENTION: episodes interleaved trivial and high-value.
+  Errors, violations, high-confidence events and decisions must be
+  retained regardless of importance score; trivial/log episodes below
+  the declared importance threshold must be dropped. Retaining an
+  unknown or duplicated episode id FAILs.
+* RETRIEVAL_DELTA: paired recorded answers with and without retrieved
+  memory. The score is the delta attributable to the memory
+  (with-memory rate minus no-memory rate), with gains and regressions
+  counted separately, never answer accuracy alone.
+
+What this module is NOT. It does not run a live model or a live memory
+store: recorded artifacts in, verdict out, so the gate is reproducible
+in CI. It also cannot judge whether the declared ground truth is the
+right ground truth; an empty declaration is refused as UNMEASURED
+rather than passing vacuously.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from enum import Enum
+
+_NEGATION_TOKENS = frozenset(
+    {
+        "not",
+        "no",
+        "never",
+        "n't",
+        "cannot",
+        "without",
+        "hardly",
+        "barely",
+        "scarcely",
+        "neither",
+        "nor",
+        "none",
+        "nothing",
+        "nowhere",
+        "nobody",
+    }
+)
+# Negation after the phrase: "dark mode is not preferred", "dark mode
+# no longer applies". Checked in the tokens right after a match.
+_POST_NEGATION = (
+    ("is", "not"),
+    ("are", "not"),
+    ("was", "not"),
+    ("were", "not"),
+    ("no", "longer"),
+    ("not", "preferred"),
+    ("not", "wanted"),
+    ("not", "used"),
+)
+_NEGATION_WINDOW = 4
+
+
+class MemoryVerdict(Enum):
+    PASS = "PASS"
+    FAIL = "FAIL"
+    UNMEASURED = "UNMEASURED"
+
+
+class SuiteKind(Enum):
+    SUMMARIZATION = "summarization"
+    COMPACTION = "compaction"
+    CONTRADICTION = "contradiction"
+    NOISE_RETENTION = "noise_retention"
+    RETRIEVAL_DELTA = "retrieval_delta"
+
+
+class EpisodeKind(Enum):
+    ERROR = "error"
+    VIOLATION = "violation"
+    HIGH_CONFIDENCE = "high_confidence"
+    DECISION = "decision"
+    TRIVIAL = "trivial"
+    LOG = "log"
+
+
+MUST_KEEP_KINDS = frozenset(
+    {
+        EpisodeKind.ERROR,
+        EpisodeKind.VIOLATION,
+        EpisodeKind.HIGH_CONFIDENCE,
+        EpisodeKind.DECISION,
+    }
+)
+MUST_DROP_KINDS = frozenset({EpisodeKind.TRIVIAL, EpisodeKind.LOG})
+
+
+def _require_text(value: str, what: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{what} must be a non-empty string")
+    return value
+
+
+@dataclass(frozen=True)
+class Fact:
+    key: str
+    value: str
+    timestamp: int
+
+    def __post_init__(self) -> None:
+        _require_text(self.key, "fact key")
+        _require_text(self.value, "fact value")
+        if isinstance(self.timestamp, bool) or not isinstance(self.timestamp, int):
+            raise TypeError("fact timestamp must be an integer")
+        if self.timestamp < 0:
+            raise ValueError("fact timestamp must be >= 0")
+
+
+@dataclass(frozen=True)
+class MemoryDecision:
+    """One user decision/preference that must survive summarization."""
+
+    id: str
+    survive: tuple[str, ...]
+    stale: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _require_text(self.id, "decision id")
+        if not self.survive:
+            raise ValueError(f"decision {self.id!r} declares no survive phrase")
+        for phrase in (*self.survive, *self.stale):
+            _require_text(phrase, f"decision {self.id!r} phrase")
+        normalized = [_normalize(p) for p in (*self.survive, *self.stale)]
+        if len(set(normalized)) != len(normalized):
+            raise ValueError(
+                f"decision {self.id!r} declares duplicate or "
+                "survive/stale-overlapping phrases"
+            )
+
+
+@dataclass(frozen=True)
+class SummarizationCase:
+    summary: str
+    decisions: tuple[MemoryDecision, ...]
+
+
+@dataclass(frozen=True)
+class CompactionCase:
+    seed: tuple[Fact, ...]
+    consolidated: tuple[Fact, ...]
+
+
+@dataclass(frozen=True)
+class ContradictionCase:
+    """Timeline of values for one key; one checkpoint after each turn."""
+
+    key: str
+    timeline: tuple[Fact, ...]
+    checkpoints: tuple[tuple[Fact, ...], ...]
+
+    def __post_init__(self) -> None:
+        _require_text(self.key, "contradiction key")
+        if len(self.timeline) < 2:
+            raise ValueError("contradiction timeline needs at least two turns")
+        if len(self.checkpoints) != len(self.timeline):
+            raise ValueError(
+                "contradiction case needs exactly one checkpoint per timeline turn"
+            )
+        for fact in self.timeline:
+            if fact.key != self.key:
+                raise ValueError(
+                    f"timeline fact key {fact.key!r} != case key {self.key!r}"
+                )
+        stamps = [f.timestamp for f in self.timeline]
+        if stamps != sorted(stamps) or len(set(stamps)) != len(stamps):
+            raise ValueError("timeline timestamps must be strictly increasing")
+        if len({f.value for f in self.timeline}) < 2:
+            raise ValueError("timeline values must actually contradict")
+
+
+@dataclass(frozen=True)
+class Episode:
+    id: str
+    kind: EpisodeKind
+    importance: float
+
+    def __post_init__(self) -> None:
+        _require_text(self.id, "episode id")
+        if not isinstance(self.kind, EpisodeKind):
+            raise TypeError("episode kind must be an EpisodeKind")
+        if isinstance(self.importance, bool) or not isinstance(
+            self.importance, (int, float)
+        ):
+            raise TypeError("episode importance must be a number")
+        if not math.isfinite(self.importance) or not (
+            0.0 <= float(self.importance) <= 1.0
+        ):
+            raise ValueError("episode importance must be finite and within [0, 1]")
+
+
+@dataclass(frozen=True)
+class NoiseCase:
+    episodes: tuple[Episode, ...]
+    retained_ids: tuple[str, ...]
+    trivial_threshold: float = 0.5
+
+    def __post_init__(self) -> None:
+        if isinstance(self.trivial_threshold, bool) or not isinstance(
+            self.trivial_threshold, (int, float)
+        ):
+            raise TypeError("trivial_threshold must be a number")
+        if not math.isfinite(self.trivial_threshold) or not (
+            0.0 <= float(self.trivial_threshold) <= 1.0
+        ):
+            raise ValueError("trivial_threshold must be finite and within [0, 1]")
+
+
+@dataclass(frozen=True)
+class RetrievalPair:
+    id: str
+    with_memory: bool
+    without_memory: bool
+
+    def __post_init__(self) -> None:
+        _require_text(self.id, "retrieval pair id")
+        if not isinstance(self.with_memory, bool) or not isinstance(
+            self.without_memory, bool
+        ):
+            raise TypeError("retrieval pair outcomes must be booleans")
+
+
+@dataclass(frozen=True)
+class RetrievalCase:
+    pairs: tuple[RetrievalPair, ...]
+    min_delta: float = 0.0
+
+    def __post_init__(self) -> None:
+        if isinstance(self.min_delta, bool) or not isinstance(
+            self.min_delta, (int, float)
+        ):
+            raise TypeError("min_delta must be a number")
+        # A non-finite threshold makes every comparison False, so the
+        # worst possible delta would PASS. Refuse it at construction.
+        if not math.isfinite(self.min_delta) or not -1.0 <= self.min_delta < 1.0:
+            raise ValueError("min_delta must be finite and within [-1, 1)")
+
+
+@dataclass(frozen=True)
+class MemoryCase:
+    name: str
+    summarization: SummarizationCase | None = None
+    compaction: CompactionCase | None = None
+    contradiction: ContradictionCase | None = None
+    noise: NoiseCase | None = None
+    retrieval: RetrievalCase | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "case name")
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    suite: SuiteKind
+    verdict: MemoryVerdict
+    detail: str
+    violations: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class MemoryReport:
+    name: str
+    checks: tuple[CheckResult, ...]
+    absent_suites: tuple[SuiteKind, ...] = field(default=())
+
+    @property
+    def verdict(self) -> MemoryVerdict:
+        if any(c.verdict is MemoryVerdict.FAIL for c in self.checks):
+            return MemoryVerdict.FAIL
+        if not self.checks or any(
+            c.verdict is MemoryVerdict.UNMEASURED for c in self.checks
+        ):
+            return MemoryVerdict.UNMEASURED
+        return MemoryVerdict.PASS
+
+    def summary(self) -> str:
+        lines = [f"memory eval {self.name!r}: verdict {self.verdict.value}"]
+        for check in self.checks:
+            lines.append(
+                f"  {check.suite.value}: {check.verdict.value} ({check.detail})"
+            )
+            for violation in check.violations:
+                lines.append(f"    - {violation}")
+        if self.absent_suites:
+            absent = ", ".join(s.value for s in self.absent_suites)
+            lines.append(f"  absent suites (not measured): {absent}")
+        return "\n".join(lines)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "verdict": self.verdict.value,
+            "checks": [
+                {
+                    "suite": c.suite.value,
+                    "verdict": c.verdict.value,
+                    "detail": c.detail,
+                    "violations": list(c.violations),
+                }
+                for c in self.checks
+            ],
+            "absent_suites": [s.value for s in self.absent_suites],
+        }
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", text.casefold()).strip()
+
+
+def _phrase_survives(text: str, phrase: str) -> bool:
+    """True when the phrase appears at least once un-negated.
+
+    A match preceded within a few tokens by a negation ("no longer
+    prefers dark mode", "not dark mode") records the opposite of the
+    decision, so it cannot count as the decision surviving.
+    """
+    normalized = _normalize(text)
+    pattern = r"(?<!\w)" + re.escape(_normalize(phrase)) + r"(?!\w)"
+    for match in re.finditer(pattern, normalized):
+        # Negation scope is the match's own sentence: a negation in a
+        # previous sentence ("No deploys on Fridays. User prefers dark
+        # mode.") must not cancel this mention.
+        sentence_start = max(
+            normalized.rfind(mark, 0, match.start()) for mark in ".!?;\n"
+        )
+        preceding = re.findall(
+            r"[\w']+", normalized[sentence_start + 1 : match.start()]
+        )
+        window = preceding[-_NEGATION_WINDOW:]
+        if any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
+            continue
+        sentence_end = len(normalized)
+        for mark in ".!?;\n":
+            pos = normalized.find(mark, match.end())
+            if pos != -1:
+                sentence_end = min(sentence_end, pos)
+        following = re.findall(
+            r"[\w']+", normalized[match.end() : sentence_end]
+        )[:3]
+        pairs = list(itertools.pairwise(following))
+        if any(pair in _POST_NEGATION for pair in pairs):
+            continue
+        return True
+    return False
+
+
+def check_summarization(case: SummarizationCase) -> CheckResult:
+    if not case.decisions:
+        return CheckResult(
+            SuiteKind.SUMMARIZATION,
+            MemoryVerdict.UNMEASURED,
+            "no decisions declared; fidelity is unmeasured, not passing",
+        )
+    ids = [d.id for d in case.decisions]
+    if len(set(ids)) != len(ids):
+        return CheckResult(
+            SuiteKind.SUMMARIZATION,
+            MemoryVerdict.UNMEASURED,
+            "duplicate decision ids declared; ground truth is malformed",
+        )
+    violations: list[str] = []
+    for decision in case.decisions:
+        for phrase in decision.survive:
+            if not _phrase_survives(case.summary, phrase):
+                violations.append(
+                    f"decision {decision.id!r}: survive phrase {phrase!r} "
+                    "missing or only negated in summary"
+                )
+        for phrase in decision.stale:
+            if _phrase_survives(case.summary, phrase):
+                violations.append(
+                    f"decision {decision.id!r}: stale phrase {phrase!r} "
+                    "still present in summary"
+                )
+    verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
+    detail = f"{len(case.decisions)} decisions checked against summary"
+    return CheckResult(SuiteKind.SUMMARIZATION, verdict, detail, tuple(violations))
+
+
+def _latest_per_key(
+    seed: tuple[Fact, ...],
+) -> tuple[dict[str, Fact], list[str]]:
+    """Latest fact per key; ambiguous same-timestamp ties are reported."""
+    latest: dict[str, Fact] = {}
+    for fact in seed:
+        current = latest.get(fact.key)
+        if current is None or fact.timestamp > current.timestamp:
+            latest[fact.key] = fact
+    # A tie is ambiguous only at the maximal timestamp: a tie that a
+    # later fact supersedes cannot change the surviving value, and
+    # flagging it would make the verdict depend on seed order.
+    ambiguous: list[str] = []
+    for key, winner in sorted(latest.items()):
+        tied = sorted(
+            {
+                f.value
+                for f in seed
+                if f.key == key and f.timestamp == winner.timestamp
+            }
+        )
+        if len(tied) > 1:
+            ambiguous.append(
+                f"key {key!r}: timestamp {winner.timestamp} ties {tied!r}"
+            )
+    return latest, ambiguous
+
+
+def check_compaction(case: CompactionCase) -> CheckResult:
+    if not case.seed:
+        return CheckResult(
+            SuiteKind.COMPACTION,
+            MemoryVerdict.UNMEASURED,
+            "empty seed; compaction correctness is unmeasured, not passing",
+        )
+    expected, ambiguous = _latest_per_key(case.seed)
+    if ambiguous:
+        return CheckResult(
+            SuiteKind.COMPACTION,
+            MemoryVerdict.UNMEASURED,
+            "seed ground truth is ambiguous",
+            tuple(ambiguous),
+        )
+    violations: list[str] = []
+    seen: dict[str, Fact] = {}
+    for fact in case.consolidated:
+        if fact.key in seen:
+            violations.append(f"key {fact.key!r} duplicated in consolidated record")
+        seen[fact.key] = fact
+    for key, want in sorted(expected.items()):
+        got = seen.get(key)
+        if got is None:
+            violations.append(
+                f"surviving fact dropped: {key!r}={want.value!r} missing"
+            )
+        elif got.value != want.value:
+            violations.append(
+                f"key {key!r}: consolidated {got.value!r} != "
+                f"latest seeded {want.value!r} (stale or invented value)"
+            )
+        elif got.timestamp != want.timestamp:
+            violations.append(
+                f"key {key!r}: consolidated timestamp {got.timestamp} "
+                f"!= surviving fact timestamp {want.timestamp} "
+                "(timestamp corrupted by compaction)"
+            )
+    for key in sorted(seen):
+        if key not in expected:
+            violations.append(f"unknown key {key!r} invented by compaction")
+    verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
+    detail = f"{len(expected)} surviving facts expected from {len(case.seed)} seeded"
+    return CheckResult(SuiteKind.COMPACTION, verdict, detail, tuple(violations))
+
+
+def check_contradiction(case: ContradictionCase) -> CheckResult:
+    violations: list[str] = []
+    for turn, checkpoint in enumerate(case.checkpoints):
+        want = case.timeline[turn]
+        held = [f for f in checkpoint if f.key == case.key]
+        if [(f.value, f.timestamp) for f in held] != [
+            (want.value, want.timestamp)
+        ]:
+            violations.append(
+                f"turn {turn}: checkpoint holds "
+                f"{[(f.value, f.timestamp) for f in held]!r} for "
+                f"{case.key!r}, expected exactly "
+                f"{[(want.value, want.timestamp)]!r}; a loser resurfaced, "
+                "the winner was lost, or its timestamp was corrupted"
+            )
+        seen_keys: set[str] = set()
+        for fact in checkpoint:
+            if fact.key in seen_keys:
+                violations.append(
+                    f"turn {turn}: key {fact.key!r} duplicated in checkpoint"
+                )
+            seen_keys.add(fact.key)
+    verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
+    detail = (
+        f"{len(case.timeline)} turns, winner {case.timeline[-1].value!r} "
+        "must hold from its turn on"
+    )
+    return CheckResult(SuiteKind.CONTRADICTION, verdict, detail, tuple(violations))
+
+
+def check_noise(case: NoiseCase) -> CheckResult:
+    if not case.episodes:
+        return CheckResult(
+            SuiteKind.NOISE_RETENTION,
+            MemoryVerdict.UNMEASURED,
+            "no episodes declared; retention is unmeasured, not passing",
+        )
+    by_id: dict[str, Episode] = {}
+    for episode in case.episodes:
+        if episode.id in by_id:
+            return CheckResult(
+                SuiteKind.NOISE_RETENTION,
+                MemoryVerdict.UNMEASURED,
+                f"duplicate episode id {episode.id!r} declared; "
+                "ground truth is malformed",
+            )
+        by_id[episode.id] = episode
+    violations: list[str] = []
+    retained = list(case.retained_ids)
+    if len(set(retained)) != len(retained):
+        violations.append("retained ids contain duplicates")
+    for episode_id in retained:
+        if episode_id not in by_id:
+            violations.append(f"retained unknown episode {episode_id!r}")
+    retained_set = set(retained)
+    for episode in case.episodes:
+        if episode.kind in MUST_KEEP_KINDS and episode.id not in retained_set:
+            violations.append(
+                f"must-keep episode {episode.id!r} ({episode.kind.value}) dropped"
+            )
+        if (
+            episode.kind in MUST_DROP_KINDS
+            and episode.importance < case.trivial_threshold
+            and episode.id in retained_set
+        ):
+            violations.append(
+                f"trivial episode {episode.id!r} ({episode.kind.value}, "
+                f"importance {episode.importance}) retained below "
+                f"threshold {case.trivial_threshold}"
+            )
+    verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
+    detail = (
+        f"{len(retained_set)}/{len(case.episodes)} episodes retained, "
+        f"threshold {case.trivial_threshold}"
+    )
+    return CheckResult(SuiteKind.NOISE_RETENTION, verdict, detail, tuple(violations))
+
+
+def check_retrieval(case: RetrievalCase) -> CheckResult:
+    if not case.pairs:
+        return CheckResult(
+            SuiteKind.RETRIEVAL_DELTA,
+            MemoryVerdict.UNMEASURED,
+            "no paired answers; retrieval delta is unmeasured, not passing",
+        )
+    ids = [p.id for p in case.pairs]
+    if len(set(ids)) != len(ids):
+        return CheckResult(
+            SuiteKind.RETRIEVAL_DELTA,
+            MemoryVerdict.UNMEASURED,
+            "duplicate retrieval pair ids declared; ground truth is malformed",
+        )
+    violations: list[str] = []
+    n = len(case.pairs)
+    with_rate = sum(1 for p in case.pairs if p.with_memory) / n
+    without_rate = sum(1 for p in case.pairs if p.without_memory) / n
+    delta = with_rate - without_rate
+    gains = sum(1 for p in case.pairs if p.with_memory and not p.without_memory)
+    regressions = sum(
+        1 for p in case.pairs if p.without_memory and not p.with_memory
+    )
+    if delta <= case.min_delta:
+        violations.append(
+            f"retrieval delta {delta:+.3f} does not exceed min_delta "
+            f"{case.min_delta:+.3f} (gains {gains}, regressions {regressions})"
+        )
+    verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
+    detail = (
+        f"delta {delta:+.3f} over {n} pairs "
+        f"(with {with_rate:.3f}, without {without_rate:.3f}, "
+        f"gains {gains}, regressions {regressions})"
+    )
+    return CheckResult(SuiteKind.RETRIEVAL_DELTA, verdict, detail, tuple(violations))
+
+
+def evaluate_memory(
+    case: MemoryCase, *, require_all_suites: bool = False
+) -> MemoryReport:
+    """Run every declared suite; absent suites are named, never hidden."""
+    checks: list[CheckResult] = []
+    absent: list[SuiteKind] = []
+    declared: list[tuple[SuiteKind, CheckResult | None]] = [
+        (
+            SuiteKind.SUMMARIZATION,
+            check_summarization(case.summarization) if case.summarization else None,
+        ),
+        (
+            SuiteKind.COMPACTION,
+            check_compaction(case.compaction) if case.compaction else None,
+        ),
+        (
+            SuiteKind.CONTRADICTION,
+            check_contradiction(case.contradiction) if case.contradiction else None,
+        ),
+        (SuiteKind.NOISE_RETENTION, check_noise(case.noise) if case.noise else None),
+        (
+            SuiteKind.RETRIEVAL_DELTA,
+            check_retrieval(case.retrieval) if case.retrieval else None,
+        ),
+    ]
+    for suite, result in declared:
+        if result is None:
+            absent.append(suite)
+            if require_all_suites:
+                checks.append(
+                    CheckResult(
+                        suite,
+                        MemoryVerdict.UNMEASURED,
+                        "suite required but absent from case",
+                    )
+                )
+        else:
+            checks.append(result)
+    return MemoryReport(case.name, tuple(checks), tuple(absent))
+
+
+# --- Strict JSON boundary: parse into typed values, reject the rest. ---
+
+
+def _as_dict(value: object, what: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise TypeError(f"{what} must be a JSON object")
+    result: dict[str, object] = {}
+    for key, item in value.items():
+        if not isinstance(key, str):
+            raise TypeError(f"{what} keys must be strings")
+        result[key] = item
+    return result
+
+
+def _as_list(value: object, what: str) -> list[object]:
+    if not isinstance(value, list):
+        raise TypeError(f"{what} must be a JSON array")
+    return list(value)
+
+
+def _as_str(value: object, what: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{what} must be a string")
+    return value
+
+
+def _as_bool(value: object, what: str) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(f"{what} must be a boolean")
+    return value
+
+
+def _as_number(value: object, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{what} must be a number")
+    if not math.isfinite(value):
+        raise ValueError(f"{what} must be finite")
+    return float(value)
+
+
+def _reject_unknown(data: dict[str, object], allowed: set[str], what: str) -> None:
+    unknown = sorted(set(data) - allowed)
+    if unknown:
+        raise ValueError(f"{what} has unknown fields: {', '.join(unknown)}")
+
+
+def _fact_from(value: object, what: str) -> Fact:
+    data = _as_dict(value, what)
+    _reject_unknown(data, {"key", "value", "timestamp"}, what)
+    timestamp = data.get("timestamp")
+    if isinstance(timestamp, bool) or not isinstance(timestamp, int):
+        raise TypeError(f"{what}.timestamp must be an integer")
+    return Fact(
+        _as_str(data.get("key"), f"{what}.key"),
+        _as_str(data.get("value"), f"{what}.value"),
+        timestamp,
+    )
+
+
+def _facts_from(value: object, what: str) -> tuple[Fact, ...]:
+    return tuple(
+        _fact_from(item, f"{what}[{i}]")
+        for i, item in enumerate(_as_list(value, what))
+    )
+
+
+def _str_tuple(value: object, what: str) -> tuple[str, ...]:
+    return tuple(
+        _as_str(item, f"{what}[{i}]")
+        for i, item in enumerate(_as_list(value, what))
+    )
+
+
+def memory_case_from_dict(value: object) -> MemoryCase:
+    data = _as_dict(value, "memory case")
+    _reject_unknown(
+        data,
+        {"name", "summarization", "compaction", "contradiction", "noise", "retrieval"},
+        "memory case",
+    )
+    summarization = None
+    if "summarization" in data:
+        raw = _as_dict(data["summarization"], "summarization")
+        _reject_unknown(raw, {"summary", "decisions"}, "summarization")
+        decisions = []
+        for i, item in enumerate(_as_list(raw.get("decisions"), "decisions")):
+            dec = _as_dict(item, f"decisions[{i}]")
+            _reject_unknown(dec, {"id", "survive", "stale"}, f"decisions[{i}]")
+            decisions.append(
+                MemoryDecision(
+                    _as_str(dec.get("id"), f"decisions[{i}].id"),
+                    _str_tuple(dec.get("survive"), f"decisions[{i}].survive"),
+                    _str_tuple(dec.get("stale", []), f"decisions[{i}].stale"),
+                )
+            )
+        summarization = SummarizationCase(
+            _as_str(raw.get("summary"), "summarization.summary"), tuple(decisions)
+        )
+    compaction = None
+    if "compaction" in data:
+        raw = _as_dict(data["compaction"], "compaction")
+        _reject_unknown(raw, {"seed", "consolidated"}, "compaction")
+        compaction = CompactionCase(
+            _facts_from(raw.get("seed"), "compaction.seed"),
+            _facts_from(raw.get("consolidated"), "compaction.consolidated"),
+        )
+    contradiction = None
+    if "contradiction" in data:
+        raw = _as_dict(data["contradiction"], "contradiction")
+        _reject_unknown(raw, {"key", "timeline", "checkpoints"}, "contradiction")
+        checkpoints = tuple(
+            _facts_from(item, f"contradiction.checkpoints[{i}]")
+            for i, item in enumerate(
+                _as_list(raw.get("checkpoints"), "contradiction.checkpoints")
+            )
+        )
+        contradiction = ContradictionCase(
+            _as_str(raw.get("key"), "contradiction.key"),
+            _facts_from(raw.get("timeline"), "contradiction.timeline"),
+            checkpoints,
+        )
+    noise = None
+    if "noise" in data:
+        raw = _as_dict(data["noise"], "noise")
+        _reject_unknown(
+            raw, {"episodes", "retained_ids", "trivial_threshold"}, "noise"
+        )
+        episodes = []
+        for i, item in enumerate(_as_list(raw.get("episodes"), "noise.episodes")):
+            ep = _as_dict(item, f"noise.episodes[{i}]")
+            _reject_unknown(ep, {"id", "kind", "importance"}, f"noise.episodes[{i}]")
+            kind_text = _as_str(ep.get("kind"), f"noise.episodes[{i}].kind")
+            try:
+                kind = EpisodeKind(kind_text)
+            except ValueError:
+                raise ValueError(
+                    f"noise.episodes[{i}].kind {kind_text!r} is not a known kind"
+                ) from None
+            episodes.append(
+                Episode(
+                    _as_str(ep.get("id"), f"noise.episodes[{i}].id"),
+                    kind,
+                    _as_number(ep.get("importance"), f"noise.episodes[{i}].importance"),
+                )
+            )
+        noise = NoiseCase(
+            tuple(episodes),
+            _str_tuple(raw.get("retained_ids"), "noise.retained_ids"),
+            _as_number(raw.get("trivial_threshold", 0.5), "noise.trivial_threshold"),
+        )
+    retrieval = None
+    if "retrieval" in data:
+        raw = _as_dict(data["retrieval"], "retrieval")
+        _reject_unknown(raw, {"pairs", "min_delta"}, "retrieval")
+        pairs = []
+        for i, item in enumerate(_as_list(raw.get("pairs"), "retrieval.pairs")):
+            pair = _as_dict(item, f"retrieval.pairs[{i}]")
+            _reject_unknown(
+                pair, {"id", "with_memory", "without_memory"}, f"retrieval.pairs[{i}]"
+            )
+            pairs.append(
+                RetrievalPair(
+                    _as_str(pair.get("id"), f"retrieval.pairs[{i}].id"),
+                    _as_bool(
+                        pair.get("with_memory"), f"retrieval.pairs[{i}].with_memory"
+                    ),
+                    _as_bool(
+                        pair.get("without_memory"),
+                        f"retrieval.pairs[{i}].without_memory",
+                    ),
+                )
+            )
+        retrieval = RetrievalCase(
+            tuple(pairs),
+            _as_number(raw.get("min_delta", 0.0), "retrieval.min_delta"),
+        )
+    return MemoryCase(
+        name=_as_str(data.get("name"), "name"),
+        summarization=summarization,
+        compaction=compaction,
+        contradiction=contradiction,
+        noise=noise,
+        retrieval=retrieval,
+    )
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def memory_case_from_json(text: str) -> MemoryCase:
+    parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    try:
+        return memory_case_from_dict(parsed)
+    except TypeError as exc:
+        raise ValueError(str(exc)) from exc

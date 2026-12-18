@@ -1163,6 +1163,35 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "retrieval_delta": MetricSpec(
+            name="retrieval_delta",
+            kind=MetricKind.HARD,
+            phenomenon="with-memory minus no-memory recorded answer "
+            "rate over paired retrieval cases (arena#57)",
+            assumptions=(
+                _a(
+                    "The delta is a difference of two proportions of "
+                    "recorded paired outcomes, with gains and "
+                    "regressions counted separately",
+                    "a delta is quoted without its pair count, gains, "
+                    "or regressions",
+                ),
+                _a(
+                    "Attribution is asserted by the pairing, not "
+                    "proven: the recorded booleans carry no retrieved "
+                    "episode identity, so the delta measures the "
+                    "declared with/without contrast only",
+                    "a delta is quoted as proof the retrieved memory "
+                    "caused the change",
+                ),
+                _a(
+                    "One pair can produce a delta of 1.0; the number "
+                    "carries no significance floor and the report "
+                    "prints n next to it",
+                    "a small-n delta is quoted as a stable effect",
+                ),
+            ),
+        ),
     }
 )
 
