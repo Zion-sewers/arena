@@ -292,6 +292,7 @@ def test_batch_pass_fail_unmeasured() -> None:
     assert evaluate_batch([], probes).outcome == "unmeasured"  # type: ignore[arg-type]
     empty = good_case(
         trace_text="",
+        assumptions=(),
         recorded_transition=(),
         recorded_relevance=(),
     )
