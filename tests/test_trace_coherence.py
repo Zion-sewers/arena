@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 
 import pytest
+
 from agenteval_bench.trace_coherence import (
     RUBRIC_VERSION,
     CoherencePolicy,
