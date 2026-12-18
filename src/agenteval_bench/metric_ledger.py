@@ -735,7 +735,7 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
             name="depth_breakpoint",
             kind=MetricKind.SOFT,
             phenomenon="the complexity level where fitted step-validity "
-            "leaves the calibration band, and the degradation slope past it",
+            "leaves the calibration band, and the full-sweep degradation slope",
             assumptions=(
                 _a(
                     "The breakpoint is a property of (model, task family, "

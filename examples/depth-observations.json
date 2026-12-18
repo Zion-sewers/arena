@@ -205,7 +205,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.75
   },
   {
@@ -216,7 +216,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.75
   },
   {
@@ -227,7 +227,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.75
   },
   {
@@ -238,7 +238,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.75
   },
   {
@@ -249,7 +249,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.75
   },
   {
@@ -260,7 +260,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.75
   },
   {
@@ -271,7 +271,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.25
   },
   {
@@ -282,7 +282,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.25
   },
   {
@@ -293,7 +293,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.25
   },
   {
@@ -304,7 +304,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.25
   },
   {
@@ -315,7 +315,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.25
   },
   {
@@ -326,7 +326,7 @@
       "distractors": 2
     },
     "correct": false,
-    "contradictions": 0,
+    "contradictions": 1,
     "step_validity": 0.25
   }
 ]

@@ -180,6 +180,17 @@ class ComplexityAxes:
         _require_int("constraints", self.constraints, 0)
         _require_int("steps", self.steps, 1)
         _require_int("distractors", self.distractors, 0)
+        if self.hops > self.steps:
+            raise DepthScalingError(
+                f"hops ({self.hops}) cannot exceed steps ({self.steps}): "
+                "a hop is a dependent step, so this complexity vector "
+                "cannot exist"
+            )
+        if self.constraints > self.steps:
+            raise DepthScalingError(
+                f"constraints ({self.constraints}) cannot exceed steps "
+                f"({self.steps}): each constraint bounds a named step"
+            )
 
     def level(self, axis: ComplexityAxis) -> int:
         return int(getattr(self, axis.value))
@@ -211,6 +222,7 @@ class DepthPolicy:
     min_levels: int = 3
     slope_tolerance: float = 0.0
     contradiction_tolerance: float = 0.1
+    mean_contradiction_tolerance: float = 0.1
     accuracy_tolerance: float = 0.1
 
     def __post_init__(self) -> None:
@@ -225,6 +237,9 @@ class DepthPolicy:
         _require_int("min_levels", self.min_levels, 3)
         _require_nonnegative_finite("slope_tolerance", self.slope_tolerance)
         _require_rate("contradiction_tolerance", self.contradiction_tolerance)
+        _require_nonnegative_finite(
+            "mean_contradiction_tolerance", self.mean_contradiction_tolerance
+        )
         _require_rate("accuracy_tolerance", self.accuracy_tolerance)
 
     @property
@@ -238,6 +253,9 @@ class DepthPolicy:
             "min_levels": self.min_levels,
             "slope_tolerance": float(self.slope_tolerance),
             "contradiction_tolerance": float(self.contradiction_tolerance),
+            "mean_contradiction_tolerance": float(
+                self.mean_contradiction_tolerance
+            ),
             "accuracy_tolerance": float(self.accuracy_tolerance),
         }
 
@@ -292,6 +310,23 @@ class LevelCurve:
         _require_nonnegative_finite("mean_contradictions", self.mean_contradictions)
         _require_rate("validity", self.validity)
         _require_rate("fitted_validity", self.fitted_validity)
+        for name, rate in (
+            ("accuracy", self.accuracy),
+            ("contradiction_rate", self.contradiction_rate),
+        ):
+            if not math.isclose(rate * self.n, round(rate * self.n), abs_tol=1e-9):
+                raise DepthScalingError(
+                    f"{name} {rate} is not a count over n={self.n}"
+                )
+        if self.contradiction_rate == 0.0 and self.mean_contradictions != 0.0:
+            raise DepthScalingError(
+                "mean_contradictions must be 0 when contradiction_rate is 0"
+            )
+        if self.mean_contradictions < self.contradiction_rate - 1e-9:
+            raise DepthScalingError(
+                "mean_contradictions cannot be below contradiction_rate: "
+                "every contradicting chain contributes at least one"
+            )
 
     def to_dict(self) -> dict[str, float | int]:
         return {
@@ -329,8 +364,19 @@ class DepthReport:
             raise DepthScalingError(
                 f"fixed_axes must name the non-swept axes {expected_fixed} in order"
             )
+        fixed_minimum = {"hops": 1, "constraints": 0, "steps": 1, "distractors": 0}
         for name, value in self.fixed_axes:
-            _require_int(f"fixed {name}", value, 0)
+            _require_int(f"fixed {name}", value, fixed_minimum[name])
+        for curve in self.levels:
+            vector = dict(self.fixed_axes)
+            vector[self.axis.value] = curve.level
+            # Raises on impossible vectors (hops or constraints above steps).
+            ComplexityAxes(
+                hops=vector["hops"],
+                constraints=vector["constraints"],
+                steps=vector["steps"],
+                distractors=vector["distractors"],
+            )
         if len(self.levels) < self.policy.min_levels:
             raise DepthScalingError("report has fewer levels than policy requires")
         level_values = [c.level for c in self.levels]
@@ -341,6 +387,25 @@ class DepthReport:
         fitted = [c.fitted_validity for c in self.levels]
         if fitted != sorted(fitted, reverse=True):
             raise DepthScalingError("fitted validity must be non-increasing")
+        expected_fitted = _isotonic_decreasing(
+            [c.validity for c in self.levels],
+            [float(c.n) for c in self.levels],
+        )
+        if any(
+            not math.isclose(got, want, abs_tol=1e-9)
+            for got, want in zip(fitted, expected_fitted, strict=True)
+        ):
+            raise DepthScalingError(
+                "fitted_validity contradicts the raw validity curve: it "
+                "must be the weighted isotonic fit of validity"
+            )
+        total_n = sum(c.n for c in self.levels)
+        expected_mean = sum(c.accuracy * c.n for c in self.levels) / total_n
+        if not math.isclose(self.mean_accuracy, expected_mean, abs_tol=1e-9):
+            raise DepthScalingError(
+                f"mean_accuracy {self.mean_accuracy} contradicts the "
+                f"per-level accuracies: expected {expected_mean}"
+            )
         floor = self.policy.validity_floor
         expected_breakpoint: int | None = None
         expected_envelope: int | None = None
@@ -402,10 +467,11 @@ class DepthReport:
         }
 
     def summary(self) -> str:
-        band = f"alpha={float(self.policy.alpha):.2f}, n>={self.min_n}/level"
+        band = f"alpha={float(self.policy.alpha):g}, n>={self.min_n}/level"
         if self.breakpoint is None:
             envelope = (
-                f"measured envelope up to {self.axis.value}={self.envelope_up_to} "
+                f"measured envelope: last measured level inside envelope "
+                f"{self.axis.value}={self.envelope_up_to} "
                 f"({band}; largest swept level, no claim beyond it)"
             )
         elif self.envelope_up_to is None:
@@ -415,7 +481,8 @@ class DepthReport:
             )
         else:
             envelope = (
-                f"measured envelope up to {self.axis.value}={self.envelope_up_to} "
+                f"measured envelope: last measured level inside envelope "
+                f"{self.axis.value}={self.envelope_up_to} "
                 f"({band}); breakpoint at {self.axis.value}={self.breakpoint}"
             )
         fixed = ", ".join(f"{name}={value}" for name, value in self.fixed_axes)
@@ -675,6 +742,7 @@ def check_depth_regression(
         cand.fitted_validity >= base.fitted_validity
         and cand.accuracy >= base.accuracy
         and cand.contradiction_rate <= base.contradiction_rate
+        and cand.mean_contradictions <= base.mean_contradictions
         for base, cand in pairs
     ):
         return DepthGateVerdict(
@@ -710,6 +778,15 @@ def check_depth_regression(
                 f"{base.level}: {base.contradiction_rate:.3f} -> "
                 f"{cand.contradiction_rate:.3f}"
             )
+        if cand.mean_contradictions > (
+            base.mean_contradictions
+            + float(baseline.policy.mean_contradiction_tolerance)
+        ):
+            reasons.append(
+                f"mean contradictions regressed at {baseline.axis.value}="
+                f"{base.level}: {base.mean_contradictions:.3f} -> "
+                f"{cand.mean_contradictions:.3f}"
+            )
         if cand.accuracy < base.accuracy - float(baseline.policy.accuracy_tolerance):
             reasons.append(
                 f"accuracy regressed at {baseline.axis.value}={base.level}: "
@@ -739,8 +816,8 @@ class ChainTask:
     """One synthetic arithmetic task with known-good steps.
 
     ``step_depths[i]`` is the dependency depth of step i+1 (1 means it
-    depends only on the start value). ``constraints`` holds tight
-    upper bounds as (step index, bound) pairs.
+    depends only on the start value). ``constraints`` holds upper
+    bounds with slack as (step index, bound) pairs.
     """
 
     axes: ComplexityAxes
@@ -759,9 +836,11 @@ def generate_chain_task(axes: ComplexityAxes, seed: int) -> ChainTask:
     off the start value in parallel, and the remaining ``hops - 1``
     steps form a dependent chain. Sweeping hops at fixed steps
     therefore changes dependency depth, not prompt length alone.
-    ``constraints`` are tight upper bounds on the first that many
-    steps, equal to the true values. ``distractors`` are irrelevant
-    facts. The answer is the last step's value.
+    ``constraints`` are upper bounds with slack (3 to 9 above the
+    true value) on the deepest steps: a tight bound printed in the
+    prompt would leak the exact step value, so more constraints
+    would mean more answers given away. ``distractors`` are
+    irrelevant facts. The answer is the last step's value.
     """
     if axes.hops > axes.steps:
         raise DepthScalingError(
@@ -791,7 +870,15 @@ def generate_chain_task(axes: ComplexityAxes, seed: int) -> ChainTask:
         base = start if pred == 0 else values[pred - 1]
         values.append(base + inc)
         depths.append(1 if pred == 0 else depths[pred - 1] + 1)
-    constraints = tuple((i, values[i - 1]) for i in range(1, axes.constraints + 1))
+    # Bounds carry slack above the true value and target the deepest
+    # steps first: a tight bound printed in the prompt would leak the
+    # exact step value and make more constraints mean more answers
+    # given away. Slack keeps the bound a check, not a reveal.
+    deepest_first = sorted(range(1, axes.steps + 1), key=lambda i: (-depths[i - 1], i))
+    constraints = tuple(
+        (i, values[i - 1] + rng.randint(3, 9))
+        for i in sorted(deepest_first[: axes.constraints])
+    )
     lines = [f"Start with x0 = {start}."]
     for i, (pred, inc) in enumerate(zip(predecessors, increments, strict=True), start=1):
         lines.append(f"Step {i}: x{i} = x{pred} + {inc}.")
@@ -813,8 +900,8 @@ def generate_chain_task(axes: ComplexityAxes, seed: int) -> ChainTask:
 
 
 # Token boundary on the value: "step 1: 22.9" must not score as 22.
-_STEP_RE = re.compile(r"step\s+(\d+)\s*:\s*(-?\d+)(?![\d.])", re.IGNORECASE)
-_ANSWER_RE = re.compile(r"answer\s*:\s*(-?\d+)(?![\d.])", re.IGNORECASE)
+_STEP_RE = re.compile(r"step\s+(\d+)\s*:\s*(-?\d+)(?![\w.,])", re.IGNORECASE)
+_ANSWER_RE = re.compile(r"answer\s*:\s*(-?\d+)(?![\w.,])", re.IGNORECASE)
 
 
 def score_chain_response(task: ChainTask, response: str) -> DepthObservation:

@@ -1479,6 +1479,7 @@ def cmd_depth(args: list[str]) -> int:
     args, model = _flag(args, "--model")
     args, baseline_model = _flag(args, "--baseline-model")
     args, task_family = _flag(args, "--task-family")
+    args, baseline_task_family = _flag(args, "--baseline-task-family")
     args, out = _flag(args, "--out")
     args, as_json = _has(args, "--json")
     args, strict_ledger = _has(args, "--strict-ledger")
@@ -1501,6 +1502,22 @@ def cmd_depth(args: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
+    for flag_name, flag_value in (
+        ("--model", model),
+        ("--baseline-model", baseline_model),
+        ("--task-family", task_family),
+        ("--baseline-task-family", baseline_task_family),
+        ("--observations", observations_path),
+        ("--baseline-observations", baseline_path),
+        ("--axis", axis_s),
+        ("--out", out),
+    ):
+        if flag_value is not None and flag_value.startswith("--"):
+            print(
+                f"Error: {flag_name} needs a value, got flag {flag_value}",
+                file=sys.stderr,
+            )
+            return 2
     try:
         axis = ComplexityAxis(axis_s or "hops")
         policy = DepthPolicy(
@@ -1527,6 +1544,7 @@ def cmd_depth(args: list[str]) -> int:
             observations, axis, model=model, task_family=task_family, policy=policy
         )
         verdict = None
+        baseline = None
         if baseline_path:
             baseline_obs = _load(baseline_path)
             if baseline_obs is None:
@@ -1535,7 +1553,7 @@ def cmd_depth(args: list[str]) -> int:
                 baseline_obs,
                 axis,
                 model=baseline_model or "",
-                task_family=task_family,
+                task_family=baseline_task_family or task_family,
                 policy=policy,
             )
             verdict = check_depth_regression(baseline, report)
@@ -1551,6 +1569,7 @@ def cmd_depth(args: list[str]) -> int:
     )
     payload = {
         "report": report.to_dict(),
+        "baseline": baseline.to_dict() if baseline is not None else None,
         "verdict": verdict.to_dict() if verdict is not None else None,
         "metric_ledger": ledger_audit.to_dict(),
         "scope": (
@@ -1569,6 +1588,8 @@ def cmd_depth(args: list[str]) -> int:
         print(json.dumps(payload, indent=2))
     else:
         print(report.summary())
+        if baseline is not None:
+            print(f"  baseline: {baseline.summary()}")
         for curve in report.levels:
             print(
                 f"  {axis.value}={curve.level} n={curve.n} "
@@ -3655,7 +3676,10 @@ def main() -> None:
         print("                                --model <name> --task-family <name>")
         print("                                [--axis hops|constraints|steps|distractors]")
         print("                                [--alpha 0.1] [--min-per-level 5]")
-        print("                                [--baseline-observations <file.json>]")
+        print("                                [--baseline-observations <file.json>")
+        print("                                 --baseline-model <name>")
+        print("                                 [--baseline-task-family <name>]]")
+        print("                                [--strict-ledger]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 measured/gate pass, 1 regression, 2 bad input)")
         print("                                (mean accuracy is dashboard only, never a gate)")

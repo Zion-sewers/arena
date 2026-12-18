@@ -48,8 +48,9 @@ Two numbers replace the flat score:
 ## The gate
 
 `check_depth_regression(baseline, candidate)` reads breakpoint and
-slope, plus per-level contradiction and accuracy guards so those
-curves cannot collapse behind a holding validity curve. A candidate
+slope, plus per-level contradiction (rate and mean count) and accuracy
+guards so those curves cannot collapse behind a holding validity
+curve. A candidate
 whose mean accuracy rises while its breakpoint moves earlier fails.
 A candidate that dominates the baseline at every level passes even
 if its slope is steeper because it started higher. A bare accuracy

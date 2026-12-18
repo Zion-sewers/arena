@@ -395,7 +395,7 @@ class TestCriticRegressions:
         assert report.to_dict()["fixed_axes"] == {
             "constraints": 0, "steps": 16, "distractors": 0,
         }
-        assert "alpha=0.10" in report.summary() and "n>=5/level" in report.summary()
+        assert "alpha=0.1" in report.summary() and "n>=5/level" in report.summary()
 
     def test_forged_report_cannot_be_constructed(self) -> None:
         from agenteval_bench.depth_scaling import DepthReport, LevelCurve
@@ -445,12 +445,18 @@ class TestCriticRegressions:
         assert max(deep.step_depths) == 8
         assert shallow.prompt != deep.prompt
 
-    def test_constraint_is_tight_and_checked(self) -> None:
+    def test_constraint_has_slack_and_is_checked(self) -> None:
         task = generate_chain_task(
             ComplexityAxes(hops=2, constraints=1, steps=2, distractors=0), seed=3
         )
         (step_index, bound), = task.constraints
-        assert bound == task.step_values[step_index - 1]
+        # Slack, not tight: the bound must not leak the exact value.
+        assert task.step_values[step_index - 1] < bound
+        assert str(task.step_values[step_index - 1]) not in [
+            line.rsplit(" ", 1)[-1].rstrip(".")
+            for line in task.prompt.splitlines()
+            if line.startswith("Constraint:")
+        ]
         lines = [
             f"step {i}: {v + (10 if i == step_index else 0)}"
             for i, v in enumerate(task.step_values, start=1)
@@ -490,3 +496,84 @@ class TestCriticRegressions:
         assert cmd_depth([*base, "--baseline-observation", "x.json"]) == 2
         assert cmd_depth(["--observations", str(example)]) == 2
         assert cmd_depth([*base, "--baseline-observations", str(example)]) == 2
+
+
+class TestRound2Regressions:
+    """Defects found by the round-2 architecture and product critiques."""
+
+    def test_raw_fitted_contradiction_cannot_be_constructed(self) -> None:
+        from agenteval_bench.depth_scaling import DepthReport, LevelCurve
+
+        levels = tuple(
+            LevelCurve(level=lv, n=5, accuracy=1.0, contradiction_rate=0.0,
+                       mean_contradictions=0.0, validity=0.0, fitted_validity=1.0)
+            for lv in (1, 2, 4)
+        )
+        with pytest.raises(DepthScalingError, match="isotonic"):
+            DepthReport(
+                model="m", task_family="f", axis=ComplexityAxis.HOPS,
+                fixed_axes=(("constraints", 0), ("steps", 16), ("distractors", 0)),
+                policy=DepthPolicy(), levels=levels, breakpoint=None,
+                envelope_up_to=4, degradation_slope=0.0, mean_accuracy=1.0,
+                fingerprint="0" * 64,
+            )
+
+    def test_mean_contradiction_collapse_fails_gate(self) -> None:
+        def rows(per_obs: int) -> list[DepthObservation]:
+            return [
+                DepthObservation(axes=r.axes, correct=r.correct,
+                                 contradictions=per_obs,
+                                 step_validity=r.step_validity)
+                for r in obs_for(BASE)
+            ]
+
+        baseline = analyze(rows(1))
+        candidate = analyze(rows(100), model="m2")
+        verdict = check_depth_regression(baseline, candidate)
+        assert not verdict.passed
+        assert any("mean contradictions regressed" in r for r in verdict.reasons)
+
+    def test_impossible_complexity_vector_refused(self) -> None:
+        with pytest.raises(DepthScalingError, match="cannot exceed"):
+            ComplexityAxes(hops=32, constraints=0, steps=2, distractors=0)
+        with pytest.raises(DepthScalingError, match="cannot exceed"):
+            ComplexityAxes(hops=1, constraints=99, steps=2, distractors=0)
+
+    def test_scorer_comma_and_exponent_forms_do_not_parse(self) -> None:
+        task = generate_chain_task(
+            ComplexityAxes(hops=1, constraints=0, steps=1, distractors=0), seed=3
+        )
+        for form in (f"{task.answer},900", f"{task.answer}e3"):
+            scored = score_chain_response(task, f"step 1: {form}\nanswer: {form}")
+            assert not scored.correct and scored.step_validity == 0.0
+
+    def test_cli_baseline_identity_in_payload_and_flag_value(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        example = (
+            Path(__file__).resolve().parents[1]
+            / "examples" / "depth-observations.json"
+        )
+        out = tmp_path / "report.json"
+        code = cmd_depth([
+            "--observations", str(example), "--axis", "hops",
+            "--model", "m1", "--task-family", "synthetic-chain",
+            "--baseline-observations", str(example),
+            "--baseline-model", "m0", "--out", str(out), "--json",
+        ])
+        assert code == 0
+        payload = json.loads(out.read_text(encoding="utf-8"))
+        assert payload["baseline"]["model"] == "m0"
+        assert payload["report"]["model"] == "m1"
+        # A flag where a value belongs is bad input, not a model name.
+        assert cmd_depth([
+            "--observations", str(example), "--model", "--json",
+            "--task-family", "synthetic-chain",
+        ]) == 2
+        # Baseline family asserted separately: mismatch refused.
+        assert cmd_depth([
+            "--observations", str(example), "--model", "m1",
+            "--task-family", "synthetic-chain",
+            "--baseline-observations", str(example),
+            "--baseline-model", "m0", "--baseline-task-family", "other",
+        ]) == 2
