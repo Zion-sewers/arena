@@ -2524,6 +2524,9 @@ def test_trace_coherence_scans_coherence_metrics(monkeypatch, capsys):
     )
     assert code == 0, out
     assert "trace coherence: PASS" in out
+    # The verdict line itself is qualified: flagged metrics are named
+    # at the headline, not only in the ledger block below it.
+    assert "4 of 5 metrics SOFT/unbacked" in out
     assert "Metric ledger (trace-coherence): 1/5 metrics clean" in out
     for metric in (
         "valid_transition_rate",
@@ -2544,6 +2547,38 @@ def test_trace_coherence_scans_coherence_metrics(monkeypatch, capsys):
             (r"relevance=\d+\.\d+", "step_to_goal_relevance_rate", "relevance rate field"),
         ],
     )
+
+
+def test_trace_coherence_strict_ledger_refuses_flagged_pass(
+    monkeypatch, capsys
+):
+    # --strict-ledger: a PASS built on flagged SOFT/unbacked metrics
+    # is refused (exit 2), never gated on.
+    code, out, _ = _run(
+        [
+            "trace-coherence",
+            "--batch",
+            _examples("trace-coherence.json"),
+            "--strict-ledger",
+        ],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 2, out
+    assert "refused (ledger gate)" in out
+    code, out, _ = _run(
+        [
+            "trace-coherence",
+            "--batch",
+            _examples("trace-coherence.json"),
+            "--strict-ledger",
+            "--json",
+        ],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 2, out
+    assert '"status": "refused (ledger gate)"' in out
 
 
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
