@@ -327,3 +327,95 @@ def test_compaction_timestamp_predating_survivor_fails() -> None:
     seed = (Fact("theme", "dark", 1), Fact("theme", "light", 5))
     result = check_compaction(CompactionCase(seed, (Fact("theme", "light", 0),)))
     assert result.verdict is MemoryVerdict.FAIL
+    future = check_compaction(CompactionCase(seed, (Fact("theme", "light", 99),)))
+    assert future.verdict is MemoryVerdict.FAIL
+
+
+def test_non_finite_importance_and_threshold_refused() -> None:
+    with pytest.raises(ValueError):
+        Episode("e", EpisodeKind.ERROR, float("nan"))
+    with pytest.raises(ValueError):
+        Episode("e", EpisodeKind.ERROR, float("inf"))
+    with pytest.raises(ValueError):
+        NoiseCase((), (), trivial_threshold=float("nan"))
+    with pytest.raises(TypeError):
+        NoiseCase((), (), trivial_threshold=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        memory_case_from_json(
+            '{"name": "x", "noise": {"episodes": '
+            '[{"id": "e", "kind": "error", "importance": NaN}], '
+            '"retained_ids": []}}'
+        )
+
+
+def test_duplicate_json_keys_refused() -> None:
+    with pytest.raises(ValueError):
+        memory_case_from_json(
+            '{"name": "x", "retrieval": {"pairs": '
+            '[{"id": "q", "with_memory": false, "without_memory": true}], '
+            '"min_delta": 0.9, "min_delta": -0.9}}'
+        )
+
+
+def test_contradiction_checkpoint_garbage_fails() -> None:
+    timeline = (Fact("theme", "dark", 1), Fact("theme", "light", 5))
+    duplicated_other = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=(
+            (Fact("theme", "dark", 1),),
+            (
+                Fact("theme", "light", 5),
+                Fact("cadence", "weekly", 2),
+                Fact("cadence", "daily", 3),
+            ),
+        ),
+    )
+    assert check_contradiction(duplicated_other).verdict is MemoryVerdict.FAIL
+    wrong_ts = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=((Fact("theme", "dark", 1),), (Fact("theme", "light", 99),)),
+    )
+    assert check_contradiction(wrong_ts).verdict is MemoryVerdict.FAIL
+
+
+def test_negation_variants_do_not_count_as_surviving() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not prefer dark mode.",
+        "User doesn't prefer dark mode.",
+        "User cannot stand dark mode.",
+        "Summary without dark mode anywhere.",
+        "Dark mode is not preferred.",
+        "Dark mode no longer applies.",
+        "User never wants dark mode.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+
+
+def test_negation_in_previous_sentence_does_not_cancel() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    result = check_summarization(
+        SummarizationCase(
+            "No deploys on Fridays. User prefers dark mode.", decisions
+        )
+    )
+    assert result.verdict is MemoryVerdict.PASS
+    result = check_summarization(
+        SummarizationCase(
+            "User does not like bright screens; dark mode is preferred.",
+            decisions,
+        )
+    )
+    assert result.verdict is MemoryVerdict.PASS
+
+
+def test_decision_phrase_contract_refused() -> None:
+    with pytest.raises(ValueError):
+        MemoryDecision("theme", ("dark mode",), ("Dark  Mode",))
+    with pytest.raises(ValueError):
+        MemoryDecision("theme", ("dark mode", "dark mode"))
+    with pytest.raises(TypeError):
+        Episode("e", EpisodeKind.ERROR, True)  # type: ignore[arg-type]

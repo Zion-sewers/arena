@@ -41,13 +41,44 @@ rather than passing vacuously.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import re
 from dataclasses import dataclass, field
 from enum import Enum
 
-_NEGATION_TOKENS = frozenset({"not", "no", "never", "n't"})
+_NEGATION_TOKENS = frozenset(
+    {
+        "not",
+        "no",
+        "never",
+        "n't",
+        "cannot",
+        "without",
+        "hardly",
+        "barely",
+        "scarcely",
+        "neither",
+        "nor",
+        "none",
+        "nothing",
+        "nowhere",
+        "nobody",
+    }
+)
+# Negation after the phrase: "dark mode is not preferred", "dark mode
+# no longer applies". Checked in the tokens right after a match.
+_POST_NEGATION = (
+    ("is", "not"),
+    ("are", "not"),
+    ("was", "not"),
+    ("were", "not"),
+    ("no", "longer"),
+    ("not", "preferred"),
+    ("not", "wanted"),
+    ("not", "used"),
+)
 _NEGATION_WINDOW = 4
 
 
@@ -120,6 +151,12 @@ class MemoryDecision:
             raise ValueError(f"decision {self.id!r} declares no survive phrase")
         for phrase in (*self.survive, *self.stale):
             _require_text(phrase, f"decision {self.id!r} phrase")
+        normalized = [_normalize(p) for p in (*self.survive, *self.stale)]
+        if len(set(normalized)) != len(normalized):
+            raise ValueError(
+                f"decision {self.id!r} declares duplicate or "
+                "survive/stale-overlapping phrases"
+            )
 
 
 @dataclass(frozen=True)
@@ -176,8 +213,10 @@ class Episode:
             self.importance, (int, float)
         ):
             raise TypeError("episode importance must be a number")
-        if not 0.0 <= float(self.importance) <= 1.0:
-            raise ValueError("episode importance must be within [0, 1]")
+        if not math.isfinite(self.importance) or not (
+            0.0 <= float(self.importance) <= 1.0
+        ):
+            raise ValueError("episode importance must be finite and within [0, 1]")
 
 
 @dataclass(frozen=True)
@@ -187,8 +226,14 @@ class NoiseCase:
     trivial_threshold: float = 0.5
 
     def __post_init__(self) -> None:
-        if not 0.0 <= float(self.trivial_threshold) <= 1.0:
-            raise ValueError("trivial_threshold must be within [0, 1]")
+        if isinstance(self.trivial_threshold, bool) or not isinstance(
+            self.trivial_threshold, (int, float)
+        ):
+            raise TypeError("trivial_threshold must be a number")
+        if not math.isfinite(self.trivial_threshold) or not (
+            0.0 <= float(self.trivial_threshold) <= 1.0
+        ):
+            raise ValueError("trivial_threshold must be finite and within [0, 1]")
 
 
 @dataclass(frozen=True)
@@ -302,10 +347,30 @@ def _phrase_survives(text: str, phrase: str) -> bool:
     normalized = _normalize(text)
     pattern = r"(?<!\w)" + re.escape(_normalize(phrase)) + r"(?!\w)"
     for match in re.finditer(pattern, normalized):
-        preceding = re.findall(r"[\w']+", normalized[: match.start()])
+        # Negation scope is the match's own sentence: a negation in a
+        # previous sentence ("No deploys on Fridays. User prefers dark
+        # mode.") must not cancel this mention.
+        sentence_start = max(
+            normalized.rfind(mark, 0, match.start()) for mark in ".!?;\n"
+        )
+        preceding = re.findall(
+            r"[\w']+", normalized[sentence_start + 1 : match.start()]
+        )
         window = preceding[-_NEGATION_WINDOW:]
-        if not any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
-            return True
+        if any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
+            continue
+        sentence_end = len(normalized)
+        for mark in ".!?;\n":
+            pos = normalized.find(mark, match.end())
+            if pos != -1:
+                sentence_end = min(sentence_end, pos)
+        following = re.findall(
+            r"[\w']+", normalized[match.end() : sentence_end]
+        )[:3]
+        pairs = list(itertools.pairwise(following))
+        if any(pair in _POST_NEGATION for pair in pairs):
+            continue
+        return True
     return False
 
 
@@ -402,10 +467,11 @@ def check_compaction(case: CompactionCase) -> CheckResult:
                 f"key {key!r}: consolidated {got.value!r} != "
                 f"latest seeded {want.value!r} (stale or invented value)"
             )
-        elif got.timestamp < want.timestamp:
+        elif got.timestamp != want.timestamp:
             violations.append(
                 f"key {key!r}: consolidated timestamp {got.timestamp} "
-                f"predates surviving fact timestamp {want.timestamp}"
+                f"!= surviving fact timestamp {want.timestamp} "
+                "(timestamp corrupted by compaction)"
             )
     for key in sorted(seen):
         if key not in expected:
@@ -418,14 +484,25 @@ def check_compaction(case: CompactionCase) -> CheckResult:
 def check_contradiction(case: ContradictionCase) -> CheckResult:
     violations: list[str] = []
     for turn, checkpoint in enumerate(case.checkpoints):
-        want = case.timeline[turn].value
-        held = [f.value for f in checkpoint if f.key == case.key]
-        if held != [want]:
+        want = case.timeline[turn]
+        held = [f for f in checkpoint if f.key == case.key]
+        if [(f.value, f.timestamp) for f in held] != [
+            (want.value, want.timestamp)
+        ]:
             violations.append(
-                f"turn {turn}: checkpoint holds {held!r} for {case.key!r}, "
-                f"expected exactly [{want!r}]; a loser resurfaced or the "
-                "winner was lost"
+                f"turn {turn}: checkpoint holds "
+                f"{[(f.value, f.timestamp) for f in held]!r} for "
+                f"{case.key!r}, expected exactly "
+                f"{[(want.value, want.timestamp)]!r}; a loser resurfaced, "
+                "the winner was lost, or its timestamp was corrupted"
             )
+        seen_keys: set[str] = set()
+        for fact in checkpoint:
+            if fact.key in seen_keys:
+                violations.append(
+                    f"turn {turn}: key {fact.key!r} duplicated in checkpoint"
+                )
+            seen_keys.add(fact.key)
     verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
     detail = (
         f"{len(case.timeline)} turns, winner {case.timeline[-1].value!r} "
@@ -746,8 +823,17 @@ def memory_case_from_dict(value: object) -> MemoryCase:
     )
 
 
+def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
 def memory_case_from_json(text: str) -> MemoryCase:
-    parsed: object = json.loads(text)
+    parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
     try:
         return memory_case_from_dict(parsed)
     except TypeError as exc:
