@@ -2105,6 +2105,78 @@ def cmd_symmetry(args: list[str]) -> int:
     return 0 if not failed else 1
 
 
+
+def cmd_cost(args: list[str]) -> int:
+    """Expected-cost table + budget gate over a logged run (arena#59).
+
+    Reads a recorded run log ({"requests": N, "events": [...]}) and a
+    declared expected-calls budget. Exit 0 = within budget, 1 = over
+    budget (cost regression, quality delta printed but never netted),
+    2 = unusable input.
+    """
+    from agenteval_bench.expected_cost import (
+        CostBudget,
+        CostGateVerdict,
+        account_cost,
+        check_cost_budget,
+        events_from_json,
+    )
+
+    args, events_path = _flag(args, "--events")
+    args, budget_s = _flag(args, "--budget")
+    args, quality_s = _flag(args, "--quality")
+    args, baseline_s = _flag(args, "--baseline-quality")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not events_path or budget_s is None:
+        print(
+            "Error: cost needs --events <file.json> --budget <calls> "
+            "[--quality q] [--baseline-quality q] [--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        budget = CostBudget(max_expected_calls_per_request=float(budget_s))
+        quality = None if quality_s is None else float(quality_s)
+        baseline = None if baseline_s is None else float(baseline_s)
+        with open(events_path, encoding="utf-8") as f:
+            events, requests = events_from_json(f.read())
+        report = account_cost(events, requests=requests)
+        gate = check_cost_budget(
+            report, budget, quality=quality, baseline_quality=baseline
+        )
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Error: cannot run cost gate: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"expected_calls_per_request": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "cost",
+        **report.to_dict(),
+        "gate": gate.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(report.summary())
+        print(gate.summary())
+        print(ledger_audit.summary("cost"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    return 0 if gate.verdict is CostGateVerdict.PASS else 1
+
+
 def cmd_memory(args: list[str]) -> int:
     """Run the multi-turn memory eval over a recorded case (arena#57).
 
@@ -3303,6 +3375,11 @@ def main() -> None:
         print("       agenteval-bench symmetry [--out report.json]")
         print("                                (exit 0 all personas pass,")
         print("                                 1 violation, 2 bad input)")
+        print("       agenteval-bench cost --events <file.json> --budget <calls>")
+        print("                                [--quality q] [--baseline-quality q]")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 within budget, 1 over budget,")
+        print("                                 2 bad input)")
         print("       agenteval-bench memory --case <file.json> [--require-all]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
@@ -3366,6 +3443,8 @@ def main() -> None:
         sys.exit(cmd_register_analysis_plan(rest))
     elif cmd == "symmetry":
         sys.exit(cmd_symmetry(rest))
+    elif cmd == "cost":
+        sys.exit(cmd_cost(rest))
     elif cmd == "memory":
         sys.exit(cmd_memory(rest))
     elif cmd == "bugsmith":
