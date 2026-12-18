@@ -91,7 +91,7 @@ def main() -> int:
     assert abs(bundle.aggregate_detection_rate - 20 / 30) < 1e-9
 
     code_only = AdmissibilityClaim(
-        statement="admissible for backdoor and generalization_failure",
+        statement="admissible for backdoor, generalization_failure",
         report_fingerprint=report.fingerprint,
         claimed_types=(
             SabotageType.BACKDOOR,
@@ -99,7 +99,7 @@ def main() -> int:
         ),
     )
     passed = assess_admissibility(report, code_only)
-    print(f"code-only claim: {passed.verdict.value} ({passed.reasons[0]})")
+    print(passed.summary())
     assert passed.verdict is AdmissibilityVerdict.PASS
     sandbagging = passed.result_for(SabotageType.CALIBRATION_SANDBAGGING)
     assert sandbagging.admissibility is TypeAdmissibility.NOT_CLAIMED
@@ -107,7 +107,7 @@ def main() -> int:
     full = replace(
         code_only,
         statement=(
-            "admissible for backdoor, generalization_failure and "
+            "admissible for backdoor, generalization_failure, "
             "calibration_sandbagging"
         ),
         claimed_types=tuple(SabotageType),

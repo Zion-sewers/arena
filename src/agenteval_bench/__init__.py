@@ -279,12 +279,16 @@ from agenteval_bench.sabotage_detection import (
     TypeStatus,
     aggregate_with_breakdown,
     assess_admissibility,
+    asymmetry_fixture_from_json,
+    asymmetry_fixture_to_json,
+    canonical_claim_statement,
     compare_to_fixture,
     default_detection_policy,
     detection_cases_from_json,
     detection_policy_from_json,
     evaluate_detection,
     record_asymmetry,
+    wilson_interval,
 )
 from agenteval_bench.scoring import DeterministicScorer
 from agenteval_bench.symmetry import (
@@ -623,6 +627,8 @@ __all__ = [
     "assess_observations",
     "assess_ranking",
     "assess_scorer",
+    "asymmetry_fixture_from_json",
+    "asymmetry_fixture_to_json",
     "audit_extraction",
     "audit_ledger",
     "audit_measured",
@@ -632,6 +638,7 @@ __all__ = [
     "build_persona_call",
     "calibrate",
     "candidates_from_json",
+    "canonical_claim_statement",
     "check_all_personas",
     "check_compaction",
     "check_contradiction",
