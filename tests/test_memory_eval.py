@@ -543,6 +543,41 @@ def test_parenthetical_and_idiom_negation_still_binds() -> None:
         assert result.verdict is MemoryVerdict.PASS, summary
 
 
+def test_negation_scope_perturbations_stay_negated() -> None:
+    # Perturbations of the pinned constructions: dropped commas,
+    # filler words, and adverb insertion must not flip a negated
+    # mention to a surviving one.
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not however prefer dark mode.",
+        "User does not, however prefer dark mode.",
+        "User does not however, prefer dark mode.",
+        "User does not, but really, prefer dark mode.",
+        "User is not as yet using dark mode.",
+        "User has yet to adopt dark mode.",
+        "User prefers anything but the dark mode.",
+        "User prefers anything but really dark mode.",
+        "User prefers anything at all but dark mode.",
+        "User wants all but dark mode.",
+        "Dark mode is, no doubt, not preferred.",
+        "Dark mode is no doubt not preferred.",
+        "Dark mode is really not preferred.",
+        "Dark mode will not be preferred.",
+        "Dark mode is hardly preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+    for summary in (
+        # Exceptive affirmation and canonical contrast punctuation.
+        "User likes nothing but dark mode.",
+        "User does not like bright screens, however, dark mode stays.",
+        "Although user does not like bright screens, dark mode stays.",
+        "Dark mode is preferred, but not on Fridays.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
+
+
 def test_curly_apostrophe_negation_does_not_count() -> None:
     decisions = (MemoryDecision("theme", ("dark mode",)),)
     for summary in (

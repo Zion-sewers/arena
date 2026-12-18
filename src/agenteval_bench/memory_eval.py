@@ -372,6 +372,8 @@ class MemoryReport:
         measured = [c.suite for c in self.checks]
         if len(set(measured)) != len(measured):
             raise ValueError("report checks duplicate a suite")
+        if len(set(self.absent_suites)) != len(self.absent_suites):
+            raise ValueError("report absent_suites duplicate a suite")
         decided = {
             c.suite
             for c in self.checks
@@ -421,14 +423,45 @@ class MemoryReport:
 
 
 def _normalize(text: str) -> str:
-    folded = text.replace("\u2019", "'").replace("\u2018", "'")
+    folded = (
+        text.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
+    )
     return re.sub(r"\s+", " ", folded.casefold()).strip()
 
 
 _CONTRAST_MARKERS = frozenset({"but", "however", "yet", "although"})
-# "anything but X" / "everything but X" negate X; they are not a
-# contrast clause affirming X.
-_EXCEPTIVE_BEFORE_BUT = frozenset({"anything", "everything"})
+# Exceptive "but" has explicit polarity: "anything/everything/all
+# but X" negates X, "nothing but X" affirms X. Neither is a contrast
+# clause, and filler between "but" and X ("anything but the X",
+# "anything at all but X") does not change the polarity.
+_EXCEPTIVE_NEGATING = frozenset({"anything", "everything", "all"})
+# A marker directly after an auxiliary or negation sits inside the
+# verb phrase ("does not however prefer", "does not, but really,
+# prefer"); it opens no clause and resets nothing.
+_AUXILIARY_BEFORE_MARKER = frozenset(
+    {
+        "not",
+        "does",
+        "do",
+        "did",
+        "is",
+        "are",
+        "was",
+        "were",
+        "has",
+        "have",
+        "had",
+        "can",
+        "could",
+        "will",
+        "would",
+        "shall",
+        "should",
+        "may",
+        "might",
+        "must",
+    }
+)
 
 
 def _without_no_doubt(tokens: list[str]) -> list[str]:
@@ -443,34 +476,81 @@ def _without_no_doubt(tokens: list[str]) -> list[str]:
 def _negation_scope(clause: str) -> list[str]:
     """Tokens before a match whose negation can still bind it.
 
-    A contrast marker (but / however / yet / although) that opens a
-    new clause resets scope: "not deploys on Fridays, but dark mode"
-    affirms dark mode. A bare comma never resets scope, and neither
-    does a parenthetical marker set off by commas on both sides:
-    "does not, however, prefer dark mode" and "does not, in any way,
-    prefer dark mode" stay negated. "not yet" is a negation idiom,
-    not a contrast clause, so "is not yet using dark mode" stays
-    negated too. Resetting on punctuation alone manufactured false
-    PASS verdicts from negated mentions, the expensive direction for
-    this gate.
+    Reset is conditional on clause structure, not marker presence.
+    A contrast marker (but / however / yet / although) resets scope
+    only when it opens a new clause: "not deploys on Fridays, but
+    dark mode" and "does not like bright screens, however, dark
+    mode stays" affirm. It resets nothing when it sits inside the
+    verb phrase or a parenthetical span ("does not however prefer",
+    "does not, but really, prefer", "does not, in any way,
+    prefer"), and a bare comma never resets. Negation idioms keep
+    their polarity: "not (as) yet", "has yet to adopt", and
+    exceptive "anything/all but X" negate X while "nothing but X"
+    affirms it. A sentence-initial "although" subordinate clause
+    ends at its comma, so negation inside it does not bind the main
+    clause after the comma. Resetting on marker or punctuation
+    alone manufactured false PASS verdicts from negated mentions,
+    the expensive direction for this gate.
     """
+    matches = list(re.finditer(r"[\w']+", clause))
+    tokens = [m.group() for m in matches]
+    # Exceptive polarity, checked before any contrast reset. Filler
+    # may sit on either side of "but" ("anything at all but the X"),
+    # but a comma between the exceptive word and "but" makes it a
+    # contrast clause instead ("likes anything, but dark mode").
+    for i, tok in enumerate(tokens):
+        if tok != "but" or len(tokens) - i - 1 > 4:
+            continue
+        window = tokens[max(0, i - 3) : i]
+        exceptive = [w for w in window if w in _EXCEPTIVE_NEGATING | {"nothing"}]
+        if not exceptive:
+            continue
+        start = matches[i - len(window) + window.index(exceptive[-1])].start()
+        if "," in clause[start : matches[i].start()]:
+            continue
+        if exceptive[-1] == "nothing":
+            return _without_no_doubt(tokens[i + 1 :])
+        return ["not", *tokens[i + 1 :]]
     scope_start = 0
-    for marker in re.finditer(r"[\w']+", clause):
+    if tokens and tokens[0] == "although" and "," in clause:
+        scope_start = clause.rfind(",") + 1
+    for i, marker in enumerate(matches):
         word = marker.group()
         if word not in _CONTRAST_MARKERS:
             continue
-        before = clause[: marker.start()].rstrip()
-        after = clause[marker.end() :].lstrip()
-        if before.endswith(",") and after.startswith(","):
+        if marker.start() < scope_start:
             continue
-        prev_tokens = re.findall(r"[\w']+", before)
-        prev = prev_tokens[-1] if prev_tokens else ""
-        if word == "yet" and (prev == "not" or prev.endswith("n't")):
+        prev = tokens[i - 1] if i else ""
+        prev2 = tokens[i - 2] if i >= 2 else ""
+        following_tok = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if prev in _AUXILIARY_BEFORE_MARKER or prev.endswith("n't"):
             continue
-        if word == "but" and prev in _EXCEPTIVE_BEFORE_BUT | {"nothing", "all"}:
+        if word == "yet" and (
+            following_tok == "to"
+            or (prev == "as" and (prev2 == "not" or prev2.endswith("n't")))
+        ):
             continue
+        # Parenthetical span: commas around a short segment that
+        # contains the marker, with verb-phrase tokens still to come
+        # before the phrase ("does not, in fact however, prefer X").
+        # When the phrase itself follows the closing comma
+        # ("..., however, X stays") it is a contrast clause.
+        comma_before = clause.rfind(",", 0, marker.start())
+        comma_after = clause.find(",", marker.end())
+        if comma_before != -1 and comma_after != -1:
+            segment = re.findall(r"[\w']+", clause[comma_before:comma_after])
+            after_segment = re.findall(r"[\w']+", clause[comma_after + 1 :])
+            if len(segment) <= 5 and after_segment:
+                continue
         scope_start = marker.end()
-    return _without_no_doubt(re.findall(r"[\w']+", clause[scope_start:]))
+    scope = _without_no_doubt(re.findall(r"[\w']+", clause[scope_start:]))
+    # "has yet to adopt X": the idiom negates even though no plain
+    # negation token is present.
+    if any(
+        pair == ("yet", "to") for pair in itertools.pairwise(scope)
+    ) and not any(tok in _CONTRAST_MARKERS for tok in scope):
+        scope.append("not")
+    return scope
 
 
 def _phrase_survives(text: str, phrase: str) -> bool:
@@ -491,13 +571,6 @@ def _phrase_survives(text: str, phrase: str) -> bool:
             normalized.rfind(mark, 0, match.start()) for mark in ".!?;\n"
         )
         clause = normalized[sentence_start + 1 : match.start()]
-        raw_preceding = re.findall(r"[\w']+", clause)
-        if (
-            len(raw_preceding) >= 2
-            and raw_preceding[-1] == "but"
-            and raw_preceding[-2] in _EXCEPTIVE_BEFORE_BUT
-        ):
-            continue
         window = _negation_scope(clause)
         if any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
             continue
@@ -506,14 +579,26 @@ def _phrase_survives(text: str, phrase: str) -> bool:
             pos = normalized.find(mark, match.end())
             if pos != -1:
                 sentence_end = min(sentence_end, pos)
+        # Post-phrase negation is scoped, not pair-enumerated: any
+        # negation token in the bounded segment after the phrase
+        # binds ("is really not preferred", "will not be preferred",
+        # "is, no doubt, not preferred"), up to a contrast marker
+        # that opens a new clause ("preferred, but not on Fridays").
         following = _without_no_doubt(
-            re.findall(r"[\w']+", normalized[match.end() : sentence_end])[:4]
-        )[:3]
-        pairs = list(itertools.pairwise(following))
+            re.findall(r"[\w']+", normalized[match.end() : sentence_end])[:6]
+        )
+        segment: list[str] = []
+        for tok in following:
+            if tok in _CONTRAST_MARKERS:
+                break
+            segment.append(tok)
+        pairs = list(itertools.pairwise(segment))
         if any(pair in _POST_NEGATION for pair in pairs):
             continue
         if any(
-            tok in {"never", "no"} or tok.endswith("n't") for tok in following
+            tok in {"not", "never", "no", "hardly", "scarcely", "barely"}
+            or tok.endswith("n't")
+            for tok in segment
         ):
             continue
         return True
