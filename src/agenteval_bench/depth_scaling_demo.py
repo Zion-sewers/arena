@@ -4,7 +4,8 @@ Runs the full protocol offline on scripted solvers over generated
 chain tasks. Exit 0 only if every expectation holds:
 
 - a solver that is exact up to 4 hops and then drops steps reports
-  breakpoint 8, certified up to 4, and a negative degradation slope,
+  breakpoint 8, measured envelope up to 4 hops at fixed steps=16,
+  and a negative degradation slope,
   while its mean accuracy still looks respectable: the flat number
   hides the collapse, the breakpoint names it;
 - a candidate with HIGHER mean accuracy but an EARLIER breakpoint
@@ -49,22 +50,26 @@ PER_LEVEL = 6
 
 
 def scripted_observations(exact_up_to: int) -> list[DepthObservation]:
-    """Solve generated chains exactly up to a hop limit, then degrade.
+    """Solve generated chains exactly up to a dependency-depth limit.
 
-    Past the limit the solver answers only the first ``exact_up_to``
-    steps correctly and guesses the rest, so step-validity falls as
-    depth grows while shallow levels stay perfect.
+    Steps are fixed at 16 and hops (dependency depth) is swept, so
+    the breakpoint is a depth effect, not a chain-length effect.
+    Steps deeper than ``exact_up_to`` are answered wrong, so
+    step-validity falls as depth grows while shallow levels stay
+    perfect.
     """
     observations: list[DepthObservation] = []
     for hops in LEVELS:
         for i in range(PER_LEVEL):
             task = generate_chain_task(
-                ComplexityAxes(hops=hops, constraints=1, steps=hops, distractors=2),
+                ComplexityAxes(hops=hops, constraints=1, steps=16, distractors=2),
                 seed=1000 + hops * 100 + i,
             )
             lines = []
-            for step, value in enumerate(task.step_values, start=1):
-                shown = value if step <= exact_up_to else value + step
+            for step, (value, depth) in enumerate(
+                zip(task.step_values, task.step_depths, strict=True), start=1
+            ):
+                shown = value if depth <= exact_up_to else value + step
                 lines.append(f"step {step}: {shown}")
             last = lines[-1].rsplit(" ", 1)[-1]
             lines.append(f"answer: {last}")
@@ -75,7 +80,10 @@ def scripted_observations(exact_up_to: int) -> list[DepthObservation]:
 def main() -> None:
     policy = DepthPolicy(alpha=0.1, min_per_level=PER_LEVEL)
     baseline_obs = scripted_observations(exact_up_to=4)
-    baseline = analyze_depth(baseline_obs, ComplexityAxis.HOPS, policy)
+    baseline = analyze_depth(
+        baseline_obs, ComplexityAxis.HOPS,
+        model="scripted-depth-4", task_family="synthetic-chain", policy=policy,
+    )
     print(baseline.summary())
     for curve in baseline.levels:
         print(
@@ -84,7 +92,7 @@ def main() -> None:
             f"validity={curve.validity:.2f} fitted={curve.fitted_validity:.2f}"
         )
     assert baseline.breakpoint == 8, baseline
-    assert baseline.certified_up_to == 4, baseline
+    assert baseline.envelope_up_to == 4, baseline
     assert baseline.degradation_slope < 0.0, baseline
     assert baseline.mean_accuracy > 0.5, "flat accuracy hides the collapse"
     assert verify_depth_report(baseline, baseline_obs)
@@ -98,13 +106,16 @@ def main() -> None:
         for _ in range(PER_LEVEL):
             candidate_obs.append(
                 DepthObservation(
-                    axes=ComplexityAxes(hops=hops, constraints=1, steps=hops, distractors=2),
+                    axes=ComplexityAxes(hops=hops, constraints=1, steps=16, distractors=2),
                     correct=True,
                     contradictions=0,
                     step_validity=validity_by_level[hops],
                 )
             )
-    candidate = analyze_depth(candidate_obs, ComplexityAxis.HOPS, policy)
+    candidate = analyze_depth(
+        candidate_obs, ComplexityAxis.HOPS,
+        model="scripted-shallow", task_family="synthetic-chain", policy=policy,
+    )
     print(candidate.summary())
     assert candidate.mean_accuracy > baseline.mean_accuracy
     assert candidate.breakpoint == 4, candidate
@@ -120,14 +131,20 @@ def main() -> None:
         raise AssertionError("bare accuracy must be refused as a gate input")
 
     try:
-        analyze_depth(baseline_obs[:-1], ComplexityAxis.HOPS, policy)
+        analyze_depth(
+            baseline_obs[:-1], ComplexityAxis.HOPS,
+            model="scripted-depth-4", task_family="synthetic-chain", policy=policy,
+        )
     except DepthScalingError as exc:
         print(f"thin level refused: {exc}")
     else:
         raise AssertionError("thin level must be refused, never dropped")
 
     examples = Path(__file__).resolve().parents[2] / "examples" / "depth-observations.json"
-    code = cmd_depth(["--observations", str(examples), "--axis", "hops"])
+    code = cmd_depth(
+        ["--observations", str(examples), "--axis", "hops",
+         "--model", "scripted-depth-4", "--task-family", "synthetic-chain"]
+    )
     assert code == 0, f"CLI depth on example must exit 0, got {code}"
     with tempfile.TemporaryDirectory() as tmp:
         stronger = Path(tmp) / "baseline.json"
@@ -143,6 +160,12 @@ def main() -> None:
                 "hops",
                 "--baseline-observations",
                 str(stronger),
+                "--model",
+                "scripted-depth-4",
+                "--baseline-model",
+                "scripted-exact",
+                "--task-family",
+                "synthetic-chain",
             ]
         )
         assert code == 1, f"CLI depth vs stronger baseline must exit 1, got {code}"

@@ -462,7 +462,8 @@ def test_depth_flags_unbacked_breakpoint(monkeypatch, capsys):
     # perturbation_stability; the per-level accuracy curve is the
     # pass_rate component. Every numeric line is declared below.
     code, out, _ = _run(
-        ["depth", "--observations", _examples("depth-observations.json"), "--axis", "hops"],
+        ["depth", "--observations", _examples("depth-observations.json"), "--axis", "hops",
+         "--model", "scripted-depth-4", "--task-family", "synthetic-chain"],
         monkeypatch,
         capsys,
     )
@@ -476,7 +477,7 @@ def test_depth_flags_unbacked_breakpoint(monkeypatch, capsys):
         out,
         "depth",
         [
-            (r"^depth\[hops\]:", "depth_breakpoint", "depth headline"),
+            (r"^depth\[hops\] ", "depth_breakpoint", "depth headline"),
             (r"^  hops=\d+ n=\d+ accuracy=", "pass_rate", "depth level curve"),
         ],
     )

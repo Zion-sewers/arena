@@ -739,7 +739,8 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
             assumptions=(
                 _a(
                     "The breakpoint is a property of (model, task family, "
-                    "axis, policy), not a universal reasoning-depth constant",
+                    "axis, fixed off-axis vector, policy), not a universal "
+                    "reasoning-depth constant",
                     "a breakpoint is quoted without its axis, task family, "
                     "or alpha",
                 ),

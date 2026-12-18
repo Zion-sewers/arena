@@ -3,7 +3,7 @@
     "axes": {
       "hops": 1,
       "constraints": 1,
-      "steps": 1,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -14,7 +14,7 @@
     "axes": {
       "hops": 1,
       "constraints": 1,
-      "steps": 1,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -25,7 +25,7 @@
     "axes": {
       "hops": 1,
       "constraints": 1,
-      "steps": 1,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -36,7 +36,7 @@
     "axes": {
       "hops": 1,
       "constraints": 1,
-      "steps": 1,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -47,7 +47,7 @@
     "axes": {
       "hops": 1,
       "constraints": 1,
-      "steps": 1,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -58,7 +58,7 @@
     "axes": {
       "hops": 1,
       "constraints": 1,
-      "steps": 1,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -69,7 +69,7 @@
     "axes": {
       "hops": 2,
       "constraints": 1,
-      "steps": 2,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -80,7 +80,7 @@
     "axes": {
       "hops": 2,
       "constraints": 1,
-      "steps": 2,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -91,7 +91,7 @@
     "axes": {
       "hops": 2,
       "constraints": 1,
-      "steps": 2,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -102,7 +102,7 @@
     "axes": {
       "hops": 2,
       "constraints": 1,
-      "steps": 2,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -113,7 +113,7 @@
     "axes": {
       "hops": 2,
       "constraints": 1,
-      "steps": 2,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -124,7 +124,7 @@
     "axes": {
       "hops": 2,
       "constraints": 1,
-      "steps": 2,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -135,7 +135,7 @@
     "axes": {
       "hops": 4,
       "constraints": 1,
-      "steps": 4,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -146,7 +146,7 @@
     "axes": {
       "hops": 4,
       "constraints": 1,
-      "steps": 4,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -157,7 +157,7 @@
     "axes": {
       "hops": 4,
       "constraints": 1,
-      "steps": 4,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -168,7 +168,7 @@
     "axes": {
       "hops": 4,
       "constraints": 1,
-      "steps": 4,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -179,7 +179,7 @@
     "axes": {
       "hops": 4,
       "constraints": 1,
-      "steps": 4,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -190,7 +190,7 @@
     "axes": {
       "hops": 4,
       "constraints": 1,
-      "steps": 4,
+      "steps": 16,
       "distractors": 2
     },
     "correct": true,
@@ -201,67 +201,67 @@
     "axes": {
       "hops": 8,
       "constraints": 1,
-      "steps": 8,
+      "steps": 16,
       "distractors": 2
     },
     "correct": false,
     "contradictions": 0,
-    "step_validity": 0.5
+    "step_validity": 0.75
   },
   {
     "axes": {
       "hops": 8,
       "constraints": 1,
-      "steps": 8,
+      "steps": 16,
       "distractors": 2
     },
     "correct": false,
     "contradictions": 0,
-    "step_validity": 0.5
+    "step_validity": 0.75
   },
   {
     "axes": {
       "hops": 8,
       "constraints": 1,
-      "steps": 8,
+      "steps": 16,
       "distractors": 2
     },
     "correct": false,
     "contradictions": 0,
-    "step_validity": 0.5
+    "step_validity": 0.75
   },
   {
     "axes": {
       "hops": 8,
       "constraints": 1,
-      "steps": 8,
+      "steps": 16,
       "distractors": 2
     },
     "correct": false,
     "contradictions": 0,
-    "step_validity": 0.5
+    "step_validity": 0.75
   },
   {
     "axes": {
       "hops": 8,
       "constraints": 1,
-      "steps": 8,
+      "steps": 16,
       "distractors": 2
     },
     "correct": false,
     "contradictions": 0,
-    "step_validity": 0.5
+    "step_validity": 0.75
   },
   {
     "axes": {
       "hops": 8,
       "constraints": 1,
-      "steps": 8,
+      "steps": 16,
       "distractors": 2
     },
     "correct": false,
     "contradictions": 0,
-    "step_validity": 0.5
+    "step_validity": 0.75
   },
   {
     "axes": {

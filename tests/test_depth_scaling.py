@@ -43,7 +43,7 @@ def obs_for(validity_by_level: dict[int, float], per_level: int = 5,
         for _ in range(per_level):
             rows.append(
                 DepthObservation(
-                    axes=ComplexityAxes(hops=level, constraints=0, steps=level, distractors=0),
+                    axes=ComplexityAxes(hops=level, constraints=0, steps=16, distractors=0),
                     correct=correct,
                     contradictions=0 if validity >= 0.9 else 1,
                     step_validity=validity,
@@ -55,11 +55,18 @@ def obs_for(validity_by_level: dict[int, float], per_level: int = 5,
 BASE = {1: 1.0, 2: 1.0, 4: 0.95, 8: 0.6, 16: 0.3}
 
 
+def analyze(rows, axis=ComplexityAxis.HOPS, policy=None, model="m1",
+            task_family="synthetic-chain"):
+    return analyze_depth(
+        rows, axis, model=model, task_family=task_family, policy=policy
+    )
+
+
 class TestBreakpoint:
-    def test_breakpoint_and_certified_envelope(self) -> None:
-        report = analyze_depth(obs_for(BASE), ComplexityAxis.HOPS)
+    def test_breakpoint_and_measured_envelope(self) -> None:
+        report = analyze(obs_for(BASE), ComplexityAxis.HOPS)
         assert report.breakpoint == 8
-        assert report.certified_up_to == 4
+        assert report.envelope_up_to == 4
         assert report.degradation_slope < 0.0
         assert [c.level for c in report.levels] == list(LEVELS)
         # Three curves travel together, never accuracy alone.
@@ -69,29 +76,22 @@ class TestBreakpoint:
             assert 0.0 <= curve.fitted_validity <= 1.0
         assert report.to_dict()["mean_accuracy_is_gate"] is False
 
-    def test_never_collapses_certifies_only_to_largest_swept(self) -> None:
-        report = analyze_depth(
-            obs_for({1: 1.0, 2: 0.99, 4: 0.95, 8: 0.92}), ComplexityAxis.HOPS
-        )
+    def test_never_collapses_envelope_only_to_largest_swept(self) -> None:
+        report = analyze(obs_for({1: 1.0, 2: 0.99, 4: 0.95, 8: 0.92}))
         assert report.breakpoint is None
-        assert report.certified_up_to == 8
+        assert report.envelope_up_to == 8
         assert "no claim beyond" in report.summary()
 
-    def test_collapses_immediately_certifies_nothing(self) -> None:
-        report = analyze_depth(
-            obs_for({1: 0.5, 2: 0.4, 4: 0.3}), ComplexityAxis.HOPS
-        )
+    def test_collapses_immediately_envelope_empty(self) -> None:
+        report = analyze(obs_for({1: 0.5, 2: 0.4, 4: 0.3}))
         assert report.breakpoint == 1
-        assert report.certified_up_to is None
+        assert report.envelope_up_to is None
         assert report.degradation_slope < 0.0
 
     def test_noisy_curve_is_monotone_fitted(self) -> None:
         # Raw validity rises at hops=4 (noise); the isotonic fit must
         # not let a lucky level push the breakpoint later.
-        report = analyze_depth(
-            obs_for({1: 1.0, 2: 0.7, 4: 0.99, 8: 0.6, 16: 0.5}),
-            ComplexityAxis.HOPS,
-        )
+        report = analyze(obs_for({1: 1.0, 2: 0.7, 4: 0.99, 8: 0.6, 16: 0.5}))
         fitted = [c.fitted_validity for c in report.levels]
         assert fitted == sorted(fitted, reverse=True)
         assert report.breakpoint == 2
@@ -110,24 +110,24 @@ class TestBreakpoint:
                         step_validity=validity,
                     )
                 )
-        report = analyze_depth(rows, ComplexityAxis.DISTRACTORS)
+        report = analyze(rows, ComplexityAxis.DISTRACTORS)
         assert report.breakpoint == 20
-        assert report.certified_up_to == 5
+        assert report.envelope_up_to == 5
 
 
 class TestRefusals:
     def test_thin_level_refused_never_dropped(self) -> None:
         rows = obs_for(BASE)[:-1]
         with pytest.raises(DepthScalingError, match="thin level|fewer"):
-            analyze_depth(rows, ComplexityAxis.HOPS)
+            analyze(rows, ComplexityAxis.HOPS)
 
     def test_too_few_levels_refused(self) -> None:
         with pytest.raises(DepthScalingError, match="distinct"):
-            analyze_depth(obs_for({1: 1.0, 2: 0.5}), ComplexityAxis.HOPS)
+            analyze(obs_for({1: 1.0, 2: 0.5}), ComplexityAxis.HOPS)
 
     def test_empty_refused(self) -> None:
         with pytest.raises(DepthScalingError, match="no observations"):
-            analyze_depth([], ComplexityAxis.HOPS)
+            analyze([], ComplexityAxis.HOPS)
 
     def test_degenerate_alpha_refused(self) -> None:
         with pytest.raises(DepthScalingError, match="alpha"):
@@ -154,10 +154,10 @@ class TestRefusals:
 
 class TestRegressionGate:
     def test_higher_accuracy_earlier_breakpoint_fails(self) -> None:
-        baseline = analyze_depth(obs_for(BASE, correct=False), ComplexityAxis.HOPS)
-        candidate = analyze_depth(
+        baseline = analyze(obs_for(BASE, correct=False), ComplexityAxis.HOPS)
+        candidate = analyze(
             obs_for({1: 1.0, 2: 1.0, 4: 0.8, 8: 0.79, 16: 0.78}, correct=True),
-            ComplexityAxis.HOPS,
+            model="m2",
         )
         assert candidate.mean_accuracy > baseline.mean_accuracy
         verdict = check_depth_regression(baseline, candidate)
@@ -165,10 +165,9 @@ class TestRegressionGate:
         assert any("breakpoint regressed" in r for r in verdict.reasons)
 
     def test_steeper_slope_fails_even_at_same_breakpoint(self) -> None:
-        baseline = analyze_depth(obs_for(BASE), ComplexityAxis.HOPS)
-        candidate = analyze_depth(
-            obs_for({1: 1.0, 2: 1.0, 4: 0.95, 8: 0.2, 16: 0.1}),
-            ComplexityAxis.HOPS,
+        baseline = analyze(obs_for(BASE), ComplexityAxis.HOPS)
+        candidate = analyze(
+            obs_for({1: 1.0, 2: 1.0, 4: 0.95, 8: 0.2, 16: 0.1}), model="m2"
         )
         assert candidate.breakpoint == baseline.breakpoint
         verdict = check_depth_regression(baseline, candidate)
@@ -176,10 +175,9 @@ class TestRegressionGate:
         assert any("slope steepened" in r for r in verdict.reasons)
 
     def test_improvement_passes(self) -> None:
-        baseline = analyze_depth(obs_for(BASE), ComplexityAxis.HOPS)
-        candidate = analyze_depth(
-            obs_for({1: 1.0, 2: 1.0, 4: 0.99, 8: 0.95, 16: 0.6}),
-            ComplexityAxis.HOPS,
+        baseline = analyze(obs_for(BASE), ComplexityAxis.HOPS)
+        candidate = analyze(
+            obs_for({1: 1.0, 2: 1.0, 4: 0.99, 8: 0.95, 16: 0.6}), model="m2"
         )
         assert check_depth_regression(baseline, candidate).passed
 
@@ -188,19 +186,17 @@ class TestRegressionGate:
             require_depth_report(0.97)
         with pytest.raises(SingleAccuracyError):
             require_depth_report({"accuracy": 0.97})
-        baseline = analyze_depth(obs_for(BASE), ComplexityAxis.HOPS)
+        baseline = analyze(obs_for(BASE), ComplexityAxis.HOPS)
         with pytest.raises(SingleAccuracyError):
             check_depth_regression(baseline, 0.99)  # type: ignore[arg-type]
 
     def test_incomparable_sweeps_refused(self) -> None:
-        baseline = analyze_depth(obs_for(BASE), ComplexityAxis.HOPS)
-        other_levels = analyze_depth(
-            obs_for({1: 1.0, 3: 0.95, 9: 0.5}), ComplexityAxis.HOPS
-        )
+        baseline = analyze(obs_for(BASE), ComplexityAxis.HOPS)
+        other_levels = analyze(obs_for({1: 1.0, 3: 0.95, 9: 0.5}), model="m2")
         with pytest.raises(DepthScalingError, match="incomparable"):
             check_depth_regression(baseline, other_levels)
-        other_policy = analyze_depth(
-            obs_for(BASE), ComplexityAxis.HOPS, DepthPolicy(alpha=0.2)
+        other_policy = analyze(
+            obs_for(BASE), policy=DepthPolicy(alpha=0.2), model="m2"
         )
         with pytest.raises(DepthScalingError, match="incomparable"):
             check_depth_regression(baseline, other_policy)
@@ -247,7 +243,7 @@ class TestChainTasks:
 class TestFingerprintAndJson:
     def test_verify_round_trip_and_tamper_evidence(self) -> None:
         rows = obs_for(BASE)
-        report = analyze_depth(rows, ComplexityAxis.HOPS)
+        report = analyze(rows, ComplexityAxis.HOPS)
         assert verify_depth_report(report, rows)
         tampered = rows[:-1] + [
             DepthObservation(
@@ -279,12 +275,19 @@ class TestCli:
             / "examples"
             / "depth-observations.json"
         )
-        assert cmd_depth(["--observations", str(example), "--axis", "hops"]) == 0
+        assert cmd_depth(["--observations", str(example), "--axis", "hops",
+                          "--model", "m1", "--task-family", "synthetic-chain"]) == 0
         stronger = tmp_path / "baseline.json"
+        stronger_rows = [
+            DepthObservation(
+                axes=ComplexityAxes(hops=lv, constraints=1, steps=16, distractors=2),
+                correct=True, contradictions=0, step_validity=1.0,
+            )
+            for lv in LEVELS
+            for _ in range(6)
+        ]
         stronger.write_text(
-            json.dumps(
-                [r.to_dict() for r in obs_for({lv: 1.0 for lv in LEVELS}, per_level=6)]
-            ),
+            json.dumps([r.to_dict() for r in stronger_rows]),
             encoding="utf-8",
         )
         assert (
@@ -296,6 +299,12 @@ class TestCli:
                     "hops",
                     "--baseline-observations",
                     str(stronger),
+                    "--model",
+                    "m1",
+                    "--baseline-model",
+                    "m0",
+                    "--task-family",
+                    "synthetic-chain",
                 ]
             )
             == 1
@@ -304,9 +313,11 @@ class TestCli:
     def test_cli_bad_input_exit_2(self, tmp_path: Path) -> None:
         bad = tmp_path / "bad.json"
         bad.write_text('[{"axes": {}}]', encoding="utf-8")
-        assert cmd_depth(["--observations", str(bad)]) == 2
+        assert cmd_depth(["--observations", str(bad), "--model", "m",
+                          "--task-family", "f"]) == 2
         assert cmd_depth([]) == 2
-        assert cmd_depth(["--observations", str(bad), "--axis", "nope"]) == 2
+        assert cmd_depth(["--observations", str(bad), "--axis", "nope",
+                          "--model", "m", "--task-family", "f"]) == 2
 
 
 @given(
@@ -321,7 +332,7 @@ def test_property_fitted_curve_monotone_and_breakpoint_consistent(
     validities: list[float],
 ) -> None:
     rows = obs_for({i + 1: v for i, v in enumerate(validities)})
-    report = analyze_depth(rows, ComplexityAxis.HOPS)
+    report = analyze(rows, ComplexityAxis.HOPS)
     fitted = [c.fitted_validity for c in report.levels]
     assert fitted == sorted(fitted, reverse=True)
     assert report.degradation_slope <= 0.0
@@ -333,4 +344,149 @@ def test_property_fitted_curve_monotone_and_breakpoint_consistent(
             assert curve.fitted_validity < floor
     if report.breakpoint is None:
         assert all(c.fitted_validity >= floor for c in report.levels)
-        assert report.certified_up_to == report.levels[-1].level
+        assert report.envelope_up_to == report.levels[-1].level
+
+
+class TestCriticRegressions:
+    """Defects found by the three isolated critiques of PR #171."""
+
+    def test_dominating_candidate_passes_despite_steeper_slope(self) -> None:
+        baseline = analyze(obs_for({1: 1.0, 2: 0.89, 4: 0.88, 8: 0.87, 16: 0.86}))
+        candidate = analyze(
+            obs_for({1: 1.0, 2: 1.0, 4: 0.99, 8: 0.95, 16: 0.86}), model="m2"
+        )
+        assert candidate.breakpoint == 16 and baseline.breakpoint == 2
+        assert candidate.degradation_slope < baseline.degradation_slope
+        assert check_depth_regression(baseline, candidate).passed
+
+    def test_confounded_sweep_refused(self) -> None:
+        rows = obs_for(BASE)
+        rows[0] = DepthObservation(
+            axes=ComplexityAxes(hops=1, constraints=0, steps=16, distractors=50),
+            correct=True, contradictions=0, step_validity=1.0,
+        )
+        with pytest.raises(DepthScalingError, match="confounded"):
+            analyze(rows)
+
+    def test_fixed_axes_mismatch_refused_by_gate(self) -> None:
+        baseline = analyze(obs_for(BASE))
+        rows = [
+            DepthObservation(
+                axes=ComplexityAxes(hops=r.axes.hops, constraints=0, steps=16,
+                                    distractors=50),
+                correct=r.correct, contradictions=r.contradictions,
+                step_validity=r.step_validity,
+            )
+            for r in obs_for(BASE)
+        ]
+        candidate = analyze(rows, model="m2")
+        with pytest.raises(DepthScalingError, match="incomparable"):
+            check_depth_regression(baseline, candidate)
+
+    def test_cross_family_refused_and_identity_required(self) -> None:
+        baseline = analyze(obs_for(BASE))
+        candidate = analyze(obs_for(BASE), model="m2", task_family="other-family")
+        with pytest.raises(DepthScalingError, match="incomparable"):
+            check_depth_regression(baseline, candidate)
+        with pytest.raises(DepthScalingError, match="identity"):
+            analyze(obs_for(BASE), model="  ")
+        report = analyze(obs_for(BASE))
+        assert report.model == "m1" and report.task_family == "synthetic-chain"
+        assert report.to_dict()["fixed_axes"] == {
+            "constraints": 0, "steps": 16, "distractors": 0,
+        }
+        assert "alpha=0.10" in report.summary() and "n>=5/level" in report.summary()
+
+    def test_forged_report_cannot_be_constructed(self) -> None:
+        from agenteval_bench.depth_scaling import DepthReport, LevelCurve
+
+        levels = tuple(
+            LevelCurve(level=lv, n=5, accuracy=0.0, contradiction_rate=1.0,
+                       mean_contradictions=1.0, validity=0.1, fitted_validity=0.1)
+            for lv in (1, 2, 4)
+        )
+        with pytest.raises(DepthScalingError, match="breakpoint"):
+            DepthReport(
+                model="m", task_family="f", axis=ComplexityAxis.HOPS,
+                fixed_axes=(("constraints", 0), ("steps", 16), ("distractors", 0)),
+                policy=DepthPolicy(), levels=levels, breakpoint=None,
+                envelope_up_to=4, degradation_slope=0.0, mean_accuracy=0.0,
+                fingerprint="0" * 64,
+            )
+
+    def test_contradiction_collapse_fails_gate(self) -> None:
+        baseline = analyze(obs_for(BASE))
+        rows = [
+            DepthObservation(axes=r.axes, correct=r.correct, contradictions=3,
+                             step_validity=r.step_validity)
+            for r in obs_for(BASE)
+        ]
+        candidate = analyze(rows, model="m2")
+        verdict = check_depth_regression(baseline, candidate)
+        assert not verdict.passed
+        assert any("contradiction rate regressed" in r for r in verdict.reasons)
+
+    def test_nan_and_inf_policy_refused(self) -> None:
+        with pytest.raises(DepthScalingError):
+            DepthPolicy(slope_tolerance=float("nan"))
+        with pytest.raises(DepthScalingError):
+            DepthPolicy(alpha=float("inf"))
+        with pytest.raises(DepthScalingError):
+            DepthPolicy(contradiction_tolerance=float("nan"))
+
+    def test_generator_hops_is_dependency_depth(self) -> None:
+        shallow = generate_chain_task(
+            ComplexityAxes(hops=1, constraints=0, steps=8, distractors=0), seed=5
+        )
+        deep = generate_chain_task(
+            ComplexityAxes(hops=8, constraints=0, steps=8, distractors=0), seed=5
+        )
+        assert max(shallow.step_depths) == 1
+        assert max(deep.step_depths) == 8
+        assert shallow.prompt != deep.prompt
+
+    def test_constraint_is_tight_and_checked(self) -> None:
+        task = generate_chain_task(
+            ComplexityAxes(hops=2, constraints=1, steps=2, distractors=0), seed=3
+        )
+        (step_index, bound), = task.constraints
+        assert bound == task.step_values[step_index - 1]
+        lines = [
+            f"step {i}: {v + (10 if i == step_index else 0)}"
+            for i, v in enumerate(task.step_values, start=1)
+        ]
+        lines.append(f"answer: {task.answer}")
+        scored = score_chain_response(task, "\n".join(lines))
+        assert scored.contradictions >= 1
+        assert scored.step_validity < 1.0
+        with pytest.raises(DepthScalingError, match="constraints"):
+            generate_chain_task(
+                ComplexityAxes(hops=1, constraints=3, steps=2, distractors=0), seed=1
+            )
+
+    def test_scorer_token_boundary_and_contradicted_answer(self) -> None:
+        task = generate_chain_task(
+            ComplexityAxes(hops=1, constraints=0, steps=1, distractors=0), seed=3
+        )
+        decimal = score_chain_response(
+            task, f"step 1: {task.answer}.9\nanswer: {task.answer}.9"
+        )
+        assert not decimal.correct and decimal.step_validity == 0.0
+        contradicted = score_chain_response(
+            task,
+            f"step 1: {task.answer}\nanswer: {task.answer + 1}\n"
+            f"answer: {task.answer}",
+        )
+        assert not contradicted.correct
+        assert contradicted.contradictions >= 1
+
+    def test_cli_unknown_flag_and_missing_identity_exit_2(self, tmp_path: Path) -> None:
+        example = (
+            Path(__file__).resolve().parents[1]
+            / "examples" / "depth-observations.json"
+        )
+        base = ["--observations", str(example), "--model", "m",
+                "--task-family", "synthetic-chain"]
+        assert cmd_depth([*base, "--baseline-observation", "x.json"]) == 2
+        assert cmd_depth(["--observations", str(example)]) == 2
+        assert cmd_depth([*base, "--baseline-observations", str(example)]) == 2

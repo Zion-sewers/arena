@@ -2,7 +2,9 @@
 
 Issue: arena#61. Module: `src/agenteval_bench/depth_scaling.py`.
 Demo: `PYTHONPATH=src python -m agenteval_bench.depth_scaling_demo`.
-CLI: `agenteval-bench depth --observations examples/depth-observations.json --axis hops`.
+CLI: `agenteval-bench depth --observations examples/depth-observations.json --axis hops --model scripted-depth-4 --task-family synthetic-chain`.
+Protocol only: the CLI consumes pre-scored observations; the chain
+generator and scorer are library functions with no CLI surface yet.
 
 ## The problem
 
@@ -15,9 +17,12 @@ functions of depth, so the eval is a function of depth too.
 
 ## The protocol
 
-Every task declares measurable complexity axes: reasoning hops,
-constraint count, chain length in steps, distractor count
-(`ComplexityAxes`). A sweep varies one axis at a time and records
+Every task declares measurable complexity axes: reasoning hops
+(dependency depth), constraint count, chain length in steps,
+distractor count (`ComplexityAxes`). A sweep varies one axis at a
+time with the other three held constant (a sweep whose off-axis
+values vary is refused as confounded, and the fixed off-axis vector
+travels in the report), and records
 three curves per level: final-answer accuracy, contradiction rate
 (fraction of chains with at least one deterministic re-check
 failure), and step-validity (fraction of declared steps that were
@@ -29,21 +34,31 @@ Two numbers replace the flat score:
 
 - **Depth breakpoint**: the first level whose fitted validity leaves
   the calibration band (below `1 - alpha`, alpha default 0.1).
-  Levels below it are the certified operating envelope: "verified
-  for chains up to K hops". `None` means no collapse inside the
-  swept range, which certifies only up to the largest swept level.
+  Levels below it are the measured operating envelope. `None` means
+  no collapse inside the swept range, which supports an envelope
+  claim only up to the largest swept level. The summary prints
+  alpha and the minimum n per level next to the envelope: the
+  breakpoint is a point estimate with no uncertainty interval, and
+  the word for it is "measured", not "certified".
 - **Degradation slope**: least-squares slope of fitted validity per
-  unit of complexity over the collapse segment. Signed; 0 means no
-  measured collapse.
+  unit of complexity over the full swept range, the same segment
+  for every report so slopes stay comparable when breakpoints
+  differ. Signed; 0 means fitted validity is flat over the sweep.
 
 ## The gate
 
 `check_depth_regression(baseline, candidate)` reads breakpoint and
-slope only. A candidate whose mean accuracy rises while its
-breakpoint moves earlier fails. A bare accuracy number offered as a
-gate input is refused with `SingleAccuracyError`. Baseline and
-candidate must sweep the same axis, levels, and policy, or the gate
-refuses them as incomparable.
+slope, plus per-level contradiction and accuracy guards so those
+curves cannot collapse behind a holding validity curve. A candidate
+whose mean accuracy rises while its breakpoint moves earlier fails.
+A candidate that dominates the baseline at every level passes even
+if its slope is steeper because it started higher. A bare accuracy
+number offered as a gate input is refused with
+`SingleAccuracyError`. Baseline and candidate must share task
+family, axis, levels, fixed off-axis vector, and policy, or the
+gate refuses them as incomparable. Report construction validates
+its own invariants, so a hand-built report whose breakpoint
+contradicts its fitted curve cannot be constructed.
 
 Refusals, never repairs: fewer than three distinct levels, a level
 with fewer observations than policy (`min_per_level`, default 5), or
@@ -66,9 +81,12 @@ discipline belongs to the judge modules.
 
 ## Honesty boundary
 
-A breakpoint is a property of (model, task family, axis, policy),
-not a universal reasoning-depth constant, and every report carries
-all four plus a sha256 fingerprint over the canonical observations.
+A breakpoint is a property of (model, task family, axis, fixed
+off-axis vector, policy), not a universal reasoning-depth constant,
+and every report carries all of them plus a sha256 fingerprint over
+identity and the canonical observations. Identity is required
+input (`--model`, `--task-family`, `--baseline-model`): an
+unattributed breakpoint cannot be filed or gated on.
 `verify_depth_report` recomputes the report from the observations;
 editing either breaks verification. That is tamper-evidence, not
 forgery-proof. The `depth_breakpoint` metric is filed SOFT and
@@ -86,8 +104,10 @@ this module scales depth itself.
 - 0: measured, and the regression gate passed when
   `--baseline-observations` was given.
 - 1: breakpoint regressed or slope steepened (or strict-ledger
-  downgrade).
-- 2: bad input, bad policy, or an unmeasured (thin) sweep.
+  downgrade of a passing gate verdict; a measurement-only run has
+  no verdict to downgrade and exits 0 with the flag printed).
+- 2: bad input, bad policy, unknown flag, missing identity, a
+  confounded sweep, or an unmeasured (thin) sweep.
 
 ## Evidence tags
 

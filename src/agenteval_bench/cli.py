@@ -1441,17 +1441,26 @@ def cmd_depth(args: list[str]) -> int:
     {axes, correct, contradictions, step_validity}), sweeps one
     complexity axis (--axis hops|constraints|steps|distractors,
     default hops), and prints the three curves plus breakpoint and
-    slope. Mean accuracy is printed for dashboards only and is never
-    the gate. With --baseline-observations, the regression gate also
-    runs: exit 1 when the breakpoint regresses or the slope
-    steepens, even if mean accuracy rose. Exit 0 = measured (and
-    gate passed when a baseline was given), 1 = regression (or
-    --strict-ledger downgrade), 2 = bad input or unmeasured sweep.
+    slope. Identity is required: --model and --task-family name what
+    was measured, and --baseline-model is required with
+    --baseline-observations. The non-swept axes must be constant
+    across each sweep or it is refused as confounded. Mean accuracy
+    is printed for dashboards only and is never the gate. With a
+    baseline, the regression gate also runs: exit 1 when the
+    breakpoint regresses or the slope steepens, even if mean
+    accuracy rose. Exit 0 = measured (and gate passed when a
+    baseline was given), 1 = regression (or --strict-ledger
+    downgrade of a passing gate), 2 = bad input, unknown flag, or
+    unmeasured sweep. Protocol only: the CLI consumes pre-scored
+    observations; the chain generator and scorer are library
+    functions with no CLI surface yet.
 
     The breakpoint label is filed UNBACKED in the metric ledger (it
     is fitted from the same validity observations it summarizes), so
     the audit flags it in every report; --strict-ledger downgrades a
-    passing gate to exit 1, mirroring perturb.
+    passing gate verdict to exit 1, mirroring perturb. A
+    measurement-only run has no verdict to downgrade and still
+    exits 0 with the flag printed.
     """
     from agenteval_bench.depth_scaling import (
         ComplexityAxis,
@@ -1467,11 +1476,30 @@ def cmd_depth(args: list[str]) -> int:
     args, axis_s = _flag(args, "--axis", "hops")
     args, alpha_s = _flag(args, "--alpha", "0.1")
     args, min_s = _flag(args, "--min-per-level", "5")
+    args, model = _flag(args, "--model")
+    args, baseline_model = _flag(args, "--baseline-model")
+    args, task_family = _flag(args, "--task-family")
     args, out = _flag(args, "--out")
     args, as_json = _has(args, "--json")
     args, strict_ledger = _has(args, "--strict-ledger")
+    if args:
+        print(f"Error: unknown depth arguments: {' '.join(args)}", file=sys.stderr)
+        return 2
     if not observations_path:
         print("Error: --observations <file> is required", file=sys.stderr)
+        return 2
+    if not model or not task_family:
+        print(
+            "Error: --model and --task-family are required identity: "
+            "an unattributed breakpoint cannot be filed or gated on",
+            file=sys.stderr,
+        )
+        return 2
+    if baseline_path and not baseline_model:
+        print(
+            "Error: --baseline-model is required with --baseline-observations",
+            file=sys.stderr,
+        )
         return 2
     try:
         axis = ComplexityAxis(axis_s or "hops")
@@ -1495,27 +1523,39 @@ def cmd_depth(args: list[str]) -> int:
     if observations is None:
         return 2
     try:
-        report = analyze_depth(observations, axis, policy)
+        report = analyze_depth(
+            observations, axis, model=model, task_family=task_family, policy=policy
+        )
         verdict = None
         if baseline_path:
             baseline_obs = _load(baseline_path)
             if baseline_obs is None:
                 return 2
-            baseline = analyze_depth(baseline_obs, axis, policy)
+            baseline = analyze_depth(
+                baseline_obs,
+                axis,
+                model=baseline_model or "",
+                task_family=task_family,
+                policy=policy,
+            )
             verdict = check_depth_regression(baseline, report)
     except DepthScalingError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     ledger_audit = audit_measured({"pass_rate": True, "depth_breakpoint": True})
     downgraded = bool(
-        strict_ledger and not ledger_audit.all_ok and (verdict is None or verdict.passed)
+        strict_ledger
+        and not ledger_audit.all_ok
+        and verdict is not None
+        and verdict.passed
     )
     payload = {
         "report": report.to_dict(),
         "verdict": verdict.to_dict() if verdict is not None else None,
         "metric_ledger": ledger_audit.to_dict(),
         "scope": (
-            "breakpoint is a property of (model, task family, axis, policy), "
+            "breakpoint is a property of (model, task family, axis, "
+            "fixed off-axis vector, policy), "
             "not a universal reasoning-depth constant; mean accuracy is "
             "dashboard only, never a gate"
         ),
@@ -1543,7 +1583,8 @@ def cmd_depth(args: list[str]) -> int:
                 print(f"  ! {reason}")
         print(
             "  note: breakpoint is a property of (model, task family, axis, "
-            "policy); mean accuracy is dashboard only, never a gate."
+            "fixed off-axis vector, policy); mean accuracy is dashboard "
+            "only, never a gate."
         )
         print(ledger_audit.summary("depth"))
     if out:
@@ -3611,6 +3652,7 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 selection made, 2 refused, 1 bad input)")
         print("       agenteval-bench depth --observations <file.json>")
+        print("                                --model <name> --task-family <name>")
         print("                                [--axis hops|constraints|steps|distractors]")
         print("                                [--alpha 0.1] [--min-per-level 5]")
         print("                                [--baseline-observations <file.json>]")
