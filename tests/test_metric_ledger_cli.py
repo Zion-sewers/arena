@@ -2443,6 +2443,47 @@ def test_cost_scans_expected_calls(monkeypatch, capsys):
     )
 
 
+
+def test_signals_scans_signal_rates(monkeypatch, capsys):
+    # arena#60: signal rates are audited against the ledger. The two
+    # recorded-flag rates are HARD; the five detector-labeled rates
+    # are SOFT and unbacked, flagged by design in every report.
+    code, out, _ = _run(
+        ["signals", "--conversations", _examples("conversations.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "Metric ledger (signals): 2/7 metrics clean" in out
+    # Expected counts on the sample corpus: a dead detector fails here.
+    assert "stop_generation_rate: 0.5000 (count 1" in out
+    assert "correction_rate: 0.5000 (count 1" in out
+    assert "edit_rate: 0.5000 (count 1" in out
+    assert "complaint_rate_by_cluster: 0.5000 (count 1" in out
+    for metric in (
+        "stop_generation_rate",
+        "edit_rate",
+        "correction_rate",
+        "rephrase_rate",
+        "action_correction_rate",
+        "distrust_query_rate",
+        "complaint_rate_by_cluster",
+    ):
+        assert metric in out
+    _assert_stdout_covered(
+        out,
+        "signals",
+        [
+            (r"^stop_generation_rate: \d+\.\d+ \(count \d+", "stop_generation_rate", "stop_generation_rate line"),
+            (r"^correction_rate: \d+\.\d+ \(count \d+", "correction_rate", "correction_rate line"),
+            (r"^rephrase_rate: \d+\.\d+ \(count \d+", "rephrase_rate", "rephrase_rate line"),
+            (r"^action_correction_rate: \d+\.\d+ \(count \d+", "action_correction_rate", "action_correction_rate line"),
+            (r"^distrust_query_rate: \d+\.\d+ \(count \d+", "distrust_query_rate", "distrust_query_rate line"),
+            (r"^edit_rate: \d+\.\d+ \(count \d+", "edit_rate", "edit_rate line"),
+            (r"^complaint_rate_by_cluster: \d+\.\d+ \(count \d+", "complaint_rate_by_cluster", "complaint_rate_by_cluster line"),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2472,6 +2513,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("bugsmith", None): "test_bugsmith_scans_validated_share",
     ("symmetry", None): "test_symmetry_scans_persona_count",
     ("memory", None): "test_memory_scans_retrieval_delta",
+    ("signals", None): "test_signals_scans_signal_rates",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
     ("snapshot", "show"): "test_snapshot_show_audits_pass_rate",

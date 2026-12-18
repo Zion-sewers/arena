@@ -1,0 +1,27 @@
+[
+  {
+    "conversation_id": "sample-1",
+    "user_id": "user-a",
+    "release": "2026.12.1",
+    "prompt_version": "support-v7",
+    "turns": [
+      {"index": 0, "role": "user", "text": "How do I reset my password?", "timestamp": "2026-12-18T09:00:00Z"},
+      {"index": 1, "role": "assistant", "text": "Go to settings and click", "timestamp": "2026-12-18T09:00:04Z", "stopped_generation": true},
+      {"index": 2, "role": "user", "text": "No, I meant the admin password", "timestamp": "2026-12-18T09:00:20Z"},
+      {"index": 3, "role": "assistant", "text": "Admins reset it from the console.", "timestamp": "2026-12-18T09:00:25Z", "edited_text": "Admins reset it from the console under Security > Passwords."},
+      {"index": 4, "role": "user", "text": "Are you sure? Show me the sources", "timestamp": "2026-12-18T09:01:00Z"}
+    ]
+  },
+  {
+    "conversation_id": "sample-2",
+    "user_id": "user-b",
+    "release": "2026.12.1",
+    "prompt_version": "support-v7",
+    "turns": [
+      {"index": 0, "role": "user", "text": "Book a flight to Paris tomorrow morning please", "timestamp": "2026-12-18T11:00:00Z"},
+      {"index": 1, "role": "user", "text": "Book a flight to Paris tomorrow evening please", "timestamp": "2026-12-18T11:00:30Z"},
+      {"index": 2, "role": "user", "text": "You should also check the return leg", "timestamp": "2026-12-18T11:01:00Z"},
+      {"index": 3, "role": "user", "text": "This is useless, you ignored my dates", "timestamp": "2026-12-18T11:02:00Z"}
+    ]
+  }
+]
