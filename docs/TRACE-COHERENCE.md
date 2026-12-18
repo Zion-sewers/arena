@@ -62,3 +62,7 @@ agenteval-bench trace-coherence --batch examples/trace-coherence.json
 # exit 0 PASS, 1 FAIL, 2 UNMEASURED, 3 bad input
 PYTHONPATH=src python -m agenteval_bench.trace_coherence_demo
 ```
+
+## Ledger
+
+The five metrics are ledger metrics (docs/METRIC-LEDGER.md): symbol consistency is HARD (recorded bindings); the rubric rates, the token-overlap preservation proxy, and the rule-labeled contradiction count are SOFT and unbacked, flagged by design in every report (1/5 clean on a fully measured batch).

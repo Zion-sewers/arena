@@ -446,14 +446,20 @@ class TestShippedLedger:
         # from hand-coded rules, no human annotation in the report),
         # filed SOFT/UNBACKED the same way: twelve in total. Arena#61 adds
         # depth_breakpoint, fitted from the validity observations it
-        # summarizes: thirteen in total.
+        # summarizes: thirteen in total. Arena#62 adds four of the five
+        # trace-coherence metrics (two rubric-judge rates, the
+        # token-overlap preservation proxy, the rule-labeled
+        # contradiction count; symbol consistency is HARD):
+        # seventeen in total.
         audit = audit_ledger()
         assert audit.flagged == [
             "aa_z",
             "action_correction_rate",
             "alt_conservative_score",
+            "assumption_preservation_rate",
             "calibration_gap",
             "complaint_rate_by_cluster",
+            "contradiction_count",
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
@@ -462,6 +468,8 @@ class TestShippedLedger:
             "perturbation_stability",
             "rephrase_rate",
             "srm_chi2",
+            "step_to_goal_relevance_rate",
+            "valid_transition_rate",
         ]
         assert not audit.all_ok
         with pytest.raises(ValueError, match="flagged metrics"):
@@ -639,8 +647,10 @@ class TestShippedLedger:
             "aa_z",
             "action_correction_rate",
             "alt_conservative_score",
+            "assumption_preservation_rate",
             "calibration_gap",
             "complaint_rate_by_cluster",
+            "contradiction_count",
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
@@ -649,6 +659,8 @@ class TestShippedLedger:
             "perturbation_stability",
             "rephrase_rate",
             "srm_chi2",
+            "step_to_goal_relevance_rate",
+            "valid_transition_rate",
         ]
         assert len(data["findings"]) == len(METRIC_LEDGER)
         metrics = data["metrics"]
@@ -862,8 +874,10 @@ class TestFailClosedParsing:
             "aa_z",
             "action_correction_rate",
             "alt_conservative_score",
+            "assumption_preservation_rate",
             "calibration_gap",
             "complaint_rate_by_cluster",
+            "contradiction_count",
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
@@ -872,4 +886,6 @@ class TestFailClosedParsing:
             "perturbation_stability",
             "rephrase_rate",
             "srm_chi2",
+            "step_to_goal_relevance_rate",
+            "valid_transition_rate",
         ]

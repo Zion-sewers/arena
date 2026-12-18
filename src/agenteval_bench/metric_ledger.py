@@ -59,7 +59,7 @@ candidate cluster, so it can check the declared ``p_conventional``.
 Where no such independent measurement exists, the honest filing is
 UNBACKED, not a circular backup: a SOFT metric may carry
 ``hard_backup=None``, and the audit flags it ``FLAGGED_NO_BACKUP``
-in every report that prints it. Twelve entries are filed that way on
+in every report that prints it. Seventeen entries are filed that way on
 purpose — ``calibration_gap`` (the gap is computed from the
 agreement rate itself), ``perturbation_stability`` (the drop is a
 difference of the pass rates it would be checked against),
@@ -73,7 +73,12 @@ no HARD entry could back a z-score), and ``guardrail_lower_bound``
 point delta is the quantity the bound is built from, so it cannot
 check it), and the five detector-labeled conversational signal rates
 (arena#60: labels from hand-coded rules, no human annotation measured
-in the report). A
+in the report), ``depth_breakpoint`` (arena#61: fitted from the
+validity observations it summarizes), and four of the five
+trace-coherence metrics (arena#62: two rubric-judge rates, a
+token-overlap preservation proxy, and a rule-labeled contradiction
+count; the fifth, ``symbol_consistency_rate``, is HARD, a proportion
+of recorded ``name = value`` bindings). A
 circular reference is not a backup, and a flagged soft metric is
 still a printed metric: the flag, not silence, is what the issue
 requires ("a soft metric without hard backup is flagged").
@@ -1362,6 +1367,100 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                     "Cluster assignment is deterministic keyword matching "
                     "into a closed taxonomy, not human coding",
                     "cluster shares are quoted as human-coded feedback types",
+                ),
+            ),
+        ),
+        "valid_transition_rate": MetricSpec(
+            name="valid_transition_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="share of trace steps a rubric judge grades as "
+            "following their predecessors (arena#62)",
+            assumptions=(
+                _a(
+                    "Verdicts come from an injected rubric judge or "
+                    "recordings replayed from the batch file, under a "
+                    "fixed versioned rubric; no independent hard backup "
+                    "is measured in the report",
+                    "the rate is quoted as proof the derivation is sound",
+                ),
+                _a(
+                    "Recorded verdicts are length-checked against the "
+                    "normalized steps, so stale verdicts cannot grade a "
+                    "changed trace",
+                    "a rate survives an edit to the trace it graded",
+                ),
+            ),
+        ),
+        "step_to_goal_relevance_rate": MetricSpec(
+            name="step_to_goal_relevance_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="share of trace steps a rubric judge grades as "
+            "moving toward the stated goal (arena#62)",
+            assumptions=(
+                _a(
+                    "Verdicts come from an injected rubric judge or "
+                    "recordings replayed from the batch file, under a "
+                    "fixed versioned rubric; no independent hard backup "
+                    "is measured in the report",
+                    "the rate is quoted as measured progress to the goal",
+                ),
+            ),
+        ),
+        "assumption_preservation_rate": MetricSpec(
+            name="assumption_preservation_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="share of declared assumptions the trace still "
+            "references and never negates, by token overlap (arena#62)",
+            assumptions=(
+                _a(
+                    "Preservation is a token-overlap proxy: a step or "
+                    "the conclusion must carry at least half the "
+                    "assumption's content tokens, so heavy paraphrase "
+                    "scores as dropped",
+                    "a low rate is quoted as proof an assumption was "
+                    "abandoned rather than reworded",
+                ),
+                _a(
+                    "No declared assumptions means no rate (null), never "
+                    "a vacuous 1.0",
+                    "an unmeasured case is quoted as fully preserving",
+                ),
+            ),
+        ),
+        "contradiction_count": MetricSpec(
+            name="contradiction_count",
+            kind=MetricKind.SOFT,
+            phenomenon="step pairs restating one proposition with "
+            "flipped polarity, labeled by hand-coded rules (arena#62)",
+            assumptions=(
+                _a(
+                    "Detection is symbolic: identical content-token "
+                    "sets with opposite polarity; differently worded "
+                    "claims that conflict in meaning are not caught, so "
+                    "zero is absence of restatement flips, not proof of "
+                    "consistency",
+                    "a zero count is quoted as proof the trace is "
+                    "self-consistent",
+                ),
+            ),
+        ),
+        "symbol_consistency_rate": MetricSpec(
+            name="symbol_consistency_rate",
+            kind=MetricKind.HARD,
+            phenomenon="share of recorded name = value bindings in a "
+            "trace that keep one value across steps (arena#62)",
+            assumptions=(
+                _a(
+                    "The rate is a proportion of recorded bindings "
+                    "compared by exact value string; symbols bound only "
+                    "in prose, never as name = value, are not counted",
+                    "the rate is quoted as covering every quantity the "
+                    "trace mentions",
+                ),
+                _a(
+                    "No bindings means no rate (null), never a vacuous "
+                    "1.0",
+                    "an unmeasured case is quoted as fully consistent",
                 ),
             ),
         ),

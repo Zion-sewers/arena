@@ -2511,6 +2511,41 @@ def test_signals_scans_signal_rates(monkeypatch, capsys):
         ],
     )
 
+def test_trace_coherence_scans_coherence_metrics(monkeypatch, capsys):
+    # arena#62: the five coherence metrics are audited against the
+    # ledger. Symbol consistency is HARD (recorded bindings); the two
+    # rubric rates, the token-overlap preservation proxy, and the
+    # rule-labeled contradiction count are SOFT and unbacked, flagged
+    # by design in every report.
+    code, out, _ = _run(
+        ["trace-coherence", "--batch", _examples("trace-coherence.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "trace coherence: PASS" in out
+    assert "Metric ledger (trace-coherence): 1/5 metrics clean" in out
+    for metric in (
+        "valid_transition_rate",
+        "contradiction_count",
+        "assumption_preservation_rate",
+        "symbol_consistency_rate",
+        "step_to_goal_relevance_rate",
+    ):
+        assert metric in out
+    _assert_stdout_covered(
+        out,
+        "trace-coherence",
+        [
+            (r"transition=\d+\.\d+", "valid_transition_rate", "transition rate field"),
+            (r"contradictions=\d+", "contradiction_count", "contradiction count field"),
+            (r"assumptions=\d+\.\d+", "assumption_preservation_rate", "assumption rate field"),
+            (r"symbols=\d+\.\d+", "symbol_consistency_rate", "symbol rate field"),
+            (r"relevance=\d+\.\d+", "step_to_goal_relevance_rate", "relevance rate field"),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2542,6 +2577,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("symmetry", None): "test_symmetry_scans_persona_count",
     ("memory", None): "test_memory_scans_retrieval_delta",
     ("signals", None): "test_signals_scans_signal_rates",
+    ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
     ("snapshot", "show"): "test_snapshot_show_audits_pass_rate",

@@ -11,8 +11,8 @@ Executable form: `src/agenteval_bench/metric_ledger.py`, demo
 `tests/test_metric_ledger_cli.py` (per-command CLI coverage). The
 ledger audit prints in every covered report and is carried in the
 JSON reports of `decide`, `calibrate`, `perturb`, `tiered`,
-`simpson`, `diverge`, `ship`, `alt-test`, `tracebench regress`, and
-`bugsmith` (manifest.json).
+`simpson`, `diverge`, `ship`, `alt-test`, `tracebench regress`,
+`trace-coherence`, and `bugsmith` (manifest.json).
 
 ## The hard/soft line
 

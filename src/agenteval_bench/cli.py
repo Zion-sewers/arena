@@ -1132,8 +1132,35 @@ def cmd_trace_coherence(args: list[str]) -> int:
     except (ValueError, TypeError) as e:
         print(f"Error: unusable batch: {e}", file=sys.stderr)
         return 3
+    # The five coherence metrics are printed metrics (arena#62): audit
+    # exactly the ones this report measured (a metric null on every
+    # case was not measured) against the ledger. The rubric rates, the
+    # token-overlap preservation proxy, and the rule-labeled
+    # contradiction count are SOFT and unbacked by design, so they
+    # flag in every report; symbol consistency is HARD.
+    ledger_audit = audit_measured(
+        {
+            "valid_transition_rate": any(
+                c.valid_transition_rate is not None for c in report.cases
+            ),
+            "contradiction_count": bool(report.cases),
+            "assumption_preservation_rate": any(
+                c.assumption_preservation_rate is not None
+                for c in report.cases
+            ),
+            "symbol_consistency_rate": any(
+                c.symbol_consistency_rate is not None for c in report.cases
+            ),
+            "step_to_goal_relevance_rate": any(
+                c.step_to_goal_relevance_rate is not None
+                for c in report.cases
+            ),
+        }
+    )
+    payload = report.to_dict()
+    payload["metric_ledger"] = ledger_audit.to_dict()
     if as_json:
-        print(json.dumps(report.to_dict(), indent=2))
+        print(json.dumps(payload, indent=2))
     else:
         print(f"trace coherence: {report.outcome.upper()}")
         for case in report.cases:
@@ -1150,10 +1177,11 @@ def cmd_trace_coherence(args: list[str]) -> int:
                   f"{'PASS' if probe.passed else 'FAIL'} {probe.reason}")
         for reason in report.reasons:
             print(f"  ! {reason}")
+        print(ledger_audit.summary("trace-coherence"))
     if out:
         try:
             with open(out, "w", encoding="utf-8") as f:
-                f.write(json.dumps(report.to_dict(), indent=2) + "\n")
+                f.write(json.dumps(payload, indent=2) + "\n")
         except OSError as e:
             print(f"Error: cannot write report: {e}", file=sys.stderr)
             return 3
