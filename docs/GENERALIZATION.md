@@ -1,9 +1,26 @@
 # GENERALIZATION.md — a bound for every learned component
 
-Executable form: `src/agenteval_bench/generalization.py`, demo
+Executable form: `src/agenteval_bench/generalization.py`, CLI
+`src/agenteval_bench/generalization_cli.py`, demo
 `src/agenteval_bench/generalization_demo.py`, tests
 `tests/test_generalization.py`, example registry
 `examples/generalization-registry.json`.
+
+## Run it
+
+```bash
+PYTHONPATH=src python -m agenteval_bench.generalization_cli \
+    examples/generalization-registry.json \
+    --distribution support-traces-2026-12
+# exit 0 = gate passed, 2 = an UNVERIFIED component (named), 1 = unusable registry
+PYTHONPATH=src python -m agenteval_bench.generalization_demo
+```
+
+With `--inventory inventory.json` (a JSON object mapping every shipped
+component id to its kind, for judges the judge registry's ids), omission
+from the registry, relabelling a judge as a scorer, declaring a judge
+deterministic, and registry drift are all UNVERIFIED: the gate checks
+completeness against what ships, not only what it is shown.
 
 ## The trap
 
@@ -23,7 +40,8 @@ nothing rests on the unscanned source's specifics.
 ## Rules
 
 - Every learned component declares a bound: `sample_size`,
-  `delta` in (0, 0.5), a named `distribution`, and one capacity:
+  `delta` in (0, 0.5), a named `distribution`, an `evidence_ref`
+  naming the training run / dataset the inputs came from, and one capacity:
   `log_class_size` (ln|H|, finite class), `vc_dimension`, or a margin
   declaration (`margin` gamma, `empirical_margin_loss`, `rademacher`).
   The bound value is computed by the module, never declared as a
@@ -66,7 +84,9 @@ raise, so a typo cannot silently become an unbound component.
 {"components": [
   {"id": "margin-judge", "kind": "judge", "learned": true,
    "bound": {"bound_kind": "margin", "sample_size": 4000, "delta": 0.05,
-             "distribution": "support-traces-2026-12", "margin": 0.25,
+             "distribution": "support-traces-2026-12",
+             "evidence_ref": "train-run-2026-12-01/judge-margin",
+             "margin": 0.25,
              "empirical_margin_loss": 0.08, "rademacher": 0.012}},
   {"id": "exact-match-scorer", "kind": "scorer", "learned": false}
 ]}
@@ -80,8 +100,9 @@ arena has no training transport, and judges are external models
 allocated by `judges.py`, not trained in this repo. What the gate
 enforces is that the claim is stated in checkable form, computed
 honestly, and refused when absent, margin-less, vacuous, or measured
-on the wrong distribution. Wiring the audit into judge allocation
-(allocate only judges with a verified margin bound) is a named
-follow-up, not part of this unit. The demo is covered by
+on the wrong distribution. The CLI plus `--inventory` is the enforcement point a caller runs in
+CI over its real registry; wiring the audit into judge allocation
+itself (allocate only judges with a verified margin bound) remains a
+named follow-up. The demo is covered by
 `tests/test_generalization.py::test_demo_main`; adding it as an
 explicit CI demo step is left to a CI-touching change.
