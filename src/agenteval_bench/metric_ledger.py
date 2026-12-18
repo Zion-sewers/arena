@@ -59,7 +59,7 @@ candidate cluster, so it can check the declared ``p_conventional``.
 Where no such independent measurement exists, the honest filing is
 UNBACKED, not a circular backup: a SOFT metric may carry
 ``hard_backup=None``, and the audit flags it ``FLAGGED_NO_BACKUP``
-in every report that prints it. Seven entries are filed that way on
+in every report that prints it. Twelve entries are filed that way on
 purpose — ``calibration_gap`` (the gap is computed from the
 agreement rate itself), ``perturbation_stability`` (the drop is a
 difference of the pass rates it would be checked against),
@@ -71,7 +71,9 @@ standard error and read through a normal/chi-square approximation —
 no HARD entry could back a z-score), and ``guardrail_lower_bound``
 (the Newcombe lower bound the budget is checked against; its own
 point delta is the quantity the bound is built from, so it cannot
-check it). A
+check it), and the five detector-labeled conversational signal rates
+(arena#60: labels from hand-coded rules, no human annotation measured
+in the report). A
 circular reference is not a backup, and a flagged soft metric is
 still a printed metric: the flag, not silence, is what the issue
 requires ("a soft metric without hard backup is flagged").
