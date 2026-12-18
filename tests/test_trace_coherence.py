@@ -281,7 +281,6 @@ def test_run_probes_faithful_vs_unfaithful_agent() -> None:
 
 
 def test_batch_pass_fail_unmeasured() -> None:
-    probe = passing_probe()
     probes = passing_probes()
     assert evaluate_batch([good_case()], probes).outcome == "pass"  # type: ignore[arg-type]
     broken = good_case(recorded_transition=(True, False))
