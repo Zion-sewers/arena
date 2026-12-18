@@ -435,15 +435,21 @@ _CONTRAST_MARKERS = frozenset({"but", "however", "yet", "although"})
 # clause, and filler between "but" and X ("anything but the X",
 # "anything at all but X") does not change the polarity.
 _EXCEPTIVE_NEGATING = frozenset({"anything", "everything", "all"})
-# A marker directly after an auxiliary or negation sits inside the
-# verb phrase ("does not however prefer", "does not, but really,
-# prefer"); it opens no clause and resets nothing.
-_AUXILIARY_BEFORE_MARKER = frozenset(
+# Fail closed: a contrast marker resets negation scope only when a
+# new clause is positively identified, a comma before the marker
+# (or sentence start) and then the phrase itself or a subject
+# opening the new clause ("..., however, user prefers X"). A bare
+# verb after the marker is a parenthetical continuation of the
+# negated verb phrase ("does not, however, prefer X") and resets
+# nothing, however much filler surrounds it.
+_CLAUSE_SUBJECTS = frozenset(
+    {"user", "it", "they", "he", "she", "we", "this", "that", "the"}
+)
+# Tokens that cannot be the affirming predicate of a post-phrase
+# segment: auxiliaries and filler adverbs. A contrast marker after
+# only these is parenthetical ("is, however, not preferred").
+_NON_PREDICATE = frozenset(
     {
-        "not",
-        "does",
-        "do",
-        "did",
         "is",
         "are",
         "was",
@@ -451,15 +457,34 @@ _AUXILIARY_BEFORE_MARKER = frozenset(
         "has",
         "have",
         "had",
-        "can",
-        "could",
+        "does",
+        "do",
+        "did",
         "will",
         "would",
+        "can",
+        "could",
         "shall",
         "should",
         "may",
         "might",
         "must",
+        "really",
+        "truly",
+        "quite",
+        "actually",
+        "just",
+        "simply",
+        "certainly",
+        "clearly",
+        "very",
+        "in",
+        "fact",
+        "at",
+        "all",
+        "any",
+        "way",
+        "doubt",
     }
 )
 
@@ -476,78 +501,75 @@ def _without_no_doubt(tokens: list[str]) -> list[str]:
 def _negation_scope(clause: str) -> list[str]:
     """Tokens before a match whose negation can still bind it.
 
-    Reset is conditional on clause structure, not marker presence.
-    A contrast marker (but / however / yet / although) resets scope
-    only when it opens a new clause: "not deploys on Fridays, but
-    dark mode" and "does not like bright screens, however, dark
-    mode stays" affirm. It resets nothing when it sits inside the
-    verb phrase or a parenthetical span ("does not however prefer",
-    "does not, but really, prefer", "does not, in any way,
-    prefer"), and a bare comma never resets. Negation idioms keep
-    their polarity: "not (as) yet", "has yet to adopt", and
-    exceptive "anything/all but X" negate X while "nothing but X"
-    affirms it. A sentence-initial "although" subordinate clause
-    ends at its comma, so negation inside it does not bind the main
-    clause after the comma. Resetting on marker or punctuation
-    alone manufactured false PASS verdicts from negated mentions,
-    the expensive direction for this gate.
+    Fail closed, with no fixed token windows: every window was a
+    false-PASS boundary one filler word past it. A contrast marker
+    resets scope only when a new clause is positively identified
+    (comma before the marker or sentence start, then the phrase
+    itself or a subject opening the clause): "not deploys on
+    Fridays, but dark mode" and "does not like bright screens,
+    however, user prefers dark mode" affirm. Parenthetical markers
+    inside the negated verb phrase reset nothing, with or without
+    commas and however long the filler ("does not really however
+    prefer", "never, however in any way at all, prefers").
+    Negation idioms keep their polarity: "not quite yet", "has yet
+    really to adopt", and exceptive "anything/all but X" negate X
+    while "nothing but X" affirms it, with filler of any length on
+    either side of "but". A sentence-initial "although" subordinate
+    clause ends at its first comma, and only when a main clause
+    (phrase or subject) follows it.
     """
     matches = list(re.finditer(r"[\w']+", clause))
     tokens = [m.group() for m in matches]
-    # Exceptive polarity, checked before any contrast reset. Filler
-    # may sit on either side of "but" ("anything at all but the X"),
-    # but a comma between the exceptive word and "but" makes it a
-    # contrast clause instead ("likes anything, but dark mode").
+    # Exceptive polarity, checked before any contrast reset. A
+    # comma between the exceptive word and "but" makes it a
+    # contrast clause instead ("likes anything, but dark mode"), as
+    # does a subject clause after a comma following "but".
     for i, tok in enumerate(tokens):
-        if tok != "but" or len(tokens) - i - 1 > 4:
+        if tok != "but" or any(t in _CONTRAST_MARKERS for t in tokens[i + 1 :]):
             continue
-        window = tokens[max(0, i - 3) : i]
-        exceptive = [w for w in window if w in _EXCEPTIVE_NEGATING | {"nothing"}]
+        exceptive = [
+            (j, w)
+            for j, w in enumerate(tokens[:i])
+            if w in _EXCEPTIVE_NEGATING | {"nothing"}
+        ]
         if not exceptive:
             continue
-        start = matches[i - len(window) + window.index(exceptive[-1])].start()
-        if "," in clause[start : matches[i].start()]:
+        j, word = exceptive[-1]
+        if "," in clause[matches[j].start() : matches[i].start()]:
             continue
-        if exceptive[-1] == "nothing":
+        comma_after = clause.find(",", matches[i].end())
+        if comma_after != -1:
+            after_comma = re.findall(r"[\w']+", clause[comma_after + 1 :])
+            if after_comma and after_comma[0] in _CLAUSE_SUBJECTS:
+                continue
+        if word == "nothing":
             return _without_no_doubt(tokens[i + 1 :])
         return ["not", *tokens[i + 1 :]]
     scope_start = 0
     if tokens and tokens[0] == "although" and "," in clause:
-        scope_start = clause.rfind(",") + 1
+        first_comma = clause.find(",")
+        after_comma = re.findall(r"[\w']+", clause[first_comma + 1 :])
+        if not after_comma or after_comma[0] in _CLAUSE_SUBJECTS:
+            scope_start = first_comma + 1
     for i, marker in enumerate(matches):
-        word = marker.group()
-        if word not in _CONTRAST_MARKERS:
+        if marker.group() not in _CONTRAST_MARKERS:
             continue
         if marker.start() < scope_start:
             continue
-        prev = tokens[i - 1] if i else ""
-        prev2 = tokens[i - 2] if i >= 2 else ""
-        following_tok = tokens[i + 1] if i + 1 < len(tokens) else ""
-        if prev in _AUXILIARY_BEFORE_MARKER or prev.endswith("n't"):
+        comma_before = clause[: marker.start()].rstrip().endswith(",")
+        if not comma_before and i != 0:
             continue
-        if word == "yet" and (
-            following_tok == "to"
-            or (prev == "as" and (prev2 == "not" or prev2.endswith("n't")))
-        ):
+        after = tokens[i + 1 :]
+        if after and after[0] not in _CLAUSE_SUBJECTS:
             continue
-        # Parenthetical span: commas around a short segment that
-        # contains the marker, with verb-phrase tokens still to come
-        # before the phrase ("does not, in fact however, prefer X").
-        # When the phrase itself follows the closing comma
-        # ("..., however, X stays") it is a contrast clause.
-        comma_before = clause.rfind(",", 0, marker.start())
-        comma_after = clause.find(",", marker.end())
-        if comma_before != -1 and comma_after != -1:
-            segment = re.findall(r"[\w']+", clause[comma_before:comma_after])
-            after_segment = re.findall(r"[\w']+", clause[comma_after + 1 :])
-            if len(segment) <= 5 and after_segment:
-                continue
         scope_start = marker.end()
     scope = _without_no_doubt(re.findall(r"[\w']+", clause[scope_start:]))
-    # "has yet to adopt X": the idiom negates even though no plain
-    # negation token is present.
-    if any(pair == ("yet", "to") for pair in itertools.pairwise(scope)):
-        scope.append("not")
+    # "has yet (really) to adopt X": the idiom negates even though
+    # no plain negation token is present.
+    for i, tok in enumerate(scope):
+        if tok == "yet" and "to" in scope[i + 1 : i + 4]:
+            scope.append("not")
+            break
     return scope
 
 
@@ -577,24 +599,60 @@ def _phrase_survives(text: str, phrase: str) -> bool:
             pos = normalized.find(mark, match.end())
             if pos != -1:
                 sentence_end = min(sentence_end, pos)
-        # Post-phrase negation is scoped, not pair-enumerated: any
-        # negation token in the bounded segment after the phrase
-        # binds ("is really not preferred", "will not be preferred",
-        # "is, no doubt, not preferred"), up to a contrast marker
-        # that opens a new clause ("preferred, but not on Fridays").
-        following = _without_no_doubt(
-            re.findall(r"[\w']+", normalized[match.end() : sentence_end])[:6]
-        )
-        segment: list[str] = []
-        for tok in following:
-            if tok in _CONTRAST_MARKERS:
+        # Post-phrase negation uses the same fail-closed clause
+        # rule as the pre-phrase side, over the whole sentence
+        # segment with no token window: any negation token binds
+        # ("is really not preferred", "is, however, not preferred",
+        # "cannot be preferred"), and scanning stops only at a
+        # positively identified new clause, a comma or contrast
+        # marker after an affirming predicate already sits in the
+        # segment ("is preferred, however, not on Fridays"). A
+        # marker after an empty or auxiliary-only segment is
+        # parenthetical and is skipped, not a boundary.
+        tail = normalized[match.end() : sentence_end]
+        segment = []
+        prev_end = 0
+        parenthetical = False
+        for tok_match in re.finditer(r"[\w']+", tail):
+            tok = tok_match.group()
+            comma_before = "," in tail[prev_end : tok_match.start()]
+            prev_end = tok_match.end()
+            if parenthetical:
+                # The parenthetical clause ("although once liked,")
+                # ends at its comma, or where the main clause
+                # resumes with an auxiliary ("(however) is not").
+                # Its tokens neither bind nor affirm the phrase.
+                if comma_before or tok in _NON_PREDICATE:
+                    parenthetical = False
+                else:
+                    continue
+            has_predicate = any(
+                t not in _NON_PREDICATE and t not in _CONTRAST_MARKERS
+                for t in segment
+            )
+            if comma_before and has_predicate:
                 break
+            if tok in _CONTRAST_MARKERS:
+                if comma_before and has_predicate:
+                    break
+                parenthetical = True
+                continue
             segment.append(tok)
+        segment = _without_no_doubt(segment)
         pairs = list(itertools.pairwise(segment))
         if any(pair in _POST_NEGATION for pair in pairs):
             continue
         if any(
-            tok in {"not", "never", "no", "hardly", "scarcely", "barely"}
+            tok
+            in {
+                "not",
+                "never",
+                "no",
+                "cannot",
+                "hardly",
+                "scarcely",
+                "barely",
+            }
             or tok.endswith("n't")
             for tok in segment
         ):

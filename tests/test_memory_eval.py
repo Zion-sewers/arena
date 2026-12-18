@@ -578,6 +578,42 @@ def test_negation_scope_perturbations_stay_negated() -> None:
         assert result.verdict is MemoryVerdict.PASS, summary
 
 
+def test_negation_scope_fail_closed_no_windows() -> None:
+    # Filler of any length, on either side of the phrase, must not
+    # manufacture a contrast clause out of a parenthetical marker.
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not really however prefer dark mode.",
+        "User never however prefers dark mode.",
+        "User never, however in any way at all, prefers dark mode.",
+        "User is not quite yet using dark mode.",
+        "User has yet really to adopt dark mode.",
+        "User prefers anything at all in the world but dark mode.",
+        "User prefers anything but the really truly very clearly dark mode.",
+        "Although user likes bright screens, user does not prefer, "
+        "in fact, dark mode.",
+        "Although user does not prefer, in fact, dark mode.",
+        "Dark mode, however, is not preferred.",
+        "Dark mode however is not preferred.",
+        "Dark mode, although once liked, is not preferred.",
+        "Dark mode, but really, is not preferred.",
+        "Dark mode, however, no longer applies.",
+        "Dark mode is, however, not preferred.",
+        "Dark mode will however not be preferred.",
+        "Dark mode cannot be preferred.",
+        "Dark mode is in any way at all not preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+    for summary in (
+        "User does not like bright screens, however, user prefers dark mode.",
+        "Dark mode is preferred, however, not on Fridays.",
+        "Dark mode, although not liked at first, is preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
+
+
 def test_curly_apostrophe_negation_does_not_count() -> None:
     decisions = (MemoryDecision("theme", ("dark mode",)),)
     for summary in (
