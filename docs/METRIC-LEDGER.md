@@ -11,8 +11,8 @@ Executable form: `src/agenteval_bench/metric_ledger.py`, demo
 `tests/test_metric_ledger_cli.py` (per-command CLI coverage). The
 ledger audit prints in every covered report and is carried in the
 JSON reports of `decide`, `calibrate`, `perturb`, `tiered`,
-`simpson`, `diverge`, `ship`, `alt-test`, `tracebench regress`, and
-`bugsmith` (manifest.json).
+`simpson`, `diverge`, `ship`, `alt-test`, `tracebench regress`,
+`trace-coherence`, and `bugsmith` (manifest.json).
 
 ## The hard/soft line
 
@@ -144,6 +144,11 @@ tables print together in `run` and `decide` for this reason.
 | `calibration_gap` | soft | UNBACKED (flagged) | Per-bin mean judge confidence minus the Wilson lower bound of measured agreement (ECE is a different aggregate and has its own entry) |
 | `perturbation_stability` | soft | UNBACKED (flagged) | Whether the agent's verdict survives input perturbation |
 | `depth_breakpoint` | soft | UNBACKED (flagged) | Complexity level where fitted step-validity leaves the calibration band, plus degradation slope |
+| `valid_transition_rate` | soft | UNBACKED (flagged) | Share of trace steps a rubric judge grades as following predecessors (arena#62) |
+| `step_to_goal_relevance_rate` | soft | UNBACKED (flagged) | Share of trace steps a rubric judge grades as moving toward the goal (arena#62) |
+| `assumption_preservation_rate` | soft | UNBACKED (flagged) | Share of declared assumptions still referenced and never negated, by token overlap (arena#62) |
+| `contradiction_count` | soft | UNBACKED (flagged) | Step pairs restating one proposition with flipped polarity, rule-labeled (arena#62) |
+| `symbol_consistency_rate` | hard | — | Share of recorded name = value bindings keeping one value across steps (arena#62) |
 | `p_conventional` | soft | `conventional_share` | Declared probability the conventional answer is right |
 | `contains` | soft | `label_agreement` | Output states the required fact (substring presence) |
 | `regex` | soft | `label_agreement` | Output matches the required shape |

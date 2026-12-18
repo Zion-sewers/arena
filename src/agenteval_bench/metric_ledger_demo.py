@@ -4,10 +4,11 @@ Runs the full ledger pipeline offline on the shipped registry. Exit 0
 only if every acceptance expectation holds:
 - every shipped metric lists at least one assumption, each with a
   falsifier;
-- the shipped ledger audit flags exactly the thirteen honestly-unbacked
+- the shipped ledger audit flags exactly the seventeen honestly-unbacked
   soft metrics (the seven ship/calibration filings, five
-  detector-labeled conversational signal rates from arena#60, and
-  depth_breakpoint from arena#61)
+  detector-labeled conversational signal rates from arena#60,
+  depth_breakpoint from arena#61, and four trace-coherence metrics
+  from arena#62)
   and nothing else: every other soft metric is backed by a HARD
   metric that is independently measured;
 - kind is coerced and validated at construction: a plain "soft"
@@ -87,8 +88,10 @@ def main() -> int:
             "aa_z",
             "action_correction_rate",
             "alt_conservative_score",
+            "assumption_preservation_rate",
             "calibration_gap",
             "complaint_rate_by_cluster",
+            "contradiction_count",
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
@@ -97,8 +100,10 @@ def main() -> int:
             "perturbation_stability",
             "rephrase_rate",
             "srm_chi2",
+            "step_to_goal_relevance_rate",
+            "valid_transition_rate",
         ],
-        "shipped ledger flags exactly the thirteen honestly-unbacked "
+        "shipped ledger flags exactly the seventeen honestly-unbacked "
         "soft metrics, nothing else",
     )
     kinds = {spec.kind for spec in METRIC_LEDGER.values()}
@@ -408,8 +413,10 @@ def main() -> int:
             "aa_z",
             "action_correction_rate",
             "alt_conservative_score",
+            "assumption_preservation_rate",
             "calibration_gap",
             "complaint_rate_by_cluster",
+            "contradiction_count",
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
@@ -418,6 +425,8 @@ def main() -> int:
             "perturbation_stability",
             "rephrase_rate",
             "srm_chi2",
+            "step_to_goal_relevance_rate",
+            "valid_transition_rate",
         ],
         "fail-closed parser rebuilds the shipped ledger bit-for-bit",
     )

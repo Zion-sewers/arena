@@ -1104,6 +1104,113 @@ def cmd_judges(args: list[str]) -> int:
     return 0 if report.satisfied else 2
 
 
+def cmd_trace_coherence(args: list[str]) -> int:
+    """Grade a recorded trace batch for step coherence (arena#62).
+
+    Reads a JSON batch (cases with recorded rubric verdicts, probes
+    with recorded outcomes), re-grades probe outcomes from their
+    conclusions, and prints the five coherence metrics per case plus
+    probe results. Exit 0 = PASS, 1 = FAIL, 2 = UNMEASURED,
+    3 = bad input. The headline is qualified at the verdict line
+    when ledger metrics flag; --strict-ledger refuses a PASS built
+    on flagged metrics (exit 2), like sibling commands.
+    """
+    from agenteval_bench.trace_coherence import batch_from_json, evaluate_batch
+
+    args, batch_path = _flag(args, "--batch")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    args, strict_ledger = _has(args, "--strict-ledger")
+    if not batch_path:
+        print("Error: trace-coherence needs --batch <file.json>", file=sys.stderr)
+        return 3
+    try:
+        text = Path(batch_path).read_text(encoding="utf-8")
+    except OSError as e:
+        print(f"Error: cannot read batch: {e}", file=sys.stderr)
+        return 3
+    try:
+        cases, probes = batch_from_json(text)
+        report = evaluate_batch(cases, probes)
+    except (ValueError, TypeError) as e:
+        print(f"Error: unusable batch: {e}", file=sys.stderr)
+        return 3
+    # The five coherence metrics are printed metrics (arena#62): audit
+    # exactly the ones this report measured (a metric null on every
+    # case was not measured) against the ledger. The rubric rates, the
+    # token-overlap preservation proxy, and the rule-labeled
+    # contradiction count are SOFT and unbacked by design, so they
+    # flag in every report; symbol consistency is HARD.
+    ledger_audit = audit_measured(
+        {
+            "valid_transition_rate": any(
+                c.valid_transition_rate is not None for c in report.cases
+            ),
+            "contradiction_count": bool(report.cases),
+            "assumption_preservation_rate": any(
+                c.assumption_preservation_rate is not None
+                for c in report.cases
+            ),
+            "symbol_consistency_rate": any(
+                c.symbol_consistency_rate is not None for c in report.cases
+            ),
+            "step_to_goal_relevance_rate": any(
+                c.step_to_goal_relevance_rate is not None
+                for c in report.cases
+            ),
+        }
+    )
+    payload = report.to_dict()
+    payload["metric_ledger"] = ledger_audit.to_dict()
+    refused = bool(
+        strict_ledger and ledger_audit.flagged and report.outcome == "pass"
+    )
+    if refused:
+        payload["status"] = "refused (ledger gate)"
+    if as_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        qualifier = (
+            f" (ledger: {len(ledger_audit.flagged)} of "
+            f"{len(ledger_audit.findings)} metrics SOFT/unbacked, "
+            "flagged below; do not gate on them)"
+            if ledger_audit.flagged
+            else ""
+        )
+        print(f"trace coherence: {report.outcome.upper()}{qualifier}")
+        if refused:
+            print(
+                "  ! refused (ledger gate): --strict-ledger will not "
+                "pass a verdict built on flagged metrics"
+            )
+        for case in report.cases:
+            print(
+                f"  {case.case_id}: steps={case.step_count} "
+                f"transition={case.valid_transition_rate} "
+                f"contradictions={case.contradiction_count} "
+                f"assumptions={case.assumption_preservation_rate} "
+                f"symbols={case.symbol_consistency_rate} "
+                f"relevance={case.step_to_goal_relevance_rate}"
+            )
+        for probe in report.probes:
+            print(f"  probe {probe.id} [{probe.kind}]: "
+                  f"{'PASS' if probe.passed else 'FAIL'} {probe.reason}")
+        for reason in report.reasons:
+            print(f"  ! {reason}")
+        print(ledger_audit.summary("trace-coherence"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 3
+        print(f"Report: {out}")
+    if refused:
+        return 2
+    return {"pass": 0, "fail": 1, "unmeasured": 2}[report.outcome]
+
+
 def cmd_calibrate(args: list[str]) -> int:
     """Calibrate one judge's stated confidence against measured agreement (arena#45).
 
@@ -3722,6 +3829,9 @@ def main() -> None:
         print("                                (exit 0 STABLE, 1 UNSTABLE, 2 UNMEASURED, 3 bad input)")
         print("                                (adversarial = fixed 3-template battery, not adaptive)")
         print("                                (--strict-ledger downgrades STABLE to UNSTABLE: stability unbacked by design)")
+        print("       agenteval-bench trace-coherence --batch <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL, 2 UNMEASURED, 3 bad input)")
         print("       agenteval-bench ship --design <file.json> --evidence <file.json>")
         print("                                [--registry plans/experiments.jsonl]")
         print("                                [--json] [--out report.json]")
@@ -3805,6 +3915,8 @@ def main() -> None:
         sys.exit(cmd_depth(rest))
     elif cmd == "perturb":
         sys.exit(cmd_perturb(rest))
+    elif cmd == "trace-coherence":
+        sys.exit(cmd_trace_coherence(rest))
     elif cmd == "ship":
         sys.exit(cmd_ship(rest))
     elif cmd == "register-design":
