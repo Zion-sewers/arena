@@ -546,9 +546,7 @@ def _negation_scope(clause: str) -> list[str]:
     scope = _without_no_doubt(re.findall(r"[\w']+", clause[scope_start:]))
     # "has yet to adopt X": the idiom negates even though no plain
     # negation token is present.
-    if any(
-        pair == ("yet", "to") for pair in itertools.pairwise(scope)
-    ) and not any(tok in _CONTRAST_MARKERS for tok in scope):
+    if any(pair == ("yet", "to") for pair in itertools.pairwise(scope)):
         scope.append("not")
     return scope
 
