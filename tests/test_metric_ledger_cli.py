@@ -2455,6 +2455,11 @@ def test_signals_scans_signal_rates(monkeypatch, capsys):
     )
     assert code == 0, out
     assert "Metric ledger (signals): 2/7 metrics clean" in out
+    # Expected counts on the sample corpus: a dead detector fails here.
+    assert "stop_generation_rate: 0.5000 (count 1" in out
+    assert "correction_rate: 0.5000 (count 1" in out
+    assert "edit_rate: 0.5000 (count 1" in out
+    assert "complaint_rate_by_cluster: 0.5000 (count 1" in out
     for metric in (
         "stop_generation_rate",
         "edit_rate",

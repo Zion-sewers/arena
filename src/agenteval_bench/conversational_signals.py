@@ -205,6 +205,8 @@ class Turn:
             raise ValueError("turn index must be >= 0")
         if self.edited_text is not None and not self.edited_text.strip():
             raise ValueError("user edit with empty edited text would be dropped; refusing")
+        if self.edited_text is not None and not self.text.strip():
+            raise ValueError("user edit of an empty original has no losing side; refusing")
 
 
 @dataclass(frozen=True)
@@ -221,6 +223,15 @@ class Conversation:
         indices = [t.index for t in self.turns]
         if indices != sorted(indices) or len(set(indices)) != len(indices):
             raise ValueError(f"{self.conversation_id}: turn indices must be unique, ascending")
+        seen_user = False
+        for turn in self.turns:
+            if turn.edited_text is not None and not seen_user:
+                raise ValueError(
+                    f"{self.conversation_id}: user edit at turn {turn.index} has no "
+                    "preceding user turn, so its preference pair would have no query"
+                )
+            if turn.role is Role.USER and turn.text.strip():
+                seen_user = True
 
     def missing_segments(self) -> tuple[str, ...]:
         missing = []
@@ -271,6 +282,8 @@ class PreferencePair:
     winning: str
 
     def __post_init__(self) -> None:
+        if not self.query.strip():
+            raise ValueError("preference pair needs the query it answers")
         if not self.losing.strip() or not self.winning.strip():
             raise ValueError("preference pair needs both sides")
         if self.losing == self.winning:
@@ -302,13 +315,22 @@ class EvalGateInput:
 
 @dataclass(frozen=True)
 class SegmentReport:
-    """Counts broken down by segment dimension, with incompleteness named."""
+    """Counts broken down by segment dimension, with incompleteness named.
+
+    ``by_kind`` is the per-metric breakdown: kind -> dimension ->
+    segment value -> count, so every metric (not just the event total)
+    is breakable by user, release, prompt version, and time.
+    ``complaint_clusters`` carries the per-cluster counts the
+    complaint metric name promises.
+    """
 
     by_user: Mapping[str, int]
     by_release: Mapping[str, int]
     by_prompt_version: Mapping[str, int]
     by_time_bucket: Mapping[str, int]
     incomplete_dimensions: tuple[str, ...]
+    by_kind: Mapping[SignalKind, Mapping[str, Mapping[str, int]]]
+    complaint_clusters: Mapping[ComplaintCluster, int]
 
     @property
     def complete(self) -> bool:
@@ -338,10 +360,21 @@ def _optional_str(obj: Mapping[str, object], field: str, ctx: str) -> str:
     return value
 
 
+_TURN_FIELDS = frozenset(
+    {"index", "role", "text", "timestamp", "stopped_generation", "edited_text"}
+)
+_CONVERSATION_FIELDS = frozenset(
+    {"conversation_id", "turns", "user_id", "release", "prompt_version"}
+)
+
+
 def _turn_from_dict(raw: object, ctx: str) -> Turn:
     if not isinstance(raw, dict):
         raise TypeError(f"{ctx}: turn must be an object")
     obj: Mapping[str, object] = raw
+    unknown = set(obj) - _TURN_FIELDS
+    if unknown:
+        raise ValueError(f"{ctx}: unknown turn fields {sorted(unknown)} would be dropped")
     index = obj.get("index")
     if not isinstance(index, int) or isinstance(index, bool):
         raise TypeError(f"{ctx}: turn index must be an integer")
@@ -378,6 +411,11 @@ def conversations_from_json(text: str) -> tuple[Conversation, ...]:
         if not isinstance(item, dict):
             raise TypeError(f"{ctx}: must be an object")
         obj: Mapping[str, object] = item
+        unknown = set(obj) - _CONVERSATION_FIELDS
+        if unknown:
+            raise ValueError(
+                f"{ctx}: unknown conversation fields {sorted(unknown)} would be dropped"
+            )
         cid = _require_str(obj, "conversation_id", ctx)
         if cid in seen:
             raise ValueError(f"{ctx}: duplicate conversation_id {cid!r}")
@@ -427,6 +465,10 @@ _COMPLAINT_MARKERS: tuple[tuple[str, ComplaintCluster], ...] = (
     ("frustrating", ComplaintCluster.OTHER),
 )
 _REPHRASE_PREFIXES = ("let me rephrase", "to rephrase", "in other words,")
+_BENIGN_NO_PREFIXES = (
+    "no, thanks", "no thanks", "no, thank you", "no, that is all",
+    "no, that's all", "no, that will be all", "no problem",
+)
 REPHRASE_JACCARD_THRESHOLD = 0.6
 
 
@@ -484,7 +526,9 @@ def extract_signals(
                     )
                 )
             if turn.role is Role.USER:
-                if lowered.startswith(_ERROR_CORRECTION_PREFIXES):
+                if lowered.startswith(_BENIGN_NO_PREFIXES):
+                    pass  # polite decline, not a correction
+                elif lowered.startswith(_ERROR_CORRECTION_PREFIXES):
                     kinds.append((SignalKind.ERROR_CORRECTION, None))
                 if any(m in lowered for m in _ACTION_CORRECTION_MARKERS):
                     kinds.append((SignalKind.ACTION_CORRECTION, None))
@@ -575,12 +619,35 @@ def segment_counts(
             counts[value] = counts.get(value, 0) + 1
         return counts
 
+    dimensions: dict[str, Callable[[SignalEvent], str]] = {
+        "user": lambda e: e.user_id,
+        "release": lambda e: e.release,
+        "prompt_version": lambda e: e.prompt_version,
+        "time": lambda e: e.time_bucket,
+    }
+    by_kind: dict[SignalKind, dict[str, dict[str, int]]] = {}
+    for kind in SignalKind:
+        kind_events = [e for e in result.events if e.kind is kind]
+        per_dimension: dict[str, dict[str, int]] = {}
+        for dim, key in dimensions.items():
+            counts: dict[str, int] = {}
+            for event in kind_events:
+                value = key(event) or "<missing>"
+                counts[value] = counts.get(value, 0) + 1
+            per_dimension[dim] = counts
+        by_kind[kind] = per_dimension
+    clusters: dict[ComplaintCluster, int] = {}
+    for event in result.events:
+        if event.cluster is not None:
+            clusters[event.cluster] = clusters.get(event.cluster, 0) + 1
     return SegmentReport(
         by_user=tally(lambda e: e.user_id),
         by_release=tally(lambda e: e.release),
         by_prompt_version=tally(lambda e: e.prompt_version),
         by_time_bucket=tally(lambda e: e.time_bucket),
         incomplete_dimensions=tuple(sorted(incomplete)),
+        by_kind=by_kind,
+        complaint_clusters=clusters,
     )
 
 
@@ -592,17 +659,39 @@ def audit_extraction(
     """Verify no edit was dropped and every kind maps to eval + gate input."""
     findings: list[str] = []
     convs = tuple(conversations)
-    edits_in = sum(
-        1
-        for conv in convs
-        for turn in conv.turns
-        if turn.edited_text is not None and turn.edited_text != turn.text
-    )
-    if edits_in != len(result.preference_pairs):
+    if not convs:
+        findings.append("empty corpus: no conversations mined, rates are unmeasured")
+    # Content-level edit preservation: every edit in the input must
+    # appear as exactly the pair it defines (query, losing, winning),
+    # and every pair must trace to a real edit. A count match with
+    # fabricated or swapped pairs fails here.
+    expected: list[tuple[str, int, str, str, str]] = []
+    for conv in convs:
+        last_user = ""
+        for turn in conv.turns:
+            if turn.edited_text is not None and turn.edited_text != turn.text:
+                expected.append(
+                    (conv.conversation_id, turn.index, last_user, turn.text, turn.edited_text)
+                )
+            if turn.role is Role.USER:
+                last_user = turn.text
+    actual = [
+        (pair.conversation_id, pair.turn_index, pair.query, pair.losing, pair.winning)
+        for pair in result.preference_pairs
+    ]
+    if sorted(expected) != sorted(actual):
         findings.append(
-            f"user edits dropped: {edits_in} in input, "
-            f"{len(result.preference_pairs)} preference pairs out"
+            f"user edits not preserved: {len(expected)} edits in input, "
+            f"{len(actual)} preference pairs out, content mismatch"
         )
+    edit_events = {
+        (e.conversation_id, e.turn_index)
+        for e in result.events
+        if e.kind is SignalKind.USER_EDIT
+    }
+    expected_events = {(cid, idx) for cid, idx, *_ in expected}
+    if edit_events != expected_events:
+        findings.append("user-edit events do not match the edits in the input")
     for kind in SignalKind:
         entry = mapping.get(kind)
         if entry is None:

@@ -1232,7 +1232,7 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
             "recorded stopped_generation flag (arena#60)",
             assumptions=(
                 _a(
-                    "The rate is a proportion of recorded flags; it "
+                    "The rate is recorded-flag events per conversation; it "
                     "measures stops the platform recorded, not silent "
                     "abandonment it never logged",
                     "the rate is quoted as total abandonment",

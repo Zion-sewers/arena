@@ -2277,7 +2277,11 @@ def cmd_signals(args: list[str]) -> int:
     except (OSError, ValueError, TypeError) as e:
         print(f"Error: cannot load conversations {conversations_path}: {e}", file=sys.stderr)
         return 2
-    result = extract_signals(conversations)
+    try:
+        result = extract_signals(conversations)
+    except (ValueError, TypeError) as e:
+        print(f"Error: cannot extract signals: {e}", file=sys.stderr)
+        return 2
     audit = audit_extraction(conversations, result)
     # Signal rates are printed metrics (arena#60): audit them against
     # the ledger. Detector-labeled rates are SOFT and unbacked by
@@ -2296,6 +2300,10 @@ def cmd_signals(args: list[str]) -> int:
                 "conversation_id": e.conversation_id,
                 "turn_index": e.turn_index,
                 "cluster": e.cluster.value if e.cluster else None,
+                "user_id": e.user_id,
+                "release": e.release,
+                "prompt_version": e.prompt_version,
+                "time_bucket": e.time_bucket,
             }
             for e in result.events
         ],
@@ -2328,6 +2336,14 @@ def cmd_signals(args: list[str]) -> int:
             "by_release": dict(segments.by_release),
             "by_prompt_version": dict(segments.by_prompt_version),
             "by_time_bucket": dict(segments.by_time_bucket),
+            "by_kind": {
+                kind.value: {dim: dict(counts) for dim, counts in per_dim.items()}
+                for kind, per_dim in segments.by_kind.items()
+            },
+            "complaint_clusters": {
+                cluster.value: count
+                for cluster, count in segments.complaint_clusters.items()
+            },
         },
         "audit": {"ok": audit.ok, "findings": list(audit.findings)},
         "metric_ledger": {

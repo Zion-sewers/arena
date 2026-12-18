@@ -117,7 +117,7 @@ def test_user_edit_becomes_preference_pair_never_dropped() -> None:
     # A tampered result that dropped the pair fails the audit by name.
     dropped = ExtractionResult(events=result.events, preference_pairs=(), conversation_count=1)
     audit = audit_extraction([conv], dropped)
-    assert not audit.ok and "dropped" in audit.findings[0]
+    assert not audit.ok and "not preserved" in audit.findings[0]
     # An empty edit is refused at construction, not silently skipped.
     with pytest.raises(ValueError, match="dropped"):
         _assistant(2, "x", edited_text="  ")
@@ -146,7 +146,8 @@ def test_every_kind_maps_to_eval_metric_and_gate_input() -> None:
     assert distrust.event_count == 1 and distrust.rate_per_conversation == 1.0
     # An incomplete mapping fails the audit instead of drifting silently.
     partial = {k: v for k, v in SIGNAL_MAPPING.items() if k is not SignalKind.REPHRASE}
-    audit = audit_extraction([], extract_signals([]), mapping=partial)
+    conv = _conv(_user(0, "hi"))
+    audit = audit_extraction([conv], extract_signals([conv]), mapping=partial)
     assert not audit.ok and "rephrase" in audit.findings[0]
 
 
@@ -206,3 +207,61 @@ def test_turn_order_and_provenance_enforced() -> None:
         _conv(_user(1, "b"), _user(0, "a"))
     with pytest.raises(ValueError, match="provenance"):
         Conversation(conversation_id=" ", turns=())
+
+
+def test_per_metric_segmentation_and_cluster_counts() -> None:
+    conv = _conv(
+        _user(0, "Are you sure?"),
+        _user(1, "This is useless and too slow"),
+        release="r9",
+    )
+    result = extract_signals([conv])
+    report = segment_counts([conv], result)
+    assert report.by_kind[SignalKind.DISTRUST_QUERY]["release"] == {"r9": 1}
+    assert report.by_kind[SignalKind.COMPLAINT]["user"] == {"u1": 1}
+    assert report.by_kind[SignalKind.REPHRASE]["release"] == {}
+    # First matching cluster marker wins: "too slow" precedes "useless".
+    assert report.complaint_clusters == {ComplaintCluster.TOO_SLOW: 1}
+
+
+def test_edit_validation_no_crash_no_empty_query() -> None:
+    with pytest.raises(ValueError, match="losing side"):
+        _assistant(0, "  ", edited_text="real text")
+    with pytest.raises(ValueError, match="no query|preceding user"):
+        _conv(_assistant(0, "answer", edited_text="better answer"))
+    with pytest.raises(ValueError, match="unknown turn fields"):
+        conversations_from_json(json.dumps([{
+            "conversation_id": "c",
+            "turns": [{"index": 0, "role": "assistant", "text": "a",
+                       "editedText": "b"}],
+        }]))
+
+
+def test_audit_catches_fabricated_pair_with_matching_count() -> None:
+    from agenteval_bench.conversational_signals import PreferencePair
+
+    conv = _conv(
+        _user(0, "Summarize"),
+        _assistant(1, "Revenue fell.", edited_text="Revenue rose."),
+    )
+    result = extract_signals([conv])
+    fabricated = ExtractionResult(
+        events=result.events,
+        preference_pairs=(PreferencePair(
+            conversation_id="c1", turn_index=1, query="Summarize",
+            losing="Revenue fell.", winning="Revenue exploded.",
+        ),),
+        conversation_count=1,
+    )
+    audit = audit_extraction([conv], fabricated)
+    assert not audit.ok and "not preserved" in audit.findings[0]
+
+
+def test_empty_corpus_is_flagged_not_clean() -> None:
+    audit = audit_extraction([], extract_signals([]))
+    assert not audit.ok and "empty corpus" in audit.findings[0]
+
+
+def test_polite_no_is_not_error_correction() -> None:
+    kinds = _kinds(_conv(_user(0, "No, thanks, that is all")))
+    assert SignalKind.ERROR_CORRECTION not in kinds
