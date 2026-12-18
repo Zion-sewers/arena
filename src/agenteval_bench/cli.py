@@ -1766,6 +1766,155 @@ def cmd_depth(args: list[str]) -> int:
     return 0
 
 
+def cmd_decoding(args: list[str]) -> int:
+    """Grade a decoding-stability matrix from recorded runs (arena#63).
+
+    Reads recorded repeated runs (--runs file.json: a list of
+    {task_id, policy, run_id, verdict, steps?, hops?,
+    gold_verdict?}), builds the (task, policy) matrix, and gates on
+    flip rate and agreement per cell: acceptance is "flip rate < X
+    under policy P", never a one-shot accuracy. --model names what
+    was measured; with --baseline-runs and --baseline-model the gate
+    also fails a per-policy mean flip regression. Exit 0 = PASS,
+    1 = FAIL, 2 = UNMEASURED or bad input. Protocol only: the CLI
+    consumes recorded runs; no live generation transport exists.
+    """
+    from agenteval_bench.decoding_stability import (
+        DecodingGatePolicy,
+        DecodingStabilityError,
+        analyze_decoding,
+        check_decoding_gate,
+        decoding_runs_from_json,
+    )
+
+    if args in (["--help"], ["-h"]):
+        print("Usage: agenteval-bench decoding --runs <file.json> --model <name>")
+        print("       [--baseline-runs <file.json> --baseline-model <name>]")
+        print("       [--min-runs 5] [--max-flip 0.2] [--min-agreement 0.8]")
+        print("       [--json] [--out report.json]")
+        return 0
+    seen_flags = [a for a in args if a.startswith("--")]
+    if len(seen_flags) != len(set(seen_flags)):
+        print("Error: duplicate decoding flags are refused", file=sys.stderr)
+        return 2
+    args, runs_path = _flag(args, "--runs")
+    args, baseline_path = _flag(args, "--baseline-runs")
+    args, model = _flag(args, "--model")
+    args, baseline_model = _flag(args, "--baseline-model")
+    args, min_runs_s = _flag(args, "--min-runs", "5")
+    args, max_flip_s = _flag(args, "--max-flip", "0.2")
+    args, min_agreement_s = _flag(args, "--min-agreement", "0.8")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args:
+        print(f"Error: unknown decoding arguments: {' '.join(args)}", file=sys.stderr)
+        return 2
+    if not runs_path:
+        print("Error: --runs <file> is required", file=sys.stderr)
+        return 2
+    if not model:
+        print(
+            "Error: --model is required identity: an unattributed "
+            "flip rate cannot be filed or gated on",
+            file=sys.stderr,
+        )
+        return 2
+    if baseline_path and not baseline_model:
+        print("Error: --baseline-model is required with --baseline-runs", file=sys.stderr)
+        return 2
+    if not baseline_path and baseline_model:
+        print(
+            "Error: --baseline-model without --baseline-runs would be silently ignored",
+            file=sys.stderr,
+        )
+        return 2
+    for flag_name, flag_value in (
+        ("--model", model),
+        ("--baseline-model", baseline_model),
+        ("--runs", runs_path),
+        ("--baseline-runs", baseline_path),
+        ("--out", out),
+    ):
+        if flag_value is not None and flag_value.startswith("--"):
+            print(f"Error: {flag_name} needs a value, got flag {flag_value}", file=sys.stderr)
+            return 2
+    try:
+        policy = DecodingGatePolicy(
+            min_runs=int(min_runs_s or "5"),
+            max_flip_rate=float(max_flip_s or "0.2"),
+            min_agreement=float(min_agreement_s or "0.8"),
+        )
+    except (ValueError, DecodingStabilityError) as exc:
+        print(f"Error: bad decoding policy: {exc}", file=sys.stderr)
+        return 2
+
+    def _load(path: str) -> list | None:
+        try:
+            with open(path, encoding="utf-8") as f:
+                payload = json.load(f)
+            return decoding_runs_from_json(payload)
+        except (OSError, ValueError) as exc:
+            print(f"Error: cannot load runs {path}: {exc}", file=sys.stderr)
+            return None
+
+    recorded = _load(runs_path)
+    if recorded is None:
+        return 2
+    try:
+        report = analyze_decoding(recorded, model=model, policy=policy)
+        baseline = None
+        if baseline_path:
+            baseline_runs = _load(baseline_path)
+            if baseline_runs is None:
+                return 2
+            baseline = analyze_decoding(
+                baseline_runs, model=baseline_model or "", policy=policy
+            )
+        verdict = check_decoding_gate(report, policy=policy, baseline=baseline)
+    except DecodingStabilityError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"decoding_flip_rate": True})
+    payload = {
+        "report": report.to_dict(),
+        "baseline": baseline.to_dict() if baseline is not None else None,
+        "verdict": verdict.to_dict(),
+        "metric_ledger": ledger_audit.to_dict(),
+        "scope": (
+            "flip rate is a property of (model, task, decoding policy); "
+            "recorded runs only, no live generation transport"
+        ),
+    }
+    if as_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(report.summary())
+        for cell in report.cells:
+            state = "measured" if cell.measured else "UNMEASURED"
+            print(
+                f"  {cell.task_id} under {cell.policy_label}: n={cell.n} {state} "
+                f"agreement={cell.agreement_rate:.3f} flip={cell.flip_rate:.3f} "
+                f"pairwise_flip={cell.pairwise_flip_rate:.3f}"
+            )
+        print(f"  gate: {verdict.outcome.upper()}")
+        for reason in verdict.reasons:
+            print(f"  ! {reason}")
+        print(ledger_audit.summary("decoding"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, indent=2) + "\n")
+        except OSError as exc:
+            print(f"Error: cannot write report: {exc}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}", file=sys.stderr if as_json else sys.stdout)
+    if verdict.outcome == "pass":
+        return 0
+    if verdict.outcome == "fail":
+        return 1
+    return 2
+
+
 def cmd_perturb(args: list[str]) -> int:
     """Grade a triple-regime replay suite for perturbation stability (arena#53).
 
@@ -3821,6 +3970,13 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 measured/gate pass, 1 regression, 2 bad input)")
         print("                                (mean accuracy is dashboard only, never a gate)")
+        print("       agenteval-bench decoding --runs <file.json> --model <name>")
+        print("                                [--baseline-runs <file.json>")
+        print("                                 --baseline-model <name>]")
+        print("                                [--min-runs 5] [--max-flip 0.2]")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL, 2 UNMEASURED or bad input)")
+        print("                                (flip rate under policy P, never one-shot accuracy)")
         print("       agenteval-bench perturb --suite <file.yaml>")
         print("                                [--seed 42] [--clean-threshold 0.9]")
         print("                                [--light-threshold 0.9]")
@@ -3913,6 +4069,8 @@ def main() -> None:
         sys.exit(cmd_diverge(rest))
     elif cmd == "depth":
         sys.exit(cmd_depth(rest))
+    elif cmd == "decoding":
+        sys.exit(cmd_decoding(rest))
     elif cmd == "perturb":
         sys.exit(cmd_perturb(rest))
     elif cmd == "trace-coherence":
