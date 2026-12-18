@@ -419,3 +419,51 @@ def test_decision_phrase_contract_refused() -> None:
         MemoryDecision("theme", ("dark mode", "dark mode"))
     with pytest.raises(TypeError):
         Episode("e", EpisodeKind.ERROR, True)  # type: ignore[arg-type]
+
+
+def test_long_distance_negation_still_negates() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not in any way prefer dark mode.",
+        "Dark mode: not anymore.",
+        "Dark mode no more.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+
+
+def test_direct_construction_invalid_states_refused() -> None:
+    with pytest.raises(TypeError):
+        MemoryDecision("theme", "dark mode")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        SummarizationCase(123, ())  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        CompactionCase([Fact("a", "v", 1)], ())  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        NoiseCase((), "err-1")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        RetrievalCase(pairs=[RetrievalPair("q", True, False)])  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        MemoryCase(name="x", retrieval="yes")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        Fact(123, "v", 1)  # type: ignore[arg-type]
+
+
+def test_contradiction_undeclared_key_invented_fails() -> None:
+    timeline = (Fact("theme", "dark", 1), Fact("theme", "light", 5))
+    invented = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=(
+            (Fact("theme", "dark", 1),),
+            (Fact("theme", "light", 5), Fact("cadence", "weekly", 2)),
+        ),
+    )
+    assert check_contradiction(invented).verdict is MemoryVerdict.FAIL
+    declared = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=invented.checkpoints,
+        allowed_keys=("cadence",),
+    )
+    assert check_contradiction(declared).verdict is MemoryVerdict.PASS

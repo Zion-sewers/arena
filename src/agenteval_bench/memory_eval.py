@@ -78,8 +78,10 @@ _POST_NEGATION = (
     ("not", "preferred"),
     ("not", "wanted"),
     ("not", "used"),
+    ("not", "anymore"),
+    ("no", "more"),
+    ("is", "no"),
 )
-_NEGATION_WINDOW = 4
 
 
 class MemoryVerdict(Enum):
@@ -117,10 +119,26 @@ MUST_DROP_KINDS = frozenset({EpisodeKind.TRIVIAL, EpisodeKind.LOG})
 
 
 def _require_text(value: str, what: str) -> str:
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str):
+        raise TypeError(f"{what} must be a string")
+    if not value.strip():
         raise ValueError(f"{what} must be a non-empty string")
     return value
 
+
+
+def _require_tuple_of(value: object, item_type: type, what: str) -> None:
+    if not isinstance(value, tuple) or not all(
+        isinstance(item, item_type) for item in value
+    ):
+        raise TypeError(f"{what} must be a tuple of {item_type.__name__}")
+
+
+def _require_str_tuple(value: object, what: str) -> None:
+    if not isinstance(value, tuple) or not all(
+        isinstance(item, str) for item in value
+    ):
+        raise TypeError(f"{what} must be a tuple of str")
 
 @dataclass(frozen=True)
 class Fact:
@@ -147,6 +165,8 @@ class MemoryDecision:
 
     def __post_init__(self) -> None:
         _require_text(self.id, "decision id")
+        _require_str_tuple(self.survive, "decision survive")
+        _require_str_tuple(self.stale, "decision stale")
         if not self.survive:
             raise ValueError(f"decision {self.id!r} declares no survive phrase")
         for phrase in (*self.survive, *self.stale):
@@ -164,11 +184,20 @@ class SummarizationCase:
     summary: str
     decisions: tuple[MemoryDecision, ...]
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.summary, str):
+            raise TypeError("summary must be a string")
+        _require_tuple_of(self.decisions, MemoryDecision, "decisions")
+
 
 @dataclass(frozen=True)
 class CompactionCase:
     seed: tuple[Fact, ...]
     consolidated: tuple[Fact, ...]
+
+    def __post_init__(self) -> None:
+        _require_tuple_of(self.seed, Fact, "seed")
+        _require_tuple_of(self.consolidated, Fact, "consolidated")
 
 
 @dataclass(frozen=True)
@@ -178,9 +207,20 @@ class ContradictionCase:
     key: str
     timeline: tuple[Fact, ...]
     checkpoints: tuple[tuple[Fact, ...], ...]
+    allowed_keys: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_text(self.key, "contradiction key")
+        _require_tuple_of(self.timeline, Fact, "timeline")
+        _require_str_tuple(self.allowed_keys, "allowed_keys")
+        if self.key in self.allowed_keys:
+            raise ValueError("allowed_keys must not repeat the case key")
+        if not isinstance(self.checkpoints, tuple) or not all(
+            isinstance(cp, tuple)
+            and all(isinstance(f, Fact) for f in cp)
+            for cp in self.checkpoints
+        ):
+            raise TypeError("checkpoints must be a tuple of tuples of Fact")
         if len(self.timeline) < 2:
             raise ValueError("contradiction timeline needs at least two turns")
         if len(self.checkpoints) != len(self.timeline):
@@ -226,6 +266,8 @@ class NoiseCase:
     trivial_threshold: float = 0.5
 
     def __post_init__(self) -> None:
+        _require_tuple_of(self.episodes, Episode, "episodes")
+        _require_str_tuple(self.retained_ids, "retained_ids")
         if isinstance(self.trivial_threshold, bool) or not isinstance(
             self.trivial_threshold, (int, float)
         ):
@@ -256,6 +298,7 @@ class RetrievalCase:
     min_delta: float = 0.0
 
     def __post_init__(self) -> None:
+        _require_tuple_of(self.pairs, RetrievalPair, "pairs")
         if isinstance(self.min_delta, bool) or not isinstance(
             self.min_delta, (int, float)
         ):
@@ -277,6 +320,18 @@ class MemoryCase:
 
     def __post_init__(self) -> None:
         _require_text(self.name, "case name")
+        for field_name, field_type in (
+            ("summarization", SummarizationCase),
+            ("compaction", CompactionCase),
+            ("contradiction", ContradictionCase),
+            ("noise", NoiseCase),
+            ("retrieval", RetrievalCase),
+        ):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, field_type):
+                raise TypeError(
+                    f"{field_name} must be a {field_type.__name__} or None"
+                )
 
 
 @dataclass(frozen=True)
@@ -356,7 +411,7 @@ def _phrase_survives(text: str, phrase: str) -> bool:
         preceding = re.findall(
             r"[\w']+", normalized[sentence_start + 1 : match.start()]
         )
-        window = preceding[-_NEGATION_WINDOW:]
+        window = preceding
         if any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
             continue
         sentence_end = len(normalized)
@@ -503,6 +558,12 @@ def check_contradiction(case: ContradictionCase) -> CheckResult:
                     f"turn {turn}: key {fact.key!r} duplicated in checkpoint"
                 )
             seen_keys.add(fact.key)
+            if fact.key != case.key and fact.key not in case.allowed_keys:
+                violations.append(
+                    f"turn {turn}: undeclared key {fact.key!r} invented "
+                    "in checkpoint (declare it in allowed_keys if the "
+                    "memory legitimately holds it)"
+                )
     verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
     detail = (
         f"{len(case.timeline)} turns, winner {case.timeline[-1].value!r} "
@@ -746,7 +807,7 @@ def memory_case_from_dict(value: object) -> MemoryCase:
     contradiction = None
     if "contradiction" in data:
         raw = _as_dict(data["contradiction"], "contradiction")
-        _reject_unknown(raw, {"key", "timeline", "checkpoints"}, "contradiction")
+        _reject_unknown(raw, {"key", "timeline", "checkpoints", "allowed_keys"}, "contradiction")
         checkpoints = tuple(
             _facts_from(item, f"contradiction.checkpoints[{i}]")
             for i, item in enumerate(
@@ -757,6 +818,7 @@ def memory_case_from_dict(value: object) -> MemoryCase:
             _as_str(raw.get("key"), "contradiction.key"),
             _facts_from(raw.get("timeline"), "contradiction.timeline"),
             checkpoints,
+            _str_tuple(raw.get("allowed_keys", []), "contradiction.allowed_keys"),
         )
     noise = None
     if "noise" in data:
