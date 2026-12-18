@@ -82,7 +82,7 @@ jobs:
       - name: Canary — prove the gate can go red
         run: PYTHONPATH=src python -m agenteval_bench.tracebench_demo
       - name: Restore tracebench store + run state
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             tracebench-store
