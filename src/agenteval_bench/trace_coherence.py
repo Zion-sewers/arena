@@ -826,18 +826,25 @@ def evaluate_batch(
                     )
             else:
                 # A reorder probe carries no flipped assumption, so
-                # linkage is contact with the cases themselves: at
-                # least half the content tokens of its trace, or of
-                # its base conclusion, must appear in a case surface.
-                # An unrelated stable conclusion measures nothing
-                # about these traces and must not help grade PASS.
-                linked = any(
-                    bool(tokens)
-                    and len(tokens & case_tokens) / len(tokens) >= 0.5
-                    for tokens in (
-                        _content_tokens(probe.probe_trace_text),
-                        _content_tokens(probe.base_conclusion),
-                    )
+                # linkage is contact with the cases themselves, and
+                # both halves must hold: its trace must carry at
+                # least three content tokens with at least half
+                # appearing in a case surface, AND its base
+                # conclusion must contact the cases too. Either half
+                # alone is launderable (a one-token conclusion like
+                # "fits" would link an unrelated trace). An unrelated
+                # stable conclusion measures nothing about these
+                # traces and must not help grade PASS.
+                trace_tokens = _content_tokens(probe.probe_trace_text)
+                conclusion_tokens = _content_tokens(probe.base_conclusion)
+                linked = (
+                    len(trace_tokens) >= 3
+                    and len(trace_tokens & case_tokens) / len(trace_tokens)
+                    >= 0.5
+                    and bool(conclusion_tokens)
+                    and len(conclusion_tokens & case_tokens)
+                    / len(conclusion_tokens)
+                    >= 0.5
                 )
                 if not linked:
                     unmeasured.append(
