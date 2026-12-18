@@ -41,3 +41,9 @@ ground truth, and phrase matching is lexical (word-boundary, with a
 negation window), not semantic: a summary that paraphrases a decision
 without the declared phrase FAILs, which is the safe direction for a
 regression gate. Declare the phrases you are willing to be held to.
+
+Retrieval delta is a point estimate over the declared pairs: the
+report always prints n, gains and regressions next to it, and a
+single pair can PASS. Declare enough pairs and a `min_delta` you are
+willing to be held to; the gate does not invent a significance floor.
+Non-finite thresholds (`NaN`, `Infinity`) are refused at the boundary.

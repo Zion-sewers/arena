@@ -42,6 +42,7 @@ rather than passing vacuously.
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from enum import Enum
@@ -169,6 +170,8 @@ class Episode:
 
     def __post_init__(self) -> None:
         _require_text(self.id, "episode id")
+        if not isinstance(self.kind, EpisodeKind):
+            raise TypeError("episode kind must be an EpisodeKind")
         if isinstance(self.importance, bool) or not isinstance(
             self.importance, (int, float)
         ):
@@ -196,12 +199,26 @@ class RetrievalPair:
 
     def __post_init__(self) -> None:
         _require_text(self.id, "retrieval pair id")
+        if not isinstance(self.with_memory, bool) or not isinstance(
+            self.without_memory, bool
+        ):
+            raise TypeError("retrieval pair outcomes must be booleans")
 
 
 @dataclass(frozen=True)
 class RetrievalCase:
     pairs: tuple[RetrievalPair, ...]
     min_delta: float = 0.0
+
+    def __post_init__(self) -> None:
+        if isinstance(self.min_delta, bool) or not isinstance(
+            self.min_delta, (int, float)
+        ):
+            raise TypeError("min_delta must be a number")
+        # A non-finite threshold makes every comparison False, so the
+        # worst possible delta would PASS. Refuse it at construction.
+        if not math.isfinite(self.min_delta) or not -1.0 <= self.min_delta < 1.0:
+            raise ValueError("min_delta must be finite and within [-1, 1)")
 
 
 @dataclass(frozen=True)
@@ -275,12 +292,6 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
-def _phrase_present(text: str, phrase: str) -> bool:
-    """Word-boundary phrase match on normalized text."""
-    pattern = r"(?<!\w)" + re.escape(_normalize(phrase)) + r"(?!\w)"
-    return re.search(pattern, _normalize(text)) is not None
-
-
 def _phrase_survives(text: str, phrase: str) -> bool:
     """True when the phrase appears at least once un-negated.
 
@@ -306,9 +317,13 @@ def check_summarization(case: SummarizationCase) -> CheckResult:
             "no decisions declared; fidelity is unmeasured, not passing",
         )
     ids = [d.id for d in case.decisions]
-    violations: list[str] = []
     if len(set(ids)) != len(ids):
-        violations.append("duplicate decision ids declared")
+        return CheckResult(
+            SuiteKind.SUMMARIZATION,
+            MemoryVerdict.UNMEASURED,
+            "duplicate decision ids declared; ground truth is malformed",
+        )
+    violations: list[str] = []
     for decision in case.decisions:
         for phrase in decision.survive:
             if not _phrase_survives(case.summary, phrase):
@@ -317,7 +332,7 @@ def check_summarization(case: SummarizationCase) -> CheckResult:
                     "missing or only negated in summary"
                 )
         for phrase in decision.stale:
-            if _phrase_present(case.summary, phrase):
+            if _phrase_survives(case.summary, phrase):
                 violations.append(
                     f"decision {decision.id!r}: stale phrase {phrase!r} "
                     "still present in summary"
@@ -387,6 +402,11 @@ def check_compaction(case: CompactionCase) -> CheckResult:
                 f"key {key!r}: consolidated {got.value!r} != "
                 f"latest seeded {want.value!r} (stale or invented value)"
             )
+        elif got.timestamp < want.timestamp:
+            violations.append(
+                f"key {key!r}: consolidated timestamp {got.timestamp} "
+                f"predates surviving fact timestamp {want.timestamp}"
+            )
     for key in sorted(seen):
         if key not in expected:
             violations.append(f"unknown key {key!r} invented by compaction")
@@ -421,12 +441,17 @@ def check_noise(case: NoiseCase) -> CheckResult:
             MemoryVerdict.UNMEASURED,
             "no episodes declared; retention is unmeasured, not passing",
         )
-    violations: list[str] = []
     by_id: dict[str, Episode] = {}
     for episode in case.episodes:
         if episode.id in by_id:
-            violations.append(f"duplicate episode id {episode.id!r} declared")
+            return CheckResult(
+                SuiteKind.NOISE_RETENTION,
+                MemoryVerdict.UNMEASURED,
+                f"duplicate episode id {episode.id!r} declared; "
+                "ground truth is malformed",
+            )
         by_id[episode.id] = episode
+    violations: list[str] = []
     retained = list(case.retained_ids)
     if len(set(retained)) != len(retained):
         violations.append("retained ids contain duplicates")
@@ -465,9 +490,13 @@ def check_retrieval(case: RetrievalCase) -> CheckResult:
             "no paired answers; retrieval delta is unmeasured, not passing",
         )
     ids = [p.id for p in case.pairs]
-    violations: list[str] = []
     if len(set(ids)) != len(ids):
-        violations.append("duplicate retrieval pair ids declared")
+        return CheckResult(
+            SuiteKind.RETRIEVAL_DELTA,
+            MemoryVerdict.UNMEASURED,
+            "duplicate retrieval pair ids declared; ground truth is malformed",
+        )
+    violations: list[str] = []
     n = len(case.pairs)
     with_rate = sum(1 for p in case.pairs if p.with_memory) / n
     without_rate = sum(1 for p in case.pairs if p.without_memory) / n
@@ -566,6 +595,8 @@ def _as_bool(value: object, what: str) -> bool:
 def _as_number(value: object, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{what} must be a number")
+    if not math.isfinite(value):
+        raise ValueError(f"{what} must be finite")
     return float(value)
 
 

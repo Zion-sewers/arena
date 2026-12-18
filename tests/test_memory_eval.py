@@ -274,3 +274,56 @@ def test_json_boundary_rejects_unknown_and_mistyped_fields() -> None:
             '{"name": "x", "retrieval": {"pairs": '
             '[{"id": "q", "with_memory": 1, "without_memory": false}]}}'
         )
+
+
+def test_non_finite_min_delta_cannot_pass() -> None:
+    # Regression: NaN min_delta made every comparison False, so delta
+    # -1.000 returned PASS through the JSON seam.
+    with pytest.raises(ValueError):
+        memory_case_from_json(
+            '{"name": "x", "retrieval": {"pairs": '
+            '[{"id": "q", "with_memory": false, "without_memory": true}], '
+            '"min_delta": NaN}}'
+        )
+    with pytest.raises(ValueError):
+        memory_case_from_json(
+            '{"name": "x", "retrieval": {"pairs": '
+            '[{"id": "q", "with_memory": false, "without_memory": true}], '
+            '"min_delta": -Infinity}}'
+        )
+    with pytest.raises(ValueError):
+        RetrievalCase(pairs=(), min_delta=float("nan"))
+    with pytest.raises(ValueError):
+        RetrievalCase(pairs=(), min_delta=1.0)
+
+
+def test_direct_construction_type_checks() -> None:
+    with pytest.raises(TypeError):
+        Episode("e1", "error", 0.1)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        RetrievalPair("q", 1, False)  # type: ignore[arg-type]
+
+
+def test_negated_stale_phrase_is_correct_recording() -> None:
+    decisions = (MemoryDecision("theme", ("light mode",), ("dark mode",)),)
+    result = check_summarization(
+        SummarizationCase(
+            "User no longer prefers dark mode; now prefers light mode.", decisions
+        )
+    )
+    assert result.verdict is MemoryVerdict.PASS
+
+
+def test_duplicate_ids_are_unmeasured_not_fail() -> None:
+    result = check_retrieval(
+        RetrievalCase(
+            pairs=(RetrievalPair("q", True, False), RetrievalPair("q", True, False))
+        )
+    )
+    assert result.verdict is MemoryVerdict.UNMEASURED
+
+
+def test_compaction_timestamp_predating_survivor_fails() -> None:
+    seed = (Fact("theme", "dark", 1), Fact("theme", "light", 5))
+    result = check_compaction(CompactionCase(seed, (Fact("theme", "light", 0),)))
+    assert result.verdict is MemoryVerdict.FAIL
