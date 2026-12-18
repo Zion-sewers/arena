@@ -412,6 +412,26 @@ def test_unlinked_counterfactual_probe_is_unmeasured() -> None:
     assert any("unlinked" in r for r in report.reasons)
 
 
+def test_unlinked_perturbation_probe_is_unmeasured() -> None:
+    unrelated = evaluate_probe(
+        ProbeSpec(id="reorder-x", kind="perturbation", prompt=""),
+        TraceOutput(
+            trace_text="The moon is made of green cheese.",
+            conclusion="the moon is round",
+        ),
+        TraceOutput(
+            trace_text="Green cheese, the moon is made of.",
+            conclusion="the moon is round",
+        ),
+    )
+    assert unrelated.passed
+    report = evaluate_batch(
+        [good_case()], [passing_probe(), unrelated]  # type: ignore[list-item]
+    )
+    assert report.outcome == "unmeasured"
+    assert any("unlinked" in r for r in report.reasons)
+
+
 def test_measured_failure_headlines_fail_over_unmeasured() -> None:
     broken = good_case(recorded_transition=(True, False))
     report = evaluate_batch([broken])

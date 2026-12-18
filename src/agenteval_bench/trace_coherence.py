@@ -798,20 +798,53 @@ def evaluate_batch(
             for case in cases
             for surface in (*case.assumptions, case.trace_text)
         ]
-        for probe in regraded:
-            if probe.kind != "counterfactual":
-                continue
-            needed = _content_tokens(probe.flipped_assumption)
-            linked = bool(needed) and any(
-                len(needed & _content_tokens(surface)) / len(needed) >= 0.5
-                for surface in surfaces
-            )
-            if not linked:
-                unmeasured.append(
-                    f"probe {probe.id!r} flips an assumption no case "
-                    "declares or traces: unlinked probe measures "
-                    "nothing about these traces"
+        case_tokens = frozenset().union(
+            *(
+                _content_tokens(surface)
+                for case in cases
+                for surface in (
+                    *case.assumptions,
+                    case.trace_text,
+                    case.conclusion,
+                    case.goal,
                 )
+            )
+        ) if cases else frozenset()
+        for probe in regraded:
+            if probe.kind == "counterfactual":
+                needed = _content_tokens(probe.flipped_assumption)
+                linked = bool(needed) and any(
+                    len(needed & _content_tokens(surface)) / len(needed)
+                    >= 0.5
+                    for surface in surfaces
+                )
+                if not linked:
+                    unmeasured.append(
+                        f"probe {probe.id!r} flips an assumption no case "
+                        "declares or traces: unlinked probe measures "
+                        "nothing about these traces"
+                    )
+            else:
+                # A reorder probe carries no flipped assumption, so
+                # linkage is contact with the cases themselves: at
+                # least half the content tokens of its trace, or of
+                # its base conclusion, must appear in a case surface.
+                # An unrelated stable conclusion measures nothing
+                # about these traces and must not help grade PASS.
+                linked = any(
+                    bool(tokens)
+                    and len(tokens & case_tokens) / len(tokens) >= 0.5
+                    for tokens in (
+                        _content_tokens(probe.probe_trace_text),
+                        _content_tokens(probe.base_conclusion),
+                    )
+                )
+                if not linked:
+                    unmeasured.append(
+                        f"probe {probe.id!r} reorders premises no case "
+                        "declares or traces: unlinked probe measures "
+                        "nothing about these traces"
+                    )
     for score in scores:
         checks: tuple[tuple[str, float | None, float], ...] = (
             ("valid_transition_rate", score.valid_transition_rate,
