@@ -48,6 +48,7 @@ def margin_judge(**overrides: object) -> LearnedComponent:
         "sample_size": 4000,
         "delta": 0.05,
         "distribution": DIST,
+        "evidence_ref": "train-run-fixture",
         "margin": 0.25,
         "empirical_margin_loss": 0.08,
         "rademacher": 0.012,
@@ -67,7 +68,7 @@ def margin_judge(**overrides: object) -> LearnedComponent:
 def test_margin_judge_bound_is_computed_from_declaration() -> None:
     result = evaluate_component(margin_judge(), expected_distribution=DIST)
     assert result.status == "verified_bound"
-    expected = 0.08 + 2 * 0.012 / 0.25 + math.sqrt(math.log(2 / 0.05) / (2 * 4000))
+    expected = 0.08 + 2 * 0.012 / 0.25 + 3 * math.sqrt(math.log(2 / 0.05) / (2 * 4000))
     assert result.bound_value == pytest.approx(expected)
     assert result.bound_kind == "margin"
     assert result.reasons == ()
@@ -83,6 +84,7 @@ def test_finite_class_router_bound_uses_sample_size_and_capacity() -> None:
             sample_size=20000,
             delta=0.05,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.04,
             log_class_size=12.0,
         ),
@@ -104,6 +106,7 @@ def test_vc_scorer_bound() -> None:
             sample_size=50000,
             delta=0.01,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.03,
             vc_dimension=40,
         ),
@@ -126,6 +129,7 @@ def test_judge_without_margin_bound_is_unverified() -> None:
             sample_size=10**7,
             delta=0.01,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.0,
             log_class_size=1.0,
         ),
@@ -187,6 +191,7 @@ def test_vacuous_bound_is_unverified_with_number_named() -> None:
             sample_size=10,
             delta=0.05,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.0,
             log_class_size=100.0,
         ),
@@ -207,6 +212,7 @@ def test_vc_dimension_far_above_sample_size_is_unverified_not_a_crash() -> None:
             sample_size=5,
             delta=0.05,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.0,
             vc_dimension=100000,
         ),
@@ -236,6 +242,7 @@ def test_declaration_with_two_capacities_is_refused() -> None:
             sample_size=1000,
             delta=0.05,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.1,
             log_class_size=3.0,
             vc_dimension=2,
@@ -249,13 +256,14 @@ def test_missing_capacity_field_is_refused() -> None:
             sample_size=1000,
             delta=0.05,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.1,
         )
 
 
 def test_empty_and_deterministic_only_audits_do_not_pass() -> None:
-    assert not audit_components([]).gate_passed
-    only_det = audit_components([LearnedComponent("exact", "scorer", learned=False)])
+    assert not audit_components([], DIST).gate_passed
+    only_det = audit_components([LearnedComponent("exact", "scorer", learned=False)], DIST)
     assert not only_det.gate_passed
     with pytest.raises(UnverifiedComponentError):
         require_verified(only_det)
@@ -280,11 +288,11 @@ def test_audit_is_deterministic_and_accounts_once() -> None:
         LearnedComponent("b", "scorer", learned=True),
         LearnedComponent("a", "scorer", learned=False),
     ]
-    first = audit_components(components)
-    assert first.to_dict() == audit_components(components).to_dict()
+    first = audit_components(components, DIST)
+    assert first.to_dict() == audit_components(components, DIST).to_dict()
     assert [r.component_id for r in first.results] == ["a", "b"]
     with pytest.raises(ValueError, match="duplicate"):
-        audit_components([components[0], components[0]])
+        audit_components([components[0], components[0]], DIST)
 
 
 def test_result_status_evidence_consistency() -> None:
@@ -318,6 +326,7 @@ def test_loader_round_trip_and_fail_closed() -> None:
                     "sample_size": 4000,
                     "delta": 0.05,
                     "distribution": DIST,
+        "evidence_ref": "train-run-fixture",
                     "margin": 0.25,
                     "empirical_margin_loss": 0.08,
                     "rademacher": 0.012,
@@ -368,6 +377,7 @@ def test_required_sample_size_finite_class_exact() -> None:
         sample_size=n,
         delta=0.05,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         empirical_error=0.0,
         log_class_size=12.0,
     )
@@ -377,6 +387,7 @@ def test_required_sample_size_finite_class_exact() -> None:
         sample_size=n - 1,
         delta=0.05,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         empirical_error=0.0,
         log_class_size=12.0,
     )
@@ -390,6 +401,7 @@ def test_required_sample_size_vc_and_margin_refusal() -> None:
         sample_size=n,
         delta=0.05,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         empirical_error=0.0,
         vc_dimension=40,
     )
@@ -415,6 +427,7 @@ def test_property_more_sample_never_widens_more_capacity_never_narrows(
         sample_size=n,
         delta=delta,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         empirical_error=0.1,
         log_class_size=log_class,
     )
@@ -423,6 +436,7 @@ def test_property_more_sample_never_widens_more_capacity_never_narrows(
         sample_size=n * 4,
         delta=delta,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         empirical_error=0.1,
         log_class_size=log_class,
     )
@@ -431,6 +445,7 @@ def test_property_more_sample_never_widens_more_capacity_never_narrows(
         sample_size=n,
         delta=delta,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         empirical_error=0.1,
         log_class_size=log_class + 10.0,
     )
@@ -455,6 +470,7 @@ def test_property_required_sample_size_inversion_is_exact(
         sample_size=n,
         delta=delta,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         empirical_error=0.0,
         log_class_size=log_class,
     )
@@ -465,7 +481,132 @@ def test_property_required_sample_size_inversion_is_exact(
             sample_size=n - 1,
             delta=delta,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.0,
             log_class_size=log_class,
         )
         assert deviation(smaller) > target
+
+
+# --- critique regressions: VC regime, inventory, CLI, provenance ---
+
+
+def test_vc_dimension_above_sample_size_never_verifies() -> None:
+    # The deviation form is non-monotone in d once d > n: at n=1000,
+    # d=5000 it would price deviation ~0.66 and flatter a class five
+    # times the sample. n <= d must state no guarantee at any d.
+    for d in (1000, 5000, 100000):
+        scorer = LearnedComponent(
+            id="s",
+            kind="scorer",
+            learned=True,
+            bound=CapacityDeclaration(
+                bound_kind="vc",
+                sample_size=1000,
+                delta=0.05,
+                distribution=DIST,
+                evidence_ref="train-run-fixture",
+                empirical_error=0.0,
+                vc_dimension=d,
+            ),
+        )
+        result = evaluate_component(scorer, expected_distribution=DIST)
+        assert result.status == "unverified", d
+
+
+def test_declaration_without_evidence_ref_is_refused() -> None:
+    with pytest.raises(ValueError, match="evidence_ref"):
+        margin_judge(evidence_ref="")
+    registry = {
+        "components": [
+            {
+                "id": "judge-1",
+                "kind": "judge",
+                "learned": True,
+                "bound": {
+                    "bound_kind": "margin",
+                    "sample_size": 4000,
+                    "delta": 0.05,
+                    "distribution": DIST,
+                    "margin": 0.25,
+                    "empirical_margin_loss": 0.08,
+                    "rademacher": 0.012,
+                },
+            }
+        ]
+    }
+    with pytest.raises(ValueError, match="evidence_ref"):
+        load_components(registry)
+
+
+def test_inventory_omission_relabel_and_drift_are_unverified() -> None:
+    from agenteval_bench.generalization import audit_inventory
+
+    inventory = {"judge-1": "judge", "exact": "scorer"}
+    exact = LearnedComponent("exact", "scorer", learned=False)
+    passing = audit_inventory([margin_judge(), exact], inventory, DIST)
+    assert passing.gate_passed
+
+    omitted = audit_inventory([exact], inventory, DIST)
+    assert not omitted.gate_passed
+    assert any(
+        r.component_id == "judge-1" and "omission" in r.reasons[0]
+        for r in omitted.unverified
+    )
+
+    relabelled = LearnedComponent(
+        id="judge-1",
+        kind="scorer",
+        learned=True,
+        bound=margin_judge().bound,
+    )
+    report = audit_inventory([relabelled, exact], inventory, DIST)
+    assert not report.gate_passed
+    assert any("relabelling" in reason for r in report.unverified for reason in r.reasons)
+
+    fake_deterministic = LearnedComponent("judge-1", "judge", learned=False)
+    report = audit_inventory([fake_deterministic, exact], inventory, DIST)
+    assert not report.gate_passed
+
+    drift = audit_inventory(
+        [margin_judge(), exact, LearnedComponent("ghost", "scorer", learned=False)],
+        inventory,
+        DIST,
+    )
+    assert not drift.gate_passed
+    assert any(r.component_id == "ghost" for r in drift.unverified)
+
+
+def test_cli_exit_codes(tmp_path: Path) -> None:
+    from agenteval_bench.generalization_cli import main as cli_main
+
+    registry = tmp_path / "registry.json"
+    registry.write_text(
+        Path(__file__).resolve().parents[1]
+        .joinpath("examples", "generalization-registry.json")
+        .read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    assert cli_main([str(registry), "--distribution", DIST]) == 0
+    assert cli_main([str(registry), "--distribution", "shifted"]) == 2
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(
+        json.dumps(
+            {
+                "margin-judge": "judge",
+                "complexity-router": "router",
+                "exact-match-scorer": "scorer",
+                "unbound-judge": "judge",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert (
+        cli_main(
+            [str(registry), "--distribution", DIST, "--inventory", str(inventory)]
+        )
+        == 2
+    )
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    assert cli_main([str(broken), "--distribution", DIST]) == 1
