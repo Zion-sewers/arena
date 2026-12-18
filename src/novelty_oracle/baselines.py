@@ -1,6 +1,6 @@
 """Baseline single-parameter auction mechanisms.
 
-Neutral mechanism-design domain (no fintech): one indivisible item, n
+Neutral mechanism-design domain (no regulated-industry): one indivisible item, n
 bidders with private values, direct revelation.
 
   first_price   — highest bidder wins, pays their own bid (their value).

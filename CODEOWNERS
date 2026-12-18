@@ -1,37 +1,37 @@
 # CODEOWNERS — agenteval-bench
 #
-# @ShovalBenjer holds broad ownership of the repository. Subdirectory rules below
+# @Zion-sewers/maintainers holds broad ownership of the repository. Subdirectory rules below
 # assign area experts; when an expert handle is added, list them after the primary
 # owner on the same line, e.g.:
-#   /src/agenteval_bench/scoring.py   @ShovalBenjer @scoring-expert
+#   /src/agenteval_bench/scoring.py   @Zion-sewers/maintainers @scoring-expert
 #
 # The most specific rule wins. Order does not matter for matches.
 
 # Broad ownership — everything not otherwise specified
-*       @ShovalBenjer
+*       @Zion-sewers/maintainers
 
 # Documentation
-/docs/          @ShovalBenjer
-README.md       @ShovalBenjer
-TODO.md         @ShovalBenjer
-CLAUDE-OS.md    @ShovalBenjer
+/docs/          @Zion-sewers/maintainers
+README.md       @Zion-sewers/maintainers
+TODO.md         @Zion-sewers/maintainers
+CLAUDE-OS.md    @Zion-sewers/maintainers
 
 # CI / release automation
-/.github/       @ShovalBenjer
+/.github/       @Zion-sewers/maintainers
 
 # Core scoring engine
-/src/agenteval_bench/scoring.py   @ShovalBenjer
-/src/agenteval_bench/engine.py    @ShovalBenjer
+/src/agenteval_bench/scoring.py   @Zion-sewers/maintainers
+/src/agenteval_bench/engine.py    @Zion-sewers/maintainers
 
 # Data models & public API
-/src/agenteval_bench/models.py    @ShovalBenjer
-/src/agenteval_bench/__init__.py  @ShovalBenjer
+/src/agenteval_bench/models.py    @Zion-sewers/maintainers
+/src/agenteval_bench/__init__.py  @Zion-sewers/maintainers
 
 # CLI entry point
-/src/agenteval_bench/cli.py       @ShovalBenjer
+/src/agenteval_bench/cli.py       @Zion-sewers/maintainers
 
 # Example suites (golden replay) — treat as test fixtures
-/examples/       @ShovalBenjer
+/examples/       @Zion-sewers/maintainers
 
 # Tests
-/tests/          @ShovalBenjer
+/tests/          @Zion-sewers/maintainers
