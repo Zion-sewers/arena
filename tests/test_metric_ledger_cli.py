@@ -2369,6 +2369,40 @@ def test_symmetry_scans_persona_count(monkeypatch, capsys):
     )
 
 
+def test_memory_scans_retrieval_delta(monkeypatch, capsys):
+    # arena#57: the retrieval delta is the one printed metric, filed
+    # HARD in the ledger (difference of recorded paired proportions)
+    # and audited in the report; suite counts are verdict components.
+    code, out, _ = _run(
+        ["memory", "--case", _examples("memory-case.json"), "--require-all"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "verdict PASS" in out
+    assert "Metric ledger (memory): 1/1 metrics clean" in out
+    assert "retrieval_delta" in out
+    _assert_stdout_covered(
+        out,
+        "memory",
+        [
+            (
+                (
+                    r"^  noise_retention: \w+ \(\d+/\d+ episodes retained, "
+                    r"threshold \d"
+                ),
+                None,
+                "noise retention count and declared threshold (components)",
+            ),
+            (
+                r"^  retrieval_delta: \w+ \(delta [-+]\d",
+                "retrieval_delta",
+                "retrieval delta line",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2397,6 +2431,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("register-analysis-plan", None): "test_register_analysis_plan_scans_nothing_numeric",
     ("bugsmith", None): "test_bugsmith_scans_validated_share",
     ("symmetry", None): "test_symmetry_scans_persona_count",
+    ("memory", None): "test_memory_scans_retrieval_delta",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
     ("snapshot", "show"): "test_snapshot_show_audits_pass_rate",
     ("snapshot", "compare"): "test_snapshot_compare_audits_pass_rate",

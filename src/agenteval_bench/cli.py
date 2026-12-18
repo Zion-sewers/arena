@@ -2138,11 +2138,31 @@ def cmd_memory(args: list[str]) -> int:
         print(f"Error: cannot load memory case {case_path}: {e}", file=sys.stderr)
         return 2
     report = evaluate_memory(case, require_all_suites=require_all)
-    payload = {"tool": "agenteval-bench", "command": "memory", **report.to_dict()}
+    # The retrieval delta is the one printed metric (arena#56): audit
+    # it when the retrieval suite actually measured pairs; the suite
+    # counts are components of their verdicts, not metrics.
+    ledger_audit = audit_measured(
+        {
+            "retrieval_delta": bool(
+                case.retrieval is not None and case.retrieval.pairs
+            )
+        }
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "memory",
+        **report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
     if as_json:
         print(json.dumps(payload, sort_keys=True, indent=2))
     else:
         print(report.summary())
+        print(ledger_audit.summary("memory"))
     if out:
         try:
             with open(out, "w", encoding="utf-8") as f:
