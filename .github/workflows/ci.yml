@@ -72,3 +72,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.perturbation_demo
       - name: Metric-ledger demo (every metric lists assumptions; soft needs hard backup; assumption-free refused)
         run: PYTHONPATH=src python -m agenteval_bench.metric_ledger_demo
+      - name: Memory eval demo (summarization/compaction/contradiction/noise/retrieval; each failure mode must FAIL by name)
+        run: PYTHONPATH=src python -m agenteval_bench.memory_eval_demo
+      - name: Memory eval CLI (recorded case, all five suites required)
+        run: agenteval-bench memory --case examples/memory-case.json --require-all

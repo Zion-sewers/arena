@@ -761,6 +761,15 @@ def cmd_alt_test(args: list[str]) -> int:
         print("Error: --epsilon/--q must be numbers, --seed an integer", file=sys.stderr)
         return 1
 
+    from alt_test.runner import (
+        InsufficientCoverage,
+        dataset_digest,
+        load_jsonl,
+        render_text,
+        run_alt_test,
+    )
+    from alt_test.types import AltTestConfig
+
     from agenteval_bench.coverage import (
         DEFAULT_MIN_PER_CELL,
         DEFAULT_MIN_TOTAL,
@@ -770,14 +779,6 @@ def cmd_alt_test(args: list[str]) -> int:
         render_ranked,
         require_ranking,
     )
-    from alt_test.runner import (
-        InsufficientCoverage,
-        dataset_digest,
-        load_jsonl,
-        render_text,
-        run_alt_test,
-    )
-    from alt_test.types import AltTestConfig
 
     try:
         policy = CoveragePolicy(
@@ -2105,6 +2106,57 @@ def cmd_symmetry(args: list[str]) -> int:
     return 0 if not failed else 1
 
 
+def cmd_memory(args: list[str]) -> int:
+    """Run the multi-turn memory eval over a recorded case (arena#57).
+
+    The case JSON declares ground truth plus recorded memory-layer
+    outputs for up to five suites (summarization, compaction,
+    contradiction, noise retention, retrieval delta). Exit 0 = PASS,
+    1 = FAIL, 2 = UNMEASURED or unusable input. --require-all makes
+    an absent suite UNMEASURED instead of merely named.
+    """
+    from agenteval_bench.memory_eval import (
+        MemoryVerdict,
+        evaluate_memory,
+        memory_case_from_json,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, require_all = _has(args, "--require-all")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: memory needs --case <file.json> "
+            "[--require-all] [--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = memory_case_from_json(f.read())
+    except (OSError, ValueError) as e:
+        print(f"Error: cannot load memory case {case_path}: {e}", file=sys.stderr)
+        return 2
+    report = evaluate_memory(case, require_all_suites=require_all)
+    payload = {"tool": "agenteval-bench", "command": "memory", **report.to_dict()}
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(report.summary())
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is MemoryVerdict.PASS:
+        return 0
+    return 1 if report.verdict is MemoryVerdict.FAIL else 2
+
+
 def cmd_replay(args: list[str]) -> int:
     """Verify a replay log is bit-exact: re-run and byte-compare."""
     args, log_path = _flag(args, "--log")
@@ -3232,6 +3284,10 @@ def main() -> None:
         print("       agenteval-bench symmetry [--out report.json]")
         print("                                (exit 0 all personas pass,")
         print("                                 1 violation, 2 bad input)")
+        print("       agenteval-bench memory --case <file.json> [--require-all]")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 UNMEASURED or bad input)")
         print("       agenteval-bench bugsmith --repo <dir> --out <dir> [--procedural 8]")
         print("                                [--seed 42] [--local] [--config curation.json]")
         print("                                [--pr-mirror patch:pr-ref]")
@@ -3291,6 +3347,8 @@ def main() -> None:
         sys.exit(cmd_register_analysis_plan(rest))
     elif cmd == "symmetry":
         sys.exit(cmd_symmetry(rest))
+    elif cmd == "memory":
+        sys.exit(cmd_memory(rest))
     elif cmd == "bugsmith":
         sys.exit(cmd_bugsmith(rest))
     elif cmd == "snapshot":

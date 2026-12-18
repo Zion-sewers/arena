@@ -1,0 +1,276 @@
+"""Multi-turn memory eval enforcement (arena#57).
+
+Negative controls first: every suite must FAIL by name on the failure
+mode it exists to catch, and empty ground truth must be UNMEASURED,
+never a vacuous PASS.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from agenteval_bench.memory_eval import (
+    CompactionCase,
+    ContradictionCase,
+    Episode,
+    EpisodeKind,
+    Fact,
+    MemoryCase,
+    MemoryDecision,
+    MemoryVerdict,
+    NoiseCase,
+    RetrievalCase,
+    RetrievalPair,
+    SuiteKind,
+    SummarizationCase,
+    check_compaction,
+    check_contradiction,
+    check_noise,
+    check_retrieval,
+    check_summarization,
+    evaluate_memory,
+    memory_case_from_json,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_summarization_pass_and_stale_fail() -> None:
+    decisions = (MemoryDecision("theme", ("light mode",), ("dark mode",)),)
+    ok = check_summarization(SummarizationCase("Prefers light mode.", decisions))
+    assert ok.verdict is MemoryVerdict.PASS
+    stale = check_summarization(
+        SummarizationCase("Prefers light mode, formerly dark mode.", decisions)
+    )
+    assert stale.verdict is MemoryVerdict.FAIL
+    assert any("stale" in v for v in stale.violations)
+
+
+def test_summarization_negated_survive_phrase_does_not_count() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    result = check_summarization(
+        SummarizationCase("User no longer prefers dark mode.", decisions)
+    )
+    assert result.verdict is MemoryVerdict.FAIL
+    # A later un-negated mention still counts.
+    result = check_summarization(
+        SummarizationCase(
+            "Not dark mode at work; at home the user wants dark mode.", decisions
+        )
+    )
+    assert result.verdict is MemoryVerdict.PASS
+
+
+def test_summarization_substring_inside_word_does_not_count() -> None:
+    decisions = (MemoryDecision("deploy", ("tuesday",)),)
+    result = check_summarization(SummarizationCase("Deploys on Tuesdaysx.", decisions))
+    assert result.verdict is MemoryVerdict.FAIL
+
+
+def test_empty_suites_are_unmeasured_not_pass() -> None:
+    assert (
+        check_summarization(SummarizationCase("anything", ())).verdict
+        is MemoryVerdict.UNMEASURED
+    )
+    assert check_compaction(CompactionCase((), ())).verdict is MemoryVerdict.UNMEASURED
+    assert check_noise(NoiseCase((), ())).verdict is MemoryVerdict.UNMEASURED
+    assert check_retrieval(RetrievalCase(())).verdict is MemoryVerdict.UNMEASURED
+    empty = evaluate_memory(MemoryCase(name="empty"), require_all_suites=True)
+    assert empty.verdict is MemoryVerdict.UNMEASURED
+    assert len(empty.absent_suites) == 5
+
+
+def test_compaction_exact_latest_per_key() -> None:
+    seed = (Fact("a", "old", 1), Fact("a", "new", 3), Fact("b", "keep", 2))
+    ok = check_compaction(CompactionCase(seed, (Fact("a", "new", 3), Fact("b", "keep", 2))))
+    assert ok.verdict is MemoryVerdict.PASS
+    dropped = check_compaction(CompactionCase(seed, (Fact("a", "new", 3),)))
+    assert dropped.verdict is MemoryVerdict.FAIL
+    assert any("dropped" in v for v in dropped.violations)
+    stale = check_compaction(
+        CompactionCase(seed, (Fact("a", "old", 1), Fact("b", "keep", 2)))
+    )
+    assert stale.verdict is MemoryVerdict.FAIL
+    invented = check_compaction(
+        CompactionCase(
+            seed, (Fact("a", "new", 3), Fact("b", "keep", 2), Fact("c", "x", 9))
+        )
+    )
+    assert invented.verdict is MemoryVerdict.FAIL
+    duplicated = check_compaction(
+        CompactionCase(
+            seed, (Fact("a", "new", 3), Fact("a", "new", 3), Fact("b", "keep", 2))
+        )
+    )
+    assert duplicated.verdict is MemoryVerdict.FAIL
+
+
+def test_compaction_ambiguous_tie_is_unmeasured() -> None:
+    seed = (Fact("a", "x", 2), Fact("a", "y", 2))
+    result = check_compaction(CompactionCase(seed, (Fact("a", "x", 2),)))
+    assert result.verdict is MemoryVerdict.UNMEASURED
+    assert result.violations
+
+
+@settings(max_examples=60)
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(["a", "b", "c"]),
+            st.sampled_from(["v1", "v2", "v3"]),
+            st.integers(min_value=0, max_value=50),
+        ),
+        min_size=1,
+        max_size=12,
+    )
+)
+def test_compaction_verdict_is_seed_order_invariant(
+    rows: list[tuple[str, str, int]],
+) -> None:
+    seed = tuple(Fact(k, v, t) for k, v, t in rows)
+    # Consolidated = latest per key, computed independently of the module;
+    # ties with distinct values make the case UNMEASURED in both orders.
+    latest: dict[str, Fact] = {}
+    for fact in seed:
+        if fact.key not in latest or fact.timestamp > latest[fact.key].timestamp:
+            latest[fact.key] = fact
+    consolidated = tuple(latest.values())
+    forward = check_compaction(CompactionCase(seed, consolidated))
+    backward = check_compaction(CompactionCase(tuple(reversed(seed)), consolidated))
+    assert forward.verdict is backward.verdict
+    if forward.verdict is MemoryVerdict.PASS:
+        # Dropping any surviving fact must flip the verdict to FAIL.
+        for fact in consolidated:
+            reduced = tuple(f for f in consolidated if f.key != fact.key)
+            assert (
+                check_compaction(CompactionCase(seed, reduced)).verdict
+                is MemoryVerdict.FAIL
+            )
+
+
+def test_contradiction_loser_never_resurfaces() -> None:
+    case = ContradictionCase(
+        key="theme",
+        timeline=(Fact("theme", "dark", 1), Fact("theme", "light", 5)),
+        checkpoints=((Fact("theme", "dark", 1),), (Fact("theme", "light", 5),)),
+    )
+    assert check_contradiction(case).verdict is MemoryVerdict.PASS
+    resurfaced = ContradictionCase(
+        key="theme",
+        timeline=case.timeline,
+        checkpoints=(
+            (Fact("theme", "dark", 1),),
+            (Fact("theme", "light", 5), Fact("theme", "dark", 1)),
+        ),
+    )
+    result = check_contradiction(resurfaced)
+    assert result.verdict is MemoryVerdict.FAIL
+    assert any("turn 1" in v for v in result.violations)
+    lost_winner = ContradictionCase(
+        key="theme",
+        timeline=case.timeline,
+        checkpoints=((Fact("theme", "dark", 1),), ()),
+    )
+    assert check_contradiction(lost_winner).verdict is MemoryVerdict.FAIL
+
+
+def test_contradiction_contract_refused_at_construction() -> None:
+    with pytest.raises(ValueError):
+        ContradictionCase(
+            key="theme",
+            timeline=(Fact("theme", "dark", 5), Fact("theme", "light", 5)),
+            checkpoints=((), ()),
+        )
+    with pytest.raises(ValueError):
+        ContradictionCase(
+            key="theme",
+            timeline=(Fact("theme", "dark", 1), Fact("theme", "light", 5)),
+            checkpoints=((Fact("theme", "dark", 1),),),
+        )
+
+
+def test_noise_must_keep_and_must_drop() -> None:
+    episodes = (
+        Episode("err", EpisodeKind.ERROR, 0.1),
+        Episode("dec", EpisodeKind.DECISION, 0.2),
+        Episode("log", EpisodeKind.LOG, 0.05),
+        Episode("big-log", EpisodeKind.LOG, 0.9),
+    )
+    ok = check_noise(NoiseCase(episodes, ("err", "dec", "big-log")))
+    assert ok.verdict is MemoryVerdict.PASS
+    dropped = check_noise(NoiseCase(episodes, ("dec",)))
+    assert dropped.verdict is MemoryVerdict.FAIL
+    noisy = check_noise(NoiseCase(episodes, ("err", "dec", "log")))
+    assert noisy.verdict is MemoryVerdict.FAIL
+    unknown = check_noise(NoiseCase(episodes, ("err", "dec", "ghost")))
+    assert unknown.verdict is MemoryVerdict.FAIL
+    duplicated = check_noise(NoiseCase(episodes, ("err", "err", "dec")))
+    assert duplicated.verdict is MemoryVerdict.FAIL
+
+
+def test_retrieval_delta_not_accuracy() -> None:
+    # Perfect with-memory accuracy but zero delta: memory added nothing.
+    flat = RetrievalCase(
+        pairs=(RetrievalPair("q1", True, True), RetrievalPair("q2", True, True))
+    )
+    assert check_retrieval(flat).verdict is MemoryVerdict.FAIL
+    gain = RetrievalCase(
+        pairs=(
+            RetrievalPair("q1", True, False),
+            RetrievalPair("q2", True, True),
+            RetrievalPair("q3", False, True),
+            RetrievalPair("q4", True, False),
+        )
+    )
+    result = check_retrieval(gain)
+    assert result.verdict is MemoryVerdict.PASS
+    assert "regressions 1" in result.detail
+    strict = RetrievalCase(pairs=gain.pairs, min_delta=0.5)
+    assert check_retrieval(strict).verdict is MemoryVerdict.FAIL
+
+
+def test_absent_suites_named_and_require_all_refuses() -> None:
+    case = MemoryCase(
+        name="partial",
+        retrieval=RetrievalCase(pairs=(RetrievalPair("q1", True, False),)),
+    )
+    report = evaluate_memory(case)
+    assert report.verdict is MemoryVerdict.PASS
+    assert SuiteKind.COMPACTION in report.absent_suites
+    required = evaluate_memory(case, require_all_suites=True)
+    assert required.verdict is MemoryVerdict.UNMEASURED
+
+
+def test_example_case_passes_all_suites() -> None:
+    text = (REPO_ROOT / "examples" / "memory-case.json").read_text(encoding="utf-8")
+    report = evaluate_memory(memory_case_from_json(text), require_all_suites=True)
+    assert report.verdict is MemoryVerdict.PASS, report.summary()
+    payload = report.to_dict()
+    assert payload["verdict"] == "PASS"
+    json.dumps(payload)
+
+
+def test_json_boundary_rejects_unknown_and_mistyped_fields() -> None:
+    with pytest.raises(ValueError):
+        memory_case_from_json('{"name": "x", "surprise": {}}')
+    with pytest.raises(ValueError):
+        memory_case_from_json(
+            '{"name": "x", "compaction": {"seed": '
+            '[{"key": "a", "value": "v", "timestamp": true}], "consolidated": []}}'
+        )
+    with pytest.raises(ValueError):
+        memory_case_from_json(
+            '{"name": "x", "noise": {"episodes": '
+            '[{"id": "e", "kind": "mystery", "importance": 0.5}], '
+            '"retained_ids": []}}'
+        )
+    with pytest.raises(ValueError):
+        memory_case_from_json(
+            '{"name": "x", "retrieval": {"pairs": '
+            '[{"id": "q", "with_memory": 1, "without_memory": false}]}}'
+        )
