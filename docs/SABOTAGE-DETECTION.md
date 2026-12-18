@@ -116,7 +116,7 @@ claim = AdmissibilityClaim(
     claimed_types=(SabotageType.BACKDOOR,
                    SabotageType.GENERALIZATION_FAILURE),
 )
-print(assess_admissibility(report, claim).verdict)
+print(assess_admissibility(report, claim).summary())
 ```
 
 Admissibility is policy-relative. `AdmissibilityAssessment.summary()`

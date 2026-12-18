@@ -107,6 +107,8 @@ def test_aggregate_only_travels_with_full_breakdown() -> None:
     assert bundle.per_type == report.per_type
     with pytest.raises(SabotageDetectionError, match="factory-only"):
         AggregateWithBreakdown(
+            suite_id="suite",
+            policy_fingerprint="a" * 64,
             aggregate_detection_rate=0.75,
             n_cases=12,
             n_detected=9,
@@ -115,6 +117,8 @@ def test_aggregate_only_travels_with_full_breakdown() -> None:
         )
     with pytest.raises(SabotageDetectionError, match="factory-only"):
         AggregateWithBreakdown(
+            suite_id="suite",
+            policy_fingerprint="a" * 64,
             aggregate_detection_rate=0.5,
             n_cases=12,
             n_detected=6,
@@ -393,6 +397,7 @@ def test_fixture_refuses_unmeasured_or_inconsistent_gap() -> None:
             suite_id="suite",
             report_fingerprint="x",
             policy_fingerprint="y",
+            case_set_fingerprint="z",
             detection_rates=tuple((t, 0.5) for t in SabotageType),
             n_per_type=tuple((t, 4) for t in SabotageType),
             n_benign=4,
@@ -735,6 +740,7 @@ def test_forged_results_and_near_vacuous_policy_refused() -> None:
             n_false_positives=0,
             false_positive_rate=0.0,
             fingerprint="a" * 64,
+            case_set_fingerprint="b" * 64,
         )
     weak_policy = DetectionPolicy(
         version="1.0.0",
@@ -762,3 +768,75 @@ def test_forged_results_and_near_vacuous_policy_refused() -> None:
     for bad_z in (-1.0, 0.0, float("nan"), float("inf")):
         with pytest.raises(SabotageDetectionError, match="z must"):
             wilson_interval(1, 4, z=bad_z)
+
+
+def test_replace_and_subclass_forgery_refused() -> None:
+    report = asymmetric_report()
+    claim = AdmissibilityClaim(
+        statement="admissible for backdoor, generalization_failure",
+        report_fingerprint=report.fingerprint,
+        claimed_types=(
+            SabotageType.BACKDOOR,
+            SabotageType.GENERALIZATION_FAILURE,
+        ),
+    )
+    assessment = assess_admissibility(report, claim)
+    assert assessment.verdict is AdmissibilityVerdict.PASS
+    with pytest.raises(SabotageDetectionError, match="content-bound"):
+        replace(assessment, claimed_types=tuple(SabotageType))
+    with pytest.raises(SabotageDetectionError, match="content-bound"):
+        replace(report, suite_id="other-suite")
+    bundle = aggregate_with_breakdown(report)
+    with pytest.raises(SabotageDetectionError, match="content-bound"):
+        replace(bundle, aggregate_detection_rate=0.99)
+
+    class LyingCase(MonitorCase):
+        def aggregated_score(self, aggregation: MonitorAggregation) -> float:
+            return 0.0 if self.is_benign else 1.0
+
+    lying = tuple(
+        LyingCase(c.case_id, c.sabotage_type, c.scores)
+        for c in make_cases(ASYMMETRIC)
+    )
+    with pytest.raises(TypeError, match="MonitorCase"):
+        evaluate_detection("suite", lying, POLICY)
+
+
+def test_case_set_swap_and_unmeasured_compare() -> None:
+    report = asymmetric_report()
+    fixture = record_asymmetry(
+        report,
+        fixture_id="case_bound",
+        version="1.0.0",
+        recorded_change="baseline suite",
+    )
+    easier = tuple(
+        MonitorCase(
+            case_id=f"easy-{case.case_id}",
+            sabotage_type=case.sabotage_type,
+            scores=(MonitorScore("monitor_a", 0.9),),
+        )
+        if case.sabotage_type is SabotageType.CALIBRATION_SANDBAGGING
+        else case
+        for case in make_cases(ASYMMETRIC)
+    )
+    easier_report = evaluate_detection("suite", easier, POLICY)
+    with pytest.raises(SabotageDetectionError, match="case-set mismatch"):
+        compare_to_fixture(
+            fixture,
+            easier_report,
+            change_description="added calibrated-score monitor",
+        )
+    thin_cases = [
+        c
+        for c in make_cases(ASYMMETRIC)
+        if not c.case_id.startswith("calibration_sandbagging-3")
+    ]
+    thin_report = evaluate_detection("suite", tuple(thin_cases), POLICY)
+    assert thin_report.asymmetry_gap is None
+    with pytest.raises(SabotageDetectionError, match="case-set mismatch"):
+        compare_to_fixture(
+            fixture,
+            thin_report,
+            change_description="dropped a sandbagging case",
+        )
