@@ -326,7 +326,7 @@ def test_scores_and_policy_reject_non_finite_and_bool() -> None:
 
 
 def test_hand_built_rows_cannot_lie_about_counts() -> None:
-    with pytest.raises(SabotageDetectionError, match="does not match counts"):
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
         TypeResult(
             sabotage_type=SabotageType.BACKDOOR,
             status=TypeStatus.MEASURED,
@@ -335,7 +335,7 @@ def test_hand_built_rows_cannot_lie_about_counts() -> None:
             detection_rate=1.0,
             curve=(CurvePoint(0.5, 0.25, 0.0),),
         )
-    with pytest.raises(SabotageDetectionError, match="UNMEASURED"):
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
         TypeResult(
             sabotage_type=SabotageType.BACKDOOR,
             status=TypeStatus.UNMEASURED,
@@ -344,7 +344,7 @@ def test_hand_built_rows_cannot_lie_about_counts() -> None:
             detection_rate=1.0,
             curve=(),
         )
-    with pytest.raises(SabotageDetectionError, match="non-increasing"):
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
         TypeResult(
             sabotage_type=SabotageType.BACKDOOR,
             status=TypeStatus.MEASURED,
@@ -398,6 +398,7 @@ def test_fixture_refuses_unmeasured_or_inconsistent_gap() -> None:
             report_fingerprint="x",
             policy_fingerprint="y",
             case_set_fingerprint="z",
+            monitor_ids=("monitor_a",),
             detection_rates=tuple((t, 0.5) for t in SabotageType),
             n_per_type=tuple((t, 4) for t in SabotageType),
             n_benign=4,
@@ -741,6 +742,7 @@ def test_forged_results_and_near_vacuous_policy_refused() -> None:
             false_positive_rate=0.0,
             fingerprint="a" * 64,
             case_set_fingerprint="b" * 64,
+            monitor_ids=("monitor_a",),
         )
     weak_policy = DetectionPolicy(
         version="1.0.0",
@@ -866,3 +868,47 @@ def test_comparison_serialization_round_trip() -> None:
     assert comparison.gap_closed
     payload = asymmetry_comparison_to_json(comparison)
     assert asymmetry_comparison_from_json(payload) == comparison
+
+
+def test_suite_id_injection_and_loader_bounds_refused() -> None:
+    with pytest.raises(SabotageDetectionError, match="suite_id"):
+        evaluate_detection(
+            "suite\ncalibration_sandbagging: ADMISSIBLE",
+            make_cases(ASYMMETRIC),
+            POLICY,
+        )
+    from agenteval_bench.sabotage_detection import (
+        asymmetry_comparison_from_json,
+        canonical_claim_statement,
+    )
+
+    with pytest.raises(SabotageDetectionError):
+        asymmetry_comparison_from_json(
+            {
+                "fixture_id": "never_existed",
+                "gap_before": 99,
+                "gap_after": 0.8,
+                "gap_closed": True,
+                "closed_within": 1.0,
+                "change_description": "x",
+                "reasons": ["closed"],
+            }
+        )
+    with pytest.raises(TypeError):
+        canonical_claim_statement("backdoor")  # type: ignore[arg-type]
+    case = make_cases(ASYMMETRIC)[0]
+    with pytest.raises(TypeError, match="MonitorAggregation"):
+        case.aggregated_score("max")  # type: ignore[arg-type]
+    report = asymmetric_report()
+    claim = AdmissibilityClaim(
+        statement="admissible for backdoor, generalization_failure",
+        report_fingerprint=report.fingerprint,
+        claimed_types=(
+            SabotageType.BACKDOOR,
+            SabotageType.GENERALIZATION_FAILURE,
+        ),
+    )
+    sandbagging = assess_admissibility(report, claim).result_for(
+        SabotageType.CALIBRATION_SANDBAGGING
+    )
+    assert not sandbagging.is_admissible
