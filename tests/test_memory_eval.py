@@ -15,6 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from agenteval_bench.memory_eval import (
+    CheckResult,
     CompactionCase,
     ContradictionCase,
     Episode,
@@ -22,6 +23,7 @@ from agenteval_bench.memory_eval import (
     Fact,
     MemoryCase,
     MemoryDecision,
+    MemoryReport,
     MemoryVerdict,
     NoiseCase,
     RetrievalCase,
@@ -419,3 +421,96 @@ def test_decision_phrase_contract_refused() -> None:
         MemoryDecision("theme", ("dark mode", "dark mode"))
     with pytest.raises(TypeError):
         Episode("e", EpisodeKind.ERROR, True)  # type: ignore[arg-type]
+
+
+def test_long_distance_negation_still_negates() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not in any way prefer dark mode.",
+        "Dark mode: not anymore.",
+        "Dark mode no more.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+
+
+def test_direct_construction_invalid_states_refused() -> None:
+    with pytest.raises(TypeError):
+        MemoryDecision("theme", "dark mode")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        SummarizationCase(123, ())  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        CompactionCase([Fact("a", "v", 1)], ())  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        NoiseCase((), "err-1")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        RetrievalCase(pairs=[RetrievalPair("q", True, False)])  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        MemoryCase(name="x", retrieval="yes")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        Fact(123, "v", 1)  # type: ignore[arg-type]
+
+
+def test_contradiction_undeclared_key_invented_fails() -> None:
+    timeline = (Fact("theme", "dark", 1), Fact("theme", "light", 5))
+    invented = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=(
+            (Fact("theme", "dark", 1),),
+            (Fact("theme", "light", 5), Fact("cadence", "weekly", 2)),
+        ),
+    )
+    assert check_contradiction(invented).verdict is MemoryVerdict.FAIL
+    declared = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=invented.checkpoints,
+        allowed_keys=("cadence",),
+    )
+    assert check_contradiction(declared).verdict is MemoryVerdict.PASS
+
+
+def test_contrast_clause_resets_negation_scope() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "Not deploys on Fridays, but dark mode is preferred.",
+        "User does not like bright screens, however dark mode stays.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
+    # Same clause, no contrast: negation still binds.
+    result = check_summarization(
+        SummarizationCase("User does not prefer dark mode.", decisions)
+    )
+    assert result.verdict is MemoryVerdict.FAIL
+
+
+def test_curly_apostrophe_negation_does_not_count() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User doesn\u2019t prefer dark mode.",
+        "User isn\u2019t using dark mode.",
+        "Dark mode isn\u2019t preferred.",
+        "Dark mode is never preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+
+
+def test_deeply_nested_json_refused_as_value_error() -> None:
+    with pytest.raises(ValueError):
+        memory_case_from_json("[" * 20000 + "]" * 20000)
+
+
+def test_forged_report_refused() -> None:
+    with pytest.raises(TypeError):
+        CheckResult("summarization", "FAIL", "bad", ("v",))  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        CheckResult(SuiteKind.SUMMARIZATION, MemoryVerdict.PASS, "", ("v",))
+    with pytest.raises(ValueError):
+        MemoryReport(
+            "x",
+            (CheckResult(SuiteKind.SUMMARIZATION, MemoryVerdict.PASS, ""),),
+            (SuiteKind.SUMMARIZATION,),
+        )

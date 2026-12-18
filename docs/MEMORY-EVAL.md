@@ -30,7 +30,7 @@ UNMEASURED: fidelity over nothing is not a pass.
 |---|---|---|
 | `summarization` | Declared decisions with survive/stale phrases | A survive phrase is missing or only appears negated ("no longer prefers dark mode"), or a stale phrase is still present |
 | `compaction` | Latest seeded fact per key | A surviving fact is dropped, a stale/unknown value is consolidated, the surviving fact's timestamp is altered, a key is duplicated or invented. A same-timestamp tie between two values is ambiguous ground truth: UNMEASURED |
-| `contradiction` | Value timeline, one checkpoint per turn | A checkpoint holds anything but exactly the newest fact (value and timestamp) so far, or duplicates any key; the loser resurfaces or the winner is lost |
+| `contradiction` | Value timeline, one checkpoint per turn | A checkpoint holds anything but exactly the newest fact (value and timestamp) so far, duplicates any key, or invents an undeclared key (declare legitimate extra keys in `allowed_keys`); the loser resurfaces or the winner is lost |
 | `noise_retention` | Episode kinds + importance threshold | An error/violation/high-confidence/decision episode is dropped, a trivial/log episode below threshold is retained, or an unknown/duplicated id is retained |
 | `retrieval_delta` | Paired answers with vs without retrieved memory | Delta (with-memory rate minus no-memory rate) does not exceed `min_delta`. Gains and regressions are counted separately; the score is the delta attributable to memory, not answer accuracy |
 
