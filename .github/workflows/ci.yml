@@ -74,6 +74,8 @@ jobs:
         run: agenteval-bench cost --events examples/cost-run.json --budget 3.0
       - name: Perturbation-stability demo (clean / light / adversarial; robust STABLE, naive UNSTABLE on the drop, fragile UNSTABLE on light)
         run: PYTHONPATH=src python -m agenteval_bench.perturbation_demo
+      - name: Depth-scaling demo (breakpoint + slope; higher accuracy with earlier breakpoint fails the gate)
+        run: PYTHONPATH=src python -m agenteval_bench.depth_scaling_demo
       - name: Metric-ledger demo (every metric lists assumptions; soft needs hard backup; assumption-free refused)
         run: PYTHONPATH=src python -m agenteval_bench.metric_ledger_demo
       - name: Memory eval demo (summarization/compaction/contradiction/noise/retrieval; each failure mode must FAIL by name)

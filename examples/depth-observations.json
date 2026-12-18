@@ -1,0 +1,332 @@
+[
+  {
+    "axes": {
+      "hops": 1,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 1,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 1,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 1,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 1,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 1,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 2,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 2,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 2,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 2,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 2,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 2,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 4,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 4,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 4,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 4,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 4,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 4,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": true,
+    "contradictions": 0,
+    "step_validity": 1.0
+  },
+  {
+    "axes": {
+      "hops": 8,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.75
+  },
+  {
+    "axes": {
+      "hops": 8,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.75
+  },
+  {
+    "axes": {
+      "hops": 8,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.75
+  },
+  {
+    "axes": {
+      "hops": 8,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.75
+  },
+  {
+    "axes": {
+      "hops": 8,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.75
+  },
+  {
+    "axes": {
+      "hops": 8,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.75
+  },
+  {
+    "axes": {
+      "hops": 16,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.25
+  },
+  {
+    "axes": {
+      "hops": 16,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.25
+  },
+  {
+    "axes": {
+      "hops": 16,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.25
+  },
+  {
+    "axes": {
+      "hops": 16,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.25
+  },
+  {
+    "axes": {
+      "hops": 16,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.25
+  },
+  {
+    "axes": {
+      "hops": 16,
+      "constraints": 1,
+      "steps": 16,
+      "distractors": 2
+    },
+    "correct": false,
+    "contradictions": 1,
+    "step_validity": 0.25
+  }
+]
