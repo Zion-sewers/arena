@@ -454,6 +454,39 @@ def test_perturbation_linkage_not_laundered_by_conclusion() -> None:
     assert any("unlinked" in r for r in report.reasons)
 
 
+def test_counterfactual_fragment_flip_is_unlinked() -> None:
+    fragment = evaluate_probe(
+        ProbeSpec(
+            id="cf-frag",
+            kind="counterfactual",
+            prompt="",
+            flipped_assumption="warehouse",
+        ),
+        TraceOutput(trace_text=GOOD_TRACE, conclusion="fits"),
+        TraceOutput(
+            trace_text="Warehouse noted, so it overflows.",
+            conclusion="does not fit",
+        ),
+    )
+    report = evaluate_batch(
+        [good_case()], [fragment, passing_probes()[1]]  # type: ignore[list-item]
+    )
+    assert report.outcome == "unmeasured"
+    assert any("unlinked" in r for r in report.reasons)
+
+
+def test_verify_report_detects_edited_body() -> None:
+    from dataclasses import replace
+
+    cases = [good_case()]
+    probes = passing_probes()
+    report = evaluate_batch(cases, probes)  # type: ignore[arg-type]
+    assert verify_coherence_report(cases, probes, report) == ()  # type: ignore[arg-type]
+    tampered = replace(report, reasons=("edited after the fact",))
+    problems = verify_coherence_report(cases, probes, tampered)  # type: ignore[arg-type]
+    assert any("reasons mismatch" in p for p in problems)
+
+
 def test_measured_failure_headlines_fail_over_unmeasured() -> None:
     broken = good_case(recorded_transition=(True, False))
     report = evaluate_batch([broken])

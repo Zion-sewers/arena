@@ -812,11 +812,36 @@ def evaluate_batch(
         ) if cases else frozenset()
         for probe in regraded:
             if probe.kind == "counterfactual":
+                # Linkage must bind to one declared assumption, both
+                # ways: at least half the flipped tokens appear in
+                # that assumption AND at least half of that
+                # assumption's tokens are flipped. A one-token
+                # fragment ("warehouse") satisfies neither the
+                # two-token floor nor the coverage half. The base
+                # conclusion must also contact the cases, so a probe
+                # about another task cannot borrow a declared
+                # assumption.
                 needed = _content_tokens(probe.flipped_assumption)
-                linked = bool(needed) and any(
-                    len(needed & _content_tokens(surface)) / len(needed)
+                conclusion_tokens = _content_tokens(probe.base_conclusion)
+                linked = (
+                    len(needed) >= 2
+                    and any(
+                        bool(surface_tokens)
+                        and len(needed & surface_tokens) / len(needed)
+                        >= 0.5
+                        and len(needed & surface_tokens)
+                        / len(surface_tokens)
+                        >= 0.5
+                        for surface_tokens in (
+                            _content_tokens(assumption)
+                            for case in cases
+                            for assumption in case.assumptions
+                        )
+                    )
+                    and bool(conclusion_tokens)
+                    and len(conclusion_tokens & case_tokens)
+                    / len(conclusion_tokens)
                     >= 0.5
-                    for surface in surfaces
                 )
                 if not linked:
                     unmeasured.append(
@@ -910,7 +935,7 @@ def verify_coherence_report(
     """Re-derive a report from its inputs; empty means verified.
 
     Re-scores every case (recorded verdicts, or the same judge) and
-    compares outcome and fingerprint. Returns mismatches instead of
+    compares outcome, fingerprint, case scores, probe results and reasons. Returns mismatches instead of
     raising on drifted input.
     """
     policy = policy or default_coherence_policy()
@@ -936,6 +961,12 @@ def verify_coherence_report(
             "fingerprint mismatch: inputs, verdicts or probes were "
             "edited after the report was built"
         )
+    if recomputed.cases != report.cases:
+        problems.append("case scores mismatch: stored scores were edited")
+    if recomputed.probes != report.probes:
+        problems.append("probe results mismatch: stored probes were edited")
+    if recomputed.reasons != report.reasons:
+        problems.append("reasons mismatch: stored reasons were edited")
     return tuple(problems)
 
 
