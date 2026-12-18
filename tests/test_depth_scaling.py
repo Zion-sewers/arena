@@ -303,6 +303,8 @@ class TestCli:
                     "m1",
                     "--baseline-model",
                     "m0",
+                    "--baseline-task-family",
+                    "synthetic-chain",
                     "--task-family",
                     "synthetic-chain",
                 ]
@@ -559,7 +561,8 @@ class TestRound2Regressions:
             "--observations", str(example), "--axis", "hops",
             "--model", "m1", "--task-family", "synthetic-chain",
             "--baseline-observations", str(example),
-            "--baseline-model", "m0", "--out", str(out), "--json",
+            "--baseline-model", "m0", "--baseline-task-family",
+            "synthetic-chain", "--out", str(out), "--json",
         ])
         assert code == 0
         payload = json.loads(out.read_text(encoding="utf-8"))
@@ -576,4 +579,49 @@ class TestRound2Regressions:
             "--task-family", "synthetic-chain",
             "--baseline-observations", str(example),
             "--baseline-model", "m0", "--baseline-task-family", "other",
+        ]) == 2
+
+
+class TestRound3Regressions:
+    def test_raw_validity_collapse_fails_gate(self) -> None:
+        baseline = analyze(obs_for({1: 0.6, 2: 0.6, 4: 0.6}))
+        candidate = analyze(obs_for({1: 1.0, 2: 0.2, 4: 1.0}), model="m2")
+        verdict = check_depth_regression(baseline, candidate)
+        assert not verdict.passed
+        assert any("raw validity regressed" in r for r in verdict.reasons)
+
+    def test_scorer_sentence_punctuation_and_expressions(self) -> None:
+        task = generate_chain_task(
+            ComplexityAxes(hops=2, constraints=0, steps=2, distractors=0), seed=3
+        )
+        a, b = task.step_values
+        perfect = score_chain_response(
+            task, f"step 1: {a}.\nstep 2: {b}.\nanswer: {b}."
+        )
+        assert perfect.correct and perfect.step_validity == 1.0
+        commas = score_chain_response(
+            task, f"step 1: {a}, step 2: {b}, answer: {b}"
+        )
+        assert commas.correct and commas.step_validity == 1.0
+        for expr in (f"{a}-0", f"{a}+0", f"{a}*1", f"{a}/1"):
+            scored = score_chain_response(
+                task, f"step 1: {expr}\nstep 2: {b}\nanswer: {b}"
+            )
+            assert scored.step_validity == 0.5, expr
+
+    def test_cli_baseline_family_required_and_help(self, tmp_path: Path) -> None:
+        example = (
+            Path(__file__).resolve().parents[1]
+            / "examples" / "depth-observations.json"
+        )
+        assert cmd_depth(["--help"]) == 0
+        assert cmd_depth([
+            "--observations", str(example), "--model", "m1",
+            "--task-family", "synthetic-chain",
+            "--baseline-observations", str(example),
+            "--baseline-model", "m0",
+        ]) == 2
+        assert cmd_depth([
+            "--observations", str(example), "--model", "m1",
+            "--model", "m2", "--task-family", "synthetic-chain",
         ]) == 2

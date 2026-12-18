@@ -66,9 +66,9 @@ task with exact ground truth where every axis is a real manipulation.
 ``steps`` is the number of additions; ``hops`` is the dependency
 depth (the longest chain of dependent steps), realized by arranging
 steps into parallel branches off the start value plus one dependent
-chain; ``constraints`` are tight upper bounds on named steps (equal
-to the true value, so a correct solution meets them exactly and an
-overshoot violates them), checked by the scorer; ``distractors`` are
+chain; ``constraints`` are upper bounds with slack on the deepest
+named steps (a tight bound printed in the prompt would leak the
+exact step value), checked by the scorer; ``distractors`` are
 irrelevant facts with numbers that never enter the computation.
 ``score_chain_response`` re-checks a recorded response step by step:
 step-validity is the fraction of declared steps settled with the
@@ -224,6 +224,7 @@ class DepthPolicy:
     contradiction_tolerance: float = 0.1
     mean_contradiction_tolerance: float = 0.1
     accuracy_tolerance: float = 0.1
+    validity_tolerance: float = 0.1
 
     def __post_init__(self) -> None:
         if isinstance(self.alpha, bool) or not isinstance(self.alpha, (int, float)):
@@ -241,6 +242,7 @@ class DepthPolicy:
             "mean_contradiction_tolerance", self.mean_contradiction_tolerance
         )
         _require_rate("accuracy_tolerance", self.accuracy_tolerance)
+        _require_rate("validity_tolerance", self.validity_tolerance)
 
     @property
     def validity_floor(self) -> float:
@@ -257,6 +259,7 @@ class DepthPolicy:
                 self.mean_contradiction_tolerance
             ),
             "accuracy_tolerance": float(self.accuracy_tolerance),
+            "validity_tolerance": float(self.validity_tolerance),
         }
 
 
@@ -322,6 +325,12 @@ class LevelCurve:
             raise DepthScalingError(
                 "mean_contradictions must be 0 when contradiction_rate is 0"
             )
+        total = self.mean_contradictions * self.n
+        if not math.isclose(total, round(total), abs_tol=1e-9):
+            raise DepthScalingError(
+                "mean_contradictions is not a count over "
+                f"n={self.n}"
+            )
         if self.mean_contradictions < self.contradiction_rate - 1e-9:
             raise DepthScalingError(
                 "mean_contradictions cannot be below contradiction_rate: "
@@ -357,8 +366,12 @@ class DepthReport:
     fingerprint: str
 
     def __post_init__(self) -> None:
-        _require_identity("model", self.model)
-        _require_identity("task_family", self.task_family)
+        if _require_identity("model", self.model) != self.model:
+            raise DepthScalingError("model identity must not carry outer whitespace")
+        if _require_identity("task_family", self.task_family) != self.task_family:
+            raise DepthScalingError(
+                "task_family identity must not carry outer whitespace"
+            )
         expected_fixed = tuple(a.value for a in AXES if a is not self.axis)
         if tuple(name for name, _ in self.fixed_axes) != expected_fixed:
             raise DepthScalingError(
@@ -427,6 +440,10 @@ class DepthReport:
                 f"envelope_up_to {self.envelope_up_to} contradicts the fitted "
                 f"curve: expected {expected_envelope}"
             )
+        if isinstance(self.degradation_slope, bool) or not isinstance(
+            self.degradation_slope, (int, float)
+        ):
+            raise DepthScalingError("degradation_slope must be a number")
         if not math.isfinite(self.degradation_slope) or self.degradation_slope > 0.0:
             raise DepthScalingError("degradation_slope must be finite and <= 0")
         expected_slope = min(
@@ -560,6 +577,14 @@ def analyze_depth(
     """
     model = _require_identity("model", model)
     task_family = _require_identity("task_family", task_family)
+    if not isinstance(axis, ComplexityAxis):
+        raise DepthScalingError(
+            f"axis must be a ComplexityAxis, got {type(axis).__name__}"
+        )
+    if policy is not None and not isinstance(policy, DepthPolicy):
+        raise DepthScalingError(
+            f"policy must be a DepthPolicy, got {type(policy).__name__}"
+        )
     policy = policy if policy is not None else DepthPolicy()
     if not observations:
         raise DepthScalingError("no observations: a depth curve needs measured tasks")
@@ -740,6 +765,7 @@ def check_depth_regression(
     pairs = list(zip(baseline.levels, candidate.levels, strict=True))
     if all(
         cand.fitted_validity >= base.fitted_validity
+        and cand.validity >= base.validity
         and cand.accuracy >= base.accuracy
         and cand.contradiction_rate <= base.contradiction_rate
         and cand.mean_contradictions <= base.mean_contradictions
@@ -770,6 +796,12 @@ def check_depth_regression(
             f"{baseline.degradation_slope:.4f} -> {candidate.degradation_slope:.4f} per unit"
         )
     for base, cand in pairs:
+        if cand.validity < base.validity - float(baseline.policy.validity_tolerance):
+            reasons.append(
+                f"raw validity regressed at {baseline.axis.value}={base.level}: "
+                f"{base.validity:.3f} -> {cand.validity:.3f} (isotonic pooling "
+                "must not hide a per-level collapse)"
+            )
         if cand.contradiction_rate > (
             base.contradiction_rate + float(baseline.policy.contradiction_tolerance)
         ):
@@ -826,6 +858,21 @@ class ChainTask:
     step_depths: tuple[int, ...]
     constraints: tuple[tuple[int, int], ...]
     answer: int
+
+    def __post_init__(self) -> None:
+        if not self.step_values:
+            raise DepthScalingError("chain task needs at least one step")
+        if len(self.step_values) != self.axes.steps:
+            raise DepthScalingError("step_values must match axes.steps")
+        if len(self.step_depths) != len(self.step_values):
+            raise DepthScalingError("step_depths must match step_values")
+        if max(self.step_depths) != self.axes.hops:
+            raise DepthScalingError("max step depth must equal axes.hops")
+        if self.answer != self.step_values[-1]:
+            raise DepthScalingError("answer must equal the last step value")
+        for step_index, _bound in self.constraints:
+            if not 1 <= step_index <= len(self.step_values):
+                raise DepthScalingError("constraint step index out of range")
 
 
 def generate_chain_task(axes: ComplexityAxes, seed: int) -> ChainTask:
@@ -900,8 +947,13 @@ def generate_chain_task(axes: ComplexityAxes, seed: int) -> ChainTask:
 
 
 # Token boundary on the value: "step 1: 22.9" must not score as 22.
-_STEP_RE = re.compile(r"step\s+(\d+)\s*:\s*(-?\d+)(?![\w.,])", re.IGNORECASE)
-_ANSWER_RE = re.compile(r"answer\s*:\s*(-?\d+)(?![\w.,])", re.IGNORECASE)
+# Boundary: block digit continuations (22.9, 22,900, 22e3) and
+# operator continuations (22-3, 22+3) so an expression cannot earn
+# credit as its first operand, but allow sentence punctuation
+# ("step 1: 22." and "step 1: 22, step 2: ...") so a perfect
+# response is not measured as collapse over punctuation.
+_STEP_RE = re.compile(r"step\s+(\d+)\s*:\s*(-?\d+)(?!\w|[.,]\d|[-+*/])", re.IGNORECASE)
+_ANSWER_RE = re.compile(r"answer\s*:\s*(-?\d+)(?!\w|[.,]\d|[-+*/])", re.IGNORECASE)
 
 
 def score_chain_response(task: ChainTask, response: str) -> DepthObservation:

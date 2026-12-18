@@ -95,7 +95,14 @@ UNBACKED in the metric ledger (fitted from the same observations it
 summarizes), so the audit flags it in every CLI report and
 `--strict-ledger` downgrades a passing gate to exit 1.
 
-Curves serialize to plain JSON (`DepthReport.to_dict()`) so they can
+The envelope is defined on fitted step-validity only: a model can
+sit inside the envelope with poor accuracy, which is why the gate
+also guards per-level raw validity, accuracy, and contradiction
+rate and mean count, and why all three curves print together.
+Sweeping steps at fixed hops adds parallel depth-1 branches, which
+dilute a deep failure in the validity fraction; sweep hops at
+fixed steps to isolate dependency depth. Curves serialize to plain
+JSON (`DepthReport.to_dict()`) so they can
 live in the immutable snapshots of arena#38. This module does not
 write snapshots itself. Perturbation at fixed depth is arena#53;
 this module scales depth itself.

@@ -1471,6 +1471,16 @@ def cmd_depth(args: list[str]) -> int:
         depth_observations_from_json,
     )
 
+    if args in (["--help"], ["-h"]):
+        print("Usage: agenteval-bench depth --observations <file.json>")
+        print("       --model <name> --task-family <name> [--axis hops]")
+        print("       [--baseline-observations <file.json> --baseline-model <name>")
+        print("        --baseline-task-family <name>] [--strict-ledger] [--json]")
+        return 0
+    seen_flags = [a for a in args if a.startswith("--")]
+    if len(seen_flags) != len(set(seen_flags)):
+        print("Error: duplicate depth flags are refused", file=sys.stderr)
+        return 2
     args, observations_path = _flag(args, "--observations")
     args, baseline_path = _flag(args, "--baseline-observations")
     args, axis_s = _flag(args, "--axis", "hops")
@@ -1499,6 +1509,21 @@ def cmd_depth(args: list[str]) -> int:
     if baseline_path and not baseline_model:
         print(
             "Error: --baseline-model is required with --baseline-observations",
+            file=sys.stderr,
+        )
+        return 2
+    if baseline_path and not baseline_task_family:
+        print(
+            "Error: --baseline-task-family is required with "
+            "--baseline-observations: baseline identity is asserted, "
+            "never inherited from the candidate",
+            file=sys.stderr,
+        )
+        return 2
+    if not baseline_path and (baseline_model or baseline_task_family):
+        print(
+            "Error: --baseline-model/--baseline-task-family without "
+            "--baseline-observations would be silently ignored",
             file=sys.stderr,
         )
         return 2
@@ -1553,7 +1578,7 @@ def cmd_depth(args: list[str]) -> int:
                 baseline_obs,
                 axis,
                 model=baseline_model or "",
-                task_family=baseline_task_family or task_family,
+                task_family=baseline_task_family or "",
                 policy=policy,
             )
             verdict = check_depth_regression(baseline, report)
@@ -1590,11 +1615,13 @@ def cmd_depth(args: list[str]) -> int:
         print(report.summary())
         if baseline is not None:
             print(f"  baseline: {baseline.summary()}")
+        print("  candidate levels:")
         for curve in report.levels:
             print(
                 f"  {axis.value}={curve.level} n={curve.n} "
                 f"accuracy={curve.accuracy:.3f} "
                 f"contradiction_rate={curve.contradiction_rate:.3f} "
+                f"mean_contradictions={curve.mean_contradictions:.3f} "
                 f"validity={curve.validity:.3f} "
                 f"fitted_validity={curve.fitted_validity:.3f}"
             )
@@ -1608,14 +1635,16 @@ def cmd_depth(args: list[str]) -> int:
             "only, never a gate."
         )
         print(ledger_audit.summary("depth"))
+    out_failed = False
     if out:
         try:
             with open(out, "w", encoding="utf-8") as f:
                 f.write(json.dumps(payload, indent=2) + "\n")
         except OSError as exc:
             print(f"Error: cannot write report: {exc}", file=sys.stderr)
-            return 2
-        print(f"Report: {out}", file=sys.stderr if as_json else sys.stdout)
+            out_failed = True
+        else:
+            print(f"Report: {out}", file=sys.stderr if as_json else sys.stdout)
     if downgraded:
         print(
             "Ledger gate (strict): depth_breakpoint unbacked, downgraded "
@@ -1625,6 +1654,8 @@ def cmd_depth(args: list[str]) -> int:
         return 1
     if verdict is not None and not verdict.passed:
         return 1
+    if out_failed:
+        return 2
     return 0
 
 
@@ -3678,7 +3709,7 @@ def main() -> None:
         print("                                [--alpha 0.1] [--min-per-level 5]")
         print("                                [--baseline-observations <file.json>")
         print("                                 --baseline-model <name>")
-        print("                                 [--baseline-task-family <name>]]")
+        print("                                 --baseline-task-family <name>]")
         print("                                [--strict-ledger]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 measured/gate pass, 1 regression, 2 bad input)")

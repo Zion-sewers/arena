@@ -164,6 +164,8 @@ def main() -> None:
                 "scripted-depth-4",
                 "--baseline-model",
                 "scripted-exact",
+                "--baseline-task-family",
+                "synthetic-chain",
                 "--task-family",
                 "synthetic-chain",
             ]
