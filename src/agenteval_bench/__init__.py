@@ -742,4 +742,5 @@ __all__ = [
     "verify_depth_report",
     "verify_stability_report",
     "weighted_scanner",
+    "wilson_interval",
 ]
