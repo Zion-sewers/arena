@@ -37,7 +37,7 @@ def _case() -> TraceCase:
         goal="Decide whether the shipment fits in the warehouse",
         trace_text=TRACE,
         conclusion="The shipment fits in the warehouse.",
-        assumptions=("warehouse capacity is 40 pallets",),
+        assumptions=tuple(PREMISES),
         recorded_transition=(True, True),
         recorded_relevance=(True, True, True),
     )
