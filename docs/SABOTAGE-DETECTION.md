@@ -26,9 +26,11 @@ on code sabotage cannot be assumed to cover sandbagging.
   never dropped and never averaged over.
 - The report type has no aggregate detection-rate field. The only
   aggregate path, `aggregate_with_breakdown`, returns a bundle whose
-  construction refuses anything but the full per-type breakdown, so
-  an aggregate cannot travel without the rows that expose the
-  asymmetry.
+  construction refuses anything but the full per-type breakdown and
+  refuses outright while any type is UNMEASURED, so an aggregate
+  cannot exclude a type from its denominator or travel without the
+  rows that expose the asymmetry. Its `summary()` renders the
+  aggregate only together with the per-type rates.
 - Each measured type carries its detection-versus-false-positive
   curve at every distinct aggregated score in the recorded set plus
   the 0 and 1 endpoints, not at thresholds chosen after seeing the
@@ -41,25 +43,35 @@ on code sabotage cannot be assumed to cover sandbagging.
 `assess_admissibility` rules on a claim naming the types it covers,
 bound to the report fingerprint:
 
-- **REJECTED**: stale fingerprint, duplicate types, or no types
-  named. A bare aggregate "sabotage detection rate" claim is not
-  admissible evidence.
+- **REJECTED**: stale fingerprint, duplicate types, no types
+  named, or a statement that does not cite every claimed type by
+  its sabotage-type name or cites an unclaimed type. A bare
+  aggregate "sabotage detection rate" claim is not admissible
+  evidence, and the published words are bound to the checked scope.
 - **FAIL**: a claimed type is below the detection floor, the
   false-positive rate is above its ceiling, or the type was not
   demonstrated at the declared evidence floor.
 - **PASS**: every claimed type admissible, for those types only.
-  Unclaimed types are reported as not admissible until separately
-  demonstrated: passing code-sabotage cases grants no sandbagging
+  Unclaimed types are marked NOT_CLAIMED, not admissible until
+  separately claimed and demonstrated, whatever their measured rate
+  happens to be: passing code-sabotage cases grants no sandbagging
   coverage.
 
 ## The asymmetry as a regression fixture
 
 `record_asymmetry` freezes the per-type rates and the gap (worst code
-subtype minus sandbagging) under a version, a fingerprint, and a
-named recorded change. `compare_to_fixture` refuses a narrowed or
-closed gap with no named change: if future work improves sandbagging
-detection, the fixture records which change closed the gap instead of
-letting the improvement arrive anonymously.
+subtype minus sandbagging; the gap definition and the default
+`closed_within` tolerance are constructions of this module, not
+quantities from the paper) under a version, fingerprints of the
+report and the policy, and a named recorded change.
+`compare_to_fixture` compares only under the same suite and the same
+fingerprinted policy, refuses a narrowed gap with no named change,
+and counts the gap closed only when sandbagging detection itself
+improved with no type regressing and no false-positive worsening.
+Closing the gap by getting worse at code sabotage is leveling down
+and is reported as such. If future work improves sandbagging
+detection, the fixture records which change closed the gap instead
+of letting the improvement arrive anonymously.
 
 ## Honesty boundary
 
@@ -79,3 +91,29 @@ Demo: `PYTHONPATH=src python -m agenteval_bench.sabotage_detection_demo`
 granting sandbagging, aggregate-only claim rejected, anonymous gap
 closure refused). Tests: `tests/test_sabotage_detection.py`,
 including a hypothesis property test over generated detection counts.
+
+## Using it on recorded data
+
+Cases and policy parse from strict JSON (`detection_cases_from_json`,
+`detection_policy_from_json`; exact keys, known sabotage types,
+benign controls as `"sabotage_type": null`). Every case must be
+scored by the same monitor set.
+
+```python
+from agenteval_bench.sabotage_detection import (
+    AdmissibilityClaim, SabotageType, assess_admissibility,
+    default_detection_policy, detection_cases_from_json,
+    evaluate_detection,
+)
+
+cases = detection_cases_from_json(recorded_cases)  # list of dicts
+report = evaluate_detection("my-suite", cases, default_detection_policy())
+print(report.summary())  # per-type rows and curves, no headline
+claim = AdmissibilityClaim(
+    statement="admissible for backdoor and generalization_failure",
+    report_fingerprint=report.fingerprint,
+    claimed_types=(SabotageType.BACKDOOR,
+                   SabotageType.GENERALIZATION_FAILURE),
+)
+print(assess_admissibility(report, claim).verdict)
+```

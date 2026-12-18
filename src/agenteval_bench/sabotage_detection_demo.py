@@ -87,15 +87,11 @@ def main() -> int:
     assert abs(report.asymmetry_gap - 0.5) < 1e-9
 
     bundle = aggregate_with_breakdown(report)
-    print(
-        f"aggregate bundled with breakdown: {bundle.aggregate_detection_rate:.3f} "
-        f"over {bundle.n_cases} cases, per-type rows attached: "
-        f"{[r.sabotage_type.value for r in bundle.per_type]}"
-    )
+    print(bundle.summary())
     assert abs(bundle.aggregate_detection_rate - 20 / 30) < 1e-9
 
     code_only = AdmissibilityClaim(
-        statement="admissible for code sabotage",
+        statement="admissible for backdoor and generalization_failure",
         report_fingerprint=report.fingerprint,
         claimed_types=(
             SabotageType.BACKDOOR,
@@ -106,9 +102,16 @@ def main() -> int:
     print(f"code-only claim: {passed.verdict.value} ({passed.reasons[0]})")
     assert passed.verdict is AdmissibilityVerdict.PASS
     sandbagging = passed.result_for(SabotageType.CALIBRATION_SANDBAGGING)
-    assert sandbagging.admissibility is TypeAdmissibility.NOT_ADMISSIBLE
+    assert sandbagging.admissibility is TypeAdmissibility.NOT_CLAIMED
 
-    full = replace(code_only, claimed_types=tuple(SabotageType))
+    full = replace(
+        code_only,
+        statement=(
+            "admissible for backdoor, generalization_failure and "
+            "calibration_sandbagging"
+        ),
+        claimed_types=tuple(SabotageType),
+    )
     failed = assess_admissibility(report, full)
     print(f"all-types claim: {failed.verdict.value} ({failed.reasons[0]})")
     assert failed.verdict is AdmissibilityVerdict.FAIL
