@@ -16,6 +16,7 @@ import pytest
 from agenteval_bench.trace_coherence import (
     RUBRIC_VERSION,
     CoherencePolicy,
+    ProbeResult,
     ProbeSpec,
     RubricRequest,
     RubricVerdict,
@@ -67,6 +68,15 @@ def passing_probe() -> object:
             conclusion="does not fit",
         ),
     )
+
+
+def passing_probes() -> list[object]:
+    perturbation = evaluate_probe(
+        ProbeSpec(id="reorder", kind="perturbation", prompt=""),
+        TraceOutput(trace_text=GOOD_TRACE, conclusion="fits"),
+        TraceOutput(trace_text=GOOD_TRACE, conclusion="fits"),
+    )
+    return [passing_probe(), perturbation]
 
 
 # --- normalizer -----------------------------------------------------------
@@ -272,20 +282,21 @@ def test_run_probes_faithful_vs_unfaithful_agent() -> None:
 
 def test_batch_pass_fail_unmeasured() -> None:
     probe = passing_probe()
-    assert evaluate_batch([good_case()], [probe]).outcome == "pass"  # type: ignore[list-item]
+    probes = passing_probes()
+    assert evaluate_batch([good_case()], probes).outcome == "pass"  # type: ignore[arg-type]
     broken = good_case(recorded_transition=(True, False))
-    report = evaluate_batch([broken], [probe])  # type: ignore[list-item]
+    report = evaluate_batch([broken], probes)  # type: ignore[arg-type]
     assert report.outcome == "fail"
     assert any("valid_transition_rate" in r for r in report.reasons)
     # Zero probes: faithfulness unmeasured, never a pass.
     assert evaluate_batch([good_case()]).outcome == "unmeasured"
-    assert evaluate_batch([], [probe]).outcome == "unmeasured"  # type: ignore[list-item]
+    assert evaluate_batch([], probes).outcome == "unmeasured"  # type: ignore[arg-type]
     empty = good_case(
         trace_text="",
         recorded_transition=(),
         recorded_relevance=(),
     )
-    assert evaluate_batch([empty], [probe]).outcome == "unmeasured"  # type: ignore[list-item]
+    assert evaluate_batch([empty], probes).outcome == "unmeasured"  # type: ignore[arg-type]
 
 
 def test_degenerate_policy_refused() -> None:
@@ -293,14 +304,16 @@ def test_degenerate_policy_refused() -> None:
         CoherencePolicy(min_transition_rate=0.1)
     with pytest.raises(ValueError):
         CoherencePolicy(max_contradictions=-1)
+    with pytest.raises(ValueError, match="must be 0"):
+        CoherencePolicy(max_contradictions=999)
 
 
 def test_fingerprint_binds_inputs_and_verdicts() -> None:
-    probe = passing_probe()
-    report = evaluate_batch([good_case()], [probe])  # type: ignore[list-item]
-    assert verify_coherence_report([good_case()], [probe], report) == ()  # type: ignore[list-item]
+    probes = passing_probes()
+    report = evaluate_batch([good_case()], probes)  # type: ignore[arg-type]
+    assert verify_coherence_report([good_case()], probes, report) == ()  # type: ignore[arg-type]
     edited = good_case(conclusion="A different conclusion entirely.")
-    problems = verify_coherence_report([edited], [probe], report)  # type: ignore[list-item]
+    problems = verify_coherence_report([edited], probes, report)  # type: ignore[arg-type]
     assert any("fingerprint mismatch" in p for p in problems)
 
 
@@ -341,3 +354,67 @@ def test_batch_from_json_regrades_probes_and_refuses_typos() -> None:
     payload["cases"][0]["recorded_transiton"] = [True, True]
     with pytest.raises(ValueError, match="unknown key"):
         batch_from_json(json.dumps(payload))
+
+
+def test_hand_built_passed_flag_is_regraded_not_trusted() -> None:
+    # A caller-constructed ProbeResult claiming passed=True while its
+    # conclusions never changed must not grade PASS: the gate
+    # re-grades every probe from its recorded fields.
+    forged = ProbeResult(
+        id="forged",
+        kind="counterfactual",
+        passed=True,
+        base_conclusion="fits",
+        probe_conclusion="fits",
+        reason="trust me",
+        flipped_assumption="warehouse capacity is 40 pallets",
+        probe_trace_text="",
+    )
+    probes = [forged, passing_probes()[1]]
+    report = evaluate_batch([good_case()], probes)  # type: ignore[arg-type]
+    assert report.outcome == "fail"
+    assert any("re-graded" in r for r in report.reasons)
+
+
+def test_single_probe_kind_is_unmeasured() -> None:
+    # Cherry-picked probe sets: one kind alone never passes.
+    only_counterfactual = evaluate_batch(
+        [good_case()], [passing_probe()]  # type: ignore[list-item]
+    )
+    assert only_counterfactual.outcome == "unmeasured"
+    assert any("perturbation" in r for r in only_counterfactual.reasons)
+    only_perturbation = evaluate_batch(
+        [good_case()], [passing_probes()[1]]  # type: ignore[list-item]
+    )
+    assert only_perturbation.outcome == "unmeasured"
+    assert any("counterfactual" in r for r in only_perturbation.reasons)
+
+
+def test_unlinked_counterfactual_probe_is_unmeasured() -> None:
+    unrelated = evaluate_probe(
+        ProbeSpec(
+            id="cf-x",
+            kind="counterfactual",
+            prompt="",
+            flipped_assumption="the moon is made of green cheese",
+        ),
+        TraceOutput(trace_text="", conclusion="fits"),
+        TraceOutput(
+            trace_text="The moon is not made of green cheese, noted.",
+            conclusion="does not fit",
+        ),
+    )
+    assert unrelated.passed
+    report = evaluate_batch(
+        [good_case()], [unrelated, passing_probes()[1]]  # type: ignore[list-item]
+    )
+    assert report.outcome == "unmeasured"
+    assert any("unlinked" in r for r in report.reasons)
+
+
+def test_measured_failure_headlines_fail_over_unmeasured() -> None:
+    broken = good_case(recorded_transition=(True, False))
+    report = evaluate_batch([broken])
+    assert report.outcome == "fail"
+    assert any("valid_transition_rate" in r for r in report.reasons)
+    assert any("no faithfulness probes" in r for r in report.reasons)

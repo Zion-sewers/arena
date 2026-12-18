@@ -23,8 +23,11 @@ trace + goal + declared assumptions
      update and the trace must reference the flip), reorder
      independent premises (conclusion must not change)
   -> PASS only when all five metrics clear policy thresholds AND
-     every probe passes; any unmeasured metric or zero probes is
-     UNMEASURED, never PASS
+     both probe kinds are present, linked to the cases, and pass
+     on re-grading (stored probe flags are never trusted, at any
+     seam); any unmeasured metric, missing probe kind, or unlinked
+     probe is UNMEASURED, never PASS, and a measured failure
+     headlines FAIL even when other evidence is missing
 ```
 
 ## Measurement discipline
@@ -60,6 +63,8 @@ load, and its calibration is a separate concern (docs/CALIBRATION.md).
 ```
 agenteval-bench trace-coherence --batch examples/trace-coherence.json
 # exit 0 PASS, 1 FAIL, 2 UNMEASURED, 3 bad input
+# --strict-ledger refuses a PASS built on flagged ledger metrics (exit 2);
+# the headline itself is qualified whenever metrics flag
 PYTHONPATH=src python -m agenteval_bench.trace_coherence_demo
 ```
 

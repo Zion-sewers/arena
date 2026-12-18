@@ -1111,13 +1111,16 @@ def cmd_trace_coherence(args: list[str]) -> int:
     with recorded outcomes), re-grades probe outcomes from their
     conclusions, and prints the five coherence metrics per case plus
     probe results. Exit 0 = PASS, 1 = FAIL, 2 = UNMEASURED,
-    3 = bad input.
+    3 = bad input. The headline is qualified at the verdict line
+    when ledger metrics flag; --strict-ledger refuses a PASS built
+    on flagged metrics (exit 2), like sibling commands.
     """
     from agenteval_bench.trace_coherence import batch_from_json, evaluate_batch
 
     args, batch_path = _flag(args, "--batch")
     args, out = _flag(args, "--out")
     args, as_json = _has(args, "--json")
+    args, strict_ledger = _has(args, "--strict-ledger")
     if not batch_path:
         print("Error: trace-coherence needs --batch <file.json>", file=sys.stderr)
         return 3
@@ -1159,10 +1162,27 @@ def cmd_trace_coherence(args: list[str]) -> int:
     )
     payload = report.to_dict()
     payload["metric_ledger"] = ledger_audit.to_dict()
+    refused = bool(
+        strict_ledger and ledger_audit.flagged and report.outcome == "pass"
+    )
+    if refused:
+        payload["status"] = "refused (ledger gate)"
     if as_json:
         print(json.dumps(payload, indent=2))
     else:
-        print(f"trace coherence: {report.outcome.upper()}")
+        qualifier = (
+            f" (ledger: {len(ledger_audit.flagged)} of "
+            f"{len(ledger_audit.findings)} metrics SOFT/unbacked, "
+            "flagged below; do not gate on them)"
+            if ledger_audit.flagged
+            else ""
+        )
+        print(f"trace coherence: {report.outcome.upper()}{qualifier}")
+        if refused:
+            print(
+                "  ! refused (ledger gate): --strict-ledger will not "
+                "pass a verdict built on flagged metrics"
+            )
         for case in report.cases:
             print(
                 f"  {case.case_id}: steps={case.step_count} "
@@ -1186,6 +1206,8 @@ def cmd_trace_coherence(args: list[str]) -> int:
             print(f"Error: cannot write report: {e}", file=sys.stderr)
             return 3
         print(f"Report: {out}")
+    if refused:
+        return 2
     return {"pass": 0, "fail": 1, "unmeasured": 2}[report.outcome]
 
 
