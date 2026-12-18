@@ -1434,6 +1434,138 @@ def cmd_diverge(args: list[str]) -> int:
     return 0
 
 
+def cmd_depth(args: list[str]) -> int:
+    """Report the depth breakpoint and degradation slope (arena#61).
+
+    Reads recorded observations (--observations file.json: a list of
+    {axes, correct, contradictions, step_validity}), sweeps one
+    complexity axis (--axis hops|constraints|steps|distractors,
+    default hops), and prints the three curves plus breakpoint and
+    slope. Mean accuracy is printed for dashboards only and is never
+    the gate. With --baseline-observations, the regression gate also
+    runs: exit 1 when the breakpoint regresses or the slope
+    steepens, even if mean accuracy rose. Exit 0 = measured (and
+    gate passed when a baseline was given), 1 = regression (or
+    --strict-ledger downgrade), 2 = bad input or unmeasured sweep.
+
+    The breakpoint label is filed UNBACKED in the metric ledger (it
+    is fitted from the same validity observations it summarizes), so
+    the audit flags it in every report; --strict-ledger downgrades a
+    passing gate to exit 1, mirroring perturb.
+    """
+    from agenteval_bench.depth_scaling import (
+        ComplexityAxis,
+        DepthPolicy,
+        DepthScalingError,
+        analyze_depth,
+        check_depth_regression,
+        depth_observations_from_json,
+    )
+
+    args, observations_path = _flag(args, "--observations")
+    args, baseline_path = _flag(args, "--baseline-observations")
+    args, axis_s = _flag(args, "--axis", "hops")
+    args, alpha_s = _flag(args, "--alpha", "0.1")
+    args, min_s = _flag(args, "--min-per-level", "5")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    args, strict_ledger = _has(args, "--strict-ledger")
+    if not observations_path:
+        print("Error: --observations <file> is required", file=sys.stderr)
+        return 2
+    try:
+        axis = ComplexityAxis(axis_s or "hops")
+        policy = DepthPolicy(
+            alpha=float(alpha_s or "0.1"), min_per_level=int(min_s or "5")
+        )
+    except (ValueError, DepthScalingError) as exc:
+        print(f"Error: bad depth policy: {exc}", file=sys.stderr)
+        return 2
+
+    def _load(path: str) -> list | None:
+        try:
+            with open(path, encoding="utf-8") as f:
+                payload = json.load(f)
+            return depth_observations_from_json(payload)
+        except (OSError, ValueError) as exc:
+            print(f"Error: cannot load observations {path}: {exc}", file=sys.stderr)
+            return None
+
+    observations = _load(observations_path)
+    if observations is None:
+        return 2
+    try:
+        report = analyze_depth(observations, axis, policy)
+        verdict = None
+        if baseline_path:
+            baseline_obs = _load(baseline_path)
+            if baseline_obs is None:
+                return 2
+            baseline = analyze_depth(baseline_obs, axis, policy)
+            verdict = check_depth_regression(baseline, report)
+    except DepthScalingError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"pass_rate": True, "depth_breakpoint": True})
+    downgraded = bool(
+        strict_ledger and not ledger_audit.all_ok and (verdict is None or verdict.passed)
+    )
+    payload = {
+        "report": report.to_dict(),
+        "verdict": verdict.to_dict() if verdict is not None else None,
+        "metric_ledger": ledger_audit.to_dict(),
+        "scope": (
+            "breakpoint is a property of (model, task family, axis, policy), "
+            "not a universal reasoning-depth constant; mean accuracy is "
+            "dashboard only, never a gate"
+        ),
+    }
+    if downgraded:
+        payload["verdict_note"] = (
+            "Ledger gate (strict): depth_breakpoint label unbacked, "
+            "passing verdict downgraded to exit 1."
+        )
+    if as_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(report.summary())
+        for curve in report.levels:
+            print(
+                f"  {axis.value}={curve.level} n={curve.n} "
+                f"accuracy={curve.accuracy:.3f} "
+                f"contradiction_rate={curve.contradiction_rate:.3f} "
+                f"validity={curve.validity:.3f} "
+                f"fitted_validity={curve.fitted_validity:.3f}"
+            )
+        if verdict is not None:
+            print(f"  gate: {verdict.outcome.upper()}")
+            for reason in verdict.reasons:
+                print(f"  ! {reason}")
+        print(
+            "  note: breakpoint is a property of (model, task family, axis, "
+            "policy); mean accuracy is dashboard only, never a gate."
+        )
+        print(ledger_audit.summary("depth"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, indent=2) + "\n")
+        except OSError as exc:
+            print(f"Error: cannot write report: {exc}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}", file=sys.stderr if as_json else sys.stdout)
+    if downgraded:
+        print(
+            "Ledger gate (strict): depth_breakpoint unbacked, downgraded "
+            "to exit 1",
+            file=sys.stderr,
+        )
+        return 1
+    if verdict is not None and not verdict.passed:
+        return 1
+    return 0
+
+
 def cmd_perturb(args: list[str]) -> int:
     """Grade a triple-regime replay suite for perturbation stability (arena#53).
 
@@ -3478,6 +3610,13 @@ def main() -> None:
         print("                                [--p-tolerance 0.15]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 selection made, 2 refused, 1 bad input)")
+        print("       agenteval-bench depth --observations <file.json>")
+        print("                                [--axis hops|constraints|steps|distractors]")
+        print("                                [--alpha 0.1] [--min-per-level 5]")
+        print("                                [--baseline-observations <file.json>]")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 measured/gate pass, 1 regression, 2 bad input)")
+        print("                                (mean accuracy is dashboard only, never a gate)")
         print("       agenteval-bench perturb --suite <file.yaml>")
         print("                                [--seed 42] [--clean-threshold 0.9]")
         print("                                [--light-threshold 0.9]")
@@ -3565,6 +3704,8 @@ def main() -> None:
         sys.exit(cmd_calibrate(rest))
     elif cmd == "diverge":
         sys.exit(cmd_diverge(rest))
+    elif cmd == "depth":
+        sys.exit(cmd_depth(rest))
     elif cmd == "perturb":
         sys.exit(cmd_perturb(rest))
     elif cmd == "ship":

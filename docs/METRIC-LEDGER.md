@@ -83,7 +83,8 @@ Where no independent measurement exists, the honest filing is
 UNBACKED, not a circular backup: `calibration_gap` (the gap is
 computed from the agreement rate itself),
 `perturbation_stability` (the drops are differences of the pass
-rates themselves), `alt_conservative_score` (the score is a mean
+rates themselves), `depth_breakpoint` (fitted from the same
+step-validity observations it summarizes), `alt_conservative_score` (the score is a mean
 of Wilson bounds computed from the same wins the win rate is
 computed from, so the win rate cannot independently check it),
 `oec_z`, `srm_chi2`, and `aa_z` (test statistics computed through
@@ -142,6 +143,7 @@ tables print together in `run` and `decide` for this reason.
 | `alt_conservative_score` | soft | UNBACKED (flagged) | Conservative score: mean Wilson 95% lower bound on the win rate (covered cells when ranked, all cells as the diagnostic when masked) — a mean of bounds, so SOFT under the ledger rule |
 | `calibration_gap` | soft | UNBACKED (flagged) | Per-bin mean judge confidence minus the Wilson lower bound of measured agreement (ECE is a different aggregate and has its own entry) |
 | `perturbation_stability` | soft | UNBACKED (flagged) | Whether the agent's verdict survives input perturbation |
+| `depth_breakpoint` | soft | UNBACKED (flagged) | Complexity level where fitted step-validity leaves the calibration band, plus degradation slope |
 | `p_conventional` | soft | `conventional_share` | Declared probability the conventional answer is right |
 | `contains` | soft | `label_agreement` | Output states the required fact (substring presence) |
 | `regex` | soft | `label_agreement` | Output matches the required shape |

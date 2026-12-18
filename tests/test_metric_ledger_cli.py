@@ -456,6 +456,32 @@ def test_perturb_strict_ledger_downgrades_the_artifact(monkeypatch, capsys, tmp_
     assert payload["metric_ledger"]["all_ok"] is False
 
 
+def test_depth_flags_unbacked_breakpoint(monkeypatch, capsys):
+    # Arena#61: the breakpoint/slope label is fitted from the same
+    # validity observations it summarizes, filed UNBACKED like
+    # perturbation_stability; the per-level accuracy curve is the
+    # pass_rate component. Every numeric line is declared below.
+    code, out, _ = _run(
+        ["depth", "--observations", _examples("depth-observations.json"), "--axis", "hops"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0
+    assert "Metric ledger (depth):" in out
+    assert "depth_breakpoint" in out
+    assert "FLAGGED" in out
+    assert "pass_rate" in out
+    assert "breakpoint at hops=8" in out
+    _assert_stdout_covered(
+        out,
+        "depth",
+        [
+            (r"^depth\[hops\]:", "depth_breakpoint", "depth headline"),
+            (r"^  hops=\d+ n=\d+ accuracy=", "pass_rate", "depth level curve"),
+        ],
+    )
+
+
 def test_simpson_json_carries_ledger(monkeypatch, capsys, tmp_path):
     path = _write_json(STABLE_SLICES)
     report = str(tmp_path / "simpson.json")
@@ -2506,6 +2532,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("calibrate", None): "test_calibrate_flags_unbacked_gap",
     ("diverge", None): "test_diverge_json_carries_ledger",
     ("perturb", None): "test_perturb_flags_unbacked_stability",
+    ("depth", None): "test_depth_flags_unbacked_breakpoint",
     ("ship", None): "test_ship_json_carries_ledger",
     ("register-design", None): "test_register_design_scans_nothing_numeric",
     ("prespec", None): "test_prespec_scans_review_gate",

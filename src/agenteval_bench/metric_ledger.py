@@ -731,6 +731,35 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "depth_breakpoint": MetricSpec(
+            name="depth_breakpoint",
+            kind=MetricKind.SOFT,
+            phenomenon="the complexity level where fitted step-validity "
+            "leaves the calibration band, and the degradation slope past it",
+            assumptions=(
+                _a(
+                    "The breakpoint is a property of (model, task family, "
+                    "axis, policy), not a universal reasoning-depth constant",
+                    "a breakpoint is quoted without its axis, task family, "
+                    "or alpha",
+                ),
+                _a(
+                    "Every swept level carries at least the policy minimum "
+                    "of observations; a thin level is refused, never dropped",
+                    "a breakpoint is reported over a sweep with a thin or "
+                    "missing level",
+                ),
+                _a(
+                    "The breakpoint and slope are fitted from the same "
+                    "step-validity observations they summarize, so no "
+                    "printed rate can independently check them: this metric "
+                    "is filed UNBACKED on purpose, and the audit flags it in "
+                    "every report that prints it",
+                    "a breakpoint is quoted as verified against an "
+                    "independent hard measurement",
+                ),
+            ),
+        ),
         "simpson_stratum_rate": MetricSpec(
             name="simpson_stratum_rate",
             kind=MetricKind.HARD,

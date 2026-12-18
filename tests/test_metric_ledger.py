@@ -444,7 +444,9 @@ class TestShippedLedger:
         # checked against): seven unbacked filings. Arena#60 adds
         # five detector-labeled conversational signal rates (labels
         # from hand-coded rules, no human annotation in the report),
-        # filed SOFT/UNBACKED the same way: twelve in total.
+        # filed SOFT/UNBACKED the same way: twelve in total. Arena#61 adds
+        # depth_breakpoint, fitted from the validity observations it
+        # summarizes: thirteen in total.
         audit = audit_ledger()
         assert audit.flagged == [
             "aa_z",
@@ -453,6 +455,7 @@ class TestShippedLedger:
             "calibration_gap",
             "complaint_rate_by_cluster",
             "correction_rate",
+            "depth_breakpoint",
             "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
@@ -639,6 +642,7 @@ class TestShippedLedger:
             "calibration_gap",
             "complaint_rate_by_cluster",
             "correction_rate",
+            "depth_breakpoint",
             "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
@@ -861,6 +865,7 @@ class TestFailClosedParsing:
             "calibration_gap",
             "complaint_rate_by_cluster",
             "correction_rate",
+            "depth_breakpoint",
             "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
