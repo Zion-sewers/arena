@@ -467,3 +467,18 @@ def test_contradiction_undeclared_key_invented_fails() -> None:
         allowed_keys=("cadence",),
     )
     assert check_contradiction(declared).verdict is MemoryVerdict.PASS
+
+
+def test_contrast_clause_resets_negation_scope() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "Not deploys on Fridays, but dark mode is preferred.",
+        "User does not like bright screens, however dark mode stays.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
+    # Same clause, no contrast: negation still binds.
+    result = check_summarization(
+        SummarizationCase("User does not prefer dark mode.", decisions)
+    )
+    assert result.verdict is MemoryVerdict.FAIL

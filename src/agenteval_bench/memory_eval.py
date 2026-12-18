@@ -408,9 +408,15 @@ def _phrase_survives(text: str, phrase: str) -> bool:
         sentence_start = max(
             normalized.rfind(mark, 0, match.start()) for mark in ".!?;\n"
         )
-        preceding = re.findall(
-            r"[\w']+", normalized[sentence_start + 1 : match.start()]
-        )
+        clause = normalized[sentence_start + 1 : match.start()]
+        # A contrast clause resets negation scope: "not deploys on
+        # Fridays, but dark mode" affirms dark mode; the negation
+        # belongs to the earlier clause.
+        for sep in (",", " but ", " however ", " yet ", " although "):
+            pos = clause.rfind(sep)
+            if pos != -1:
+                clause = clause[pos + len(sep) :]
+        preceding = re.findall(r"[\w']+", clause)
         window = preceding
         if any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
             continue
