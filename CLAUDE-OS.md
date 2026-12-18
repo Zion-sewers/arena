@@ -3,7 +3,7 @@
 Status: ACTIVE (living document, the spine)
 Date: 2026-07-31
 Owner: agenteval-bench maintainers. Maintainer: the Claude session.
-Repo: github.com/ShovalBenjer/agenteval-bench
+Repo: github.com/Zion-sewers/agenteval-bench
 
 This file is the single source of truth for the repo's OS/workflow configuration.
 It supersedes all prior setup plans and informal notes for this repo.

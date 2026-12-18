@@ -89,4 +89,4 @@ A seeded synthetic demo: `python -m alt_test.demo` (needs `src/` on
   studied, not forked: github.com/nitaytech/AltTest.
 - `src/alt_test/`: `types.py` (contracts), `stats.py` (t / Wilcoxon /
   Benjamini–Yekutieli), `runner.py` (procedure + CLI I/O), `demo.py`.
-- Issue: ShovalBenjer/agenteval-bench#31.
+- Issue: Zion-sewers/agenteval-bench#31.

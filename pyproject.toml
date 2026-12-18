@@ -5,7 +5,7 @@ description = "Production-grade CLI for evaluating, grading, and comparing LLM a
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-authors = [{ name = "Shoval Benjer" }]
+authors = [{ name = "Zion-sewers" }]
 keywords = ["llm", "agent", "evaluation", "benchmark", "mlops", "ci", "testing"]
 classifiers = [
     "Development Status :: 3 - Alpha",
