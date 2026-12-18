@@ -82,3 +82,7 @@ jobs:
         run: agenteval-bench memory --case examples/memory-case.json --require-all
       - name: Trust-tiered adversarial eval demo (matrix exact; block-all fails on false positives; leakage caught; bypass delta logged)
         run: PYTHONPATH=src python -m agenteval_bench.trust_eval_demo
+      - name: Conversational signals demo (implicit feedback to gate inputs; audit must pass)
+        run: PYTHONPATH=src python -m agenteval_bench.conversational_signals_demo
+      - name: Conversational signals CLI (sample conversations, segmented, audit ok)
+        run: agenteval-bench signals --conversations examples/conversations.json

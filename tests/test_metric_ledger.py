@@ -441,15 +441,23 @@ class TestShippedLedger:
         # the ship test statistics (oec_z, srm_chi2, aa_z — test
         # statistics computed through an estimated standard error)
         # and the guardrail lower bound (the bound the budget is
-        # checked against): seven unbacked filings in total.
+        # checked against): seven unbacked filings. Arena#60 adds
+        # five detector-labeled conversational signal rates (labels
+        # from hand-coded rules, no human annotation in the report),
+        # filed SOFT/UNBACKED the same way: twelve in total.
         audit = audit_ledger()
         assert audit.flagged == [
             "aa_z",
+            "action_correction_rate",
             "alt_conservative_score",
             "calibration_gap",
+            "complaint_rate_by_cluster",
+            "correction_rate",
+            "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
+            "rephrase_rate",
             "srm_chi2",
         ]
         assert not audit.all_ok
@@ -626,11 +634,16 @@ class TestShippedLedger:
         assert data["all_ok"] is False
         assert data["flagged"] == [
             "aa_z",
+            "action_correction_rate",
             "alt_conservative_score",
             "calibration_gap",
+            "complaint_rate_by_cluster",
+            "correction_rate",
+            "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
+            "rephrase_rate",
             "srm_chi2",
         ]
         assert len(data["findings"]) == len(METRIC_LEDGER)
@@ -843,10 +856,15 @@ class TestFailClosedParsing:
         assert set(built) == set(METRIC_LEDGER)
         assert audit_ledger(built).flagged == [
             "aa_z",
+            "action_correction_rate",
             "alt_conservative_score",
             "calibration_gap",
+            "complaint_rate_by_cluster",
+            "correction_rate",
+            "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
+            "rephrase_rate",
             "srm_chi2",
         ]

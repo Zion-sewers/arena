@@ -1223,6 +1223,116 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "stop_generation_rate": MetricSpec(
+            name="stop_generation_rate",
+            kind=MetricKind.HARD,
+            phenomenon="early-termination events per conversation, from the "
+            "recorded stopped_generation flag (arena#60)",
+            assumptions=(
+                _a(
+                    "The rate is a proportion of recorded flags; it "
+                    "measures stops the platform recorded, not silent "
+                    "abandonment it never logged",
+                    "the rate is quoted as total abandonment",
+                ),
+                _a(
+                    "Denominator is conversations in the mined corpus, "
+                    "segmented by user, release, prompt version, and time",
+                    "the rate is quoted without its segment breakdown",
+                ),
+            ),
+        ),
+        "edit_rate": MetricSpec(
+            name="edit_rate",
+            kind=MetricKind.HARD,
+            phenomenon="user-edit events per conversation, from recorded "
+            "edited_text pairs (arena#60)",
+            assumptions=(
+                _a(
+                    "Every recorded edit becomes a preference pair; the "
+                    "audit recounts edits in against pairs out",
+                    "an edit exists in the corpus with no pair in the report",
+                ),
+                _a(
+                    "The rate counts edits, not edit quality; pairs feed "
+                    "judge calibration separately",
+                    "the rate is quoted as a quality score",
+                ),
+            ),
+        ),
+        "correction_rate": MetricSpec(
+            name="correction_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="detector-labeled error corrections per conversation "
+            "(arena#60)",
+            assumptions=(
+                _a(
+                    "Labels come from anchored hand-coded rules or an "
+                    "injected classifier, not human annotation; no "
+                    "independent hard backup is measured in the report",
+                    "the rate is quoted as a human-verified error rate",
+                ),
+                _a(
+                    "Benign near-misses are excluded by anchoring, but "
+                    "recall on unanchored corrections is unmeasured",
+                    "a zero rate is quoted as proof of no corrections",
+                ),
+            ),
+        ),
+        "rephrase_rate": MetricSpec(
+            name="rephrase_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="detector-labeled rephrase attempts per conversation "
+            "(arena#60)",
+            assumptions=(
+                _a(
+                    "Rephrase is token-overlap similarity between "
+                    "consecutive user turns above a declared threshold, "
+                    "a proxy for comprehension failure",
+                    "the rate is quoted as measured misunderstanding",
+                ),
+            ),
+        ),
+        "action_correction_rate": MetricSpec(
+            name="action_correction_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="detector-labeled action corrections per "
+            "conversation (arena#60)",
+            assumptions=(
+                _a(
+                    "Labels come from marker phrases, not human "
+                    "annotation; no independent hard backup is measured",
+                    "the rate is quoted as a verified coverage gap",
+                ),
+            ),
+        ),
+        "distrust_query_rate": MetricSpec(
+            name="distrust_query_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="detector-labeled distrust queries per conversation "
+            "(arena#60)",
+            assumptions=(
+                _a(
+                    "Distrust signals missing detail or general distrust, "
+                    "not necessarily wrongness; it feeds citation "
+                    "coverage, never a correctness gate",
+                    "the rate is quoted as an error rate",
+                ),
+            ),
+        ),
+        "complaint_rate_by_cluster": MetricSpec(
+            name="complaint_rate_by_cluster",
+            kind=MetricKind.SOFT,
+            phenomenon="detector-labeled complaints per conversation, by "
+            "closed cluster (arena#60)",
+            assumptions=(
+                _a(
+                    "Cluster assignment is deterministic keyword matching "
+                    "into a closed taxonomy, not human coding",
+                    "cluster shares are quoted as human-coded feedback types",
+                ),
+            ),
+        ),
     }
 )
 

@@ -2248,6 +2248,121 @@ def cmd_memory(args: list[str]) -> int:
     return 1 if report.verdict is MemoryVerdict.FAIL else 2
 
 
+def cmd_signals(args: list[str]) -> int:
+    """Mine conversational failure signals into eval gate inputs (arena#60).
+
+    Exit 0 = extraction audit ok and segmentation complete, 1 = audit
+    failed or segmentation incomplete (named in the report), 2 = bad input.
+    """
+    from agenteval_bench.conversational_signals import (
+        audit_extraction,
+        conversations_from_json,
+        extract_signals,
+        segment_counts,
+        to_eval_inputs,
+    )
+
+    args, conversations_path = _flag(args, "--conversations")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not conversations_path:
+        print(
+            "Error: signals needs --conversations <file.json> [--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(conversations_path, encoding="utf-8") as f:
+            conversations = conversations_from_json(f.read())
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Error: cannot load conversations {conversations_path}: {e}", file=sys.stderr)
+        return 2
+    result = extract_signals(conversations)
+    audit = audit_extraction(conversations, result)
+    # Signal rates are printed metrics (arena#60): audit them against
+    # the ledger. Detector-labeled rates are SOFT and unbacked by
+    # design, so they flag in every report until human labels exist.
+    ledger_audit = audit_measured(
+        {g.eval_metric: result.conversation_count > 0 for g in to_eval_inputs(result)}
+    )
+    segments = segment_counts(conversations, result)
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "signals",
+        "conversations": result.conversation_count,
+        "events": [
+            {
+                "kind": e.kind.value,
+                "conversation_id": e.conversation_id,
+                "turn_index": e.turn_index,
+                "cluster": e.cluster.value if e.cluster else None,
+            }
+            for e in result.events
+        ],
+        "preference_pairs": [
+            {
+                "conversation_id": pair.conversation_id,
+                "turn_index": pair.turn_index,
+                "query": pair.query,
+                "losing": pair.losing,
+                "winning": pair.winning,
+            }
+            for pair in result.preference_pairs
+        ],
+        "gate_inputs": [
+            {
+                "kind": g.kind.value,
+                "eval_metric": g.eval_metric,
+                "gate_input": g.gate_input,
+                "check_policy": g.check_policy.value,
+                "can_trigger_gate": g.can_trigger_gate,
+                "event_count": g.event_count,
+                "rate_per_conversation": g.rate_per_conversation,
+            }
+            for g in to_eval_inputs(result)
+        ],
+        "segmentation": {
+            "complete": segments.complete,
+            "incomplete_dimensions": list(segments.incomplete_dimensions),
+            "by_user": dict(segments.by_user),
+            "by_release": dict(segments.by_release),
+            "by_prompt_version": dict(segments.by_prompt_version),
+            "by_time_bucket": dict(segments.by_time_bucket),
+        },
+        "audit": {"ok": audit.ok, "findings": list(audit.findings)},
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        for e in result.events:
+            print(f"{e.kind.value} {e.conversation_id} turn {e.turn_index}")
+        print(f"preference pairs: {len(result.preference_pairs)}")
+        for g in to_eval_inputs(result):
+            print(
+                f"{g.eval_metric}: {g.rate_per_conversation:.4f} "
+                f"(count {g.event_count}, policy {g.check_policy.value}, "
+                f"gate {g.can_trigger_gate})"
+            )
+        print(f"segmentation complete: {segments.complete} "
+              f"incomplete={list(segments.incomplete_dimensions)}")
+        print(f"audit ok: {audit.ok} findings={list(audit.findings)}")
+        print(ledger_audit.summary("signals"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    return 0 if audit.ok and segments.complete else 1
+
+
 def cmd_replay(args: list[str]) -> int:
     """Verify a replay log is bit-exact: re-run and byte-compare."""
     args, log_path = _flag(args, "--log")
@@ -3384,6 +3499,9 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
         print("                                 2 UNMEASURED or bad input)")
+        print("       agenteval-bench signals --conversations <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 audit ok + segmented, 1 flagged, 2 bad input)")
         print("       agenteval-bench bugsmith --repo <dir> --out <dir> [--procedural 8]")
         print("                                [--seed 42] [--local] [--config curation.json]")
         print("                                [--pr-mirror patch:pr-ref]")
@@ -3447,6 +3565,8 @@ def main() -> None:
         sys.exit(cmd_cost(rest))
     elif cmd == "memory":
         sys.exit(cmd_memory(rest))
+    elif cmd == "signals":
+        sys.exit(cmd_signals(rest))
     elif cmd == "bugsmith":
         sys.exit(cmd_bugsmith(rest))
     elif cmd == "snapshot":
