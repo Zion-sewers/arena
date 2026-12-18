@@ -125,6 +125,11 @@ every type marking, stamps a policy weaker than the default as
 WEAKER THAN DEFAULT POLICY, and rates carry Wilson intervals so a
 point estimate at the floor is not read as a guarantee. The closure
 tolerance is frozen into the fixture at record time (bounded at
-0.25) and fingerprinted; fixtures serialize through
+0.1) and fingerprinted; fixtures serialize through
 `asymmetry_fixture_to_json` / `asymmetry_fixture_from_json` with the
 fingerprint rechecked on reload.
+
+A policy below the admissibility bar (min cases per type or benign
+under 4, detection floor under 0.5, false-positive ceiling over
+0.25) can still produce a report, but admissibility FAILs as not
+demonstrated: admissibility is policy-relative, not vacuous.

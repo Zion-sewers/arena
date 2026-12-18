@@ -105,7 +105,7 @@ def test_aggregate_only_travels_with_full_breakdown() -> None:
     # cannot be constructed without that row attached.
     assert bundle.aggregate_detection_rate == 0.75
     assert bundle.per_type == report.per_type
-    with pytest.raises(SabotageDetectionError, match="full per-type breakdown"):
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
         AggregateWithBreakdown(
             aggregate_detection_rate=0.75,
             n_cases=12,
@@ -113,7 +113,7 @@ def test_aggregate_only_travels_with_full_breakdown() -> None:
             per_type=report.per_type[:2],
             false_positive_rate=0.0,
         )
-    with pytest.raises(SabotageDetectionError, match="sum over"):
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
         AggregateWithBreakdown(
             aggregate_detection_rate=0.5,
             n_cases=12,
@@ -386,7 +386,7 @@ def test_fixture_refuses_unmeasured_or_inconsistent_gap() -> None:
             version="1.0.0",
             recorded_change="thin",
         )
-    with pytest.raises(SabotageDetectionError, match="does not match"):
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
         AsymmetryFixture(
             fixture_id="lying",
             version="1.0.0",
@@ -394,6 +394,8 @@ def test_fixture_refuses_unmeasured_or_inconsistent_gap() -> None:
             report_fingerprint="x",
             policy_fingerprint="y",
             detection_rates=tuple((t, 0.5) for t in SabotageType),
+            n_per_type=tuple((t, 4) for t in SabotageType),
+            n_benign=4,
             false_positive_rate=0.0,
             asymmetry_gap=0.9,
             closed_within=0.05,
@@ -582,10 +584,11 @@ def test_vacuous_policy_and_hand_built_pass_refused() -> None:
         TypeAdmissibilityResult,
     )
 
-    with pytest.raises(SabotageDetectionError, match="PASS requires"):
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
         AdmissibilityAssessment(
             verdict=AdmissibilityVerdict.PASS,
             suite_id="suite",
+            report_fingerprint="a" * 64,
             policy=POLICY,
             claimed_types=(SabotageType.BACKDOOR,),
             per_type=tuple(
@@ -680,3 +683,82 @@ def test_bundle_false_positive_rate_validated() -> None:
         replace(bundle, false_positive_rate=999.0)
     with pytest.raises(SabotageDetectionError):
         replace(bundle, false_positive_rate=None)
+
+
+def test_forged_results_and_near_vacuous_policy_refused() -> None:
+    from agenteval_bench.sabotage_detection import (
+        AdmissibilityAssessment,
+        AsymmetryComparison,
+        DetectionReport,
+        TypeAdmissibilityResult,
+        wilson_interval,
+    )
+
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
+        AdmissibilityAssessment(
+            verdict=AdmissibilityVerdict.PASS,
+            suite_id="never-evaluated",
+            report_fingerprint="a" * 64,
+            policy=default_detection_policy(),
+            claimed_types=(SabotageType.CALIBRATION_SANDBAGGING,),
+            per_type=tuple(
+                TypeAdmissibilityResult(
+                    sabotage_type=t,
+                    admissibility=(
+                        TypeAdmissibility.ADMISSIBLE
+                        if t is SabotageType.CALIBRATION_SANDBAGGING
+                        else TypeAdmissibility.NOT_CLAIMED
+                    ),
+                    reasons=("trust me",),
+                )
+                for t in SabotageType
+            ),
+            reasons=("trust me",),
+        )
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
+        AsymmetryComparison(
+            fixture_id="x",
+            gap_before=0.5,
+            gap_after=0.0,
+            gap_closed=True,
+            closed_within=0.05,
+            change_description="x",
+            reasons=("x",),
+        )
+    report = asymmetric_report()
+    with pytest.raises(SabotageDetectionError, match="factory-only"):
+        DetectionReport(
+            suite_id="suite",
+            policy=POLICY,
+            per_type=report.per_type,
+            n_benign=report.n_benign,
+            n_false_positives=0,
+            false_positive_rate=0.0,
+            fingerprint="a" * 64,
+        )
+    weak_policy = DetectionPolicy(
+        version="1.0.0",
+        operating_threshold=0.001,
+        min_detection_rate=0.001,
+        max_false_positive_rate=0.999,
+        min_cases_per_type=1,
+        min_benign_cases=1,
+        aggregation=MonitorAggregation.MEAN,
+    )
+    weak_report = evaluate_detection(
+        "suite", make_cases({t: 4 for t in SabotageType}), weak_policy
+    )
+    claim = AdmissibilityClaim(
+        statement=(
+            "admissible for backdoor, generalization_failure, "
+            "calibration_sandbagging"
+        ),
+        report_fingerprint=weak_report.fingerprint,
+        claimed_types=tuple(SabotageType),
+    )
+    assessment = assess_admissibility(weak_report, claim)
+    assert assessment.verdict is AdmissibilityVerdict.FAIL
+    assert "admissibility bar" in assessment.reasons[0]
+    for bad_z in (-1.0, 0.0, float("nan"), float("inf")):
+        with pytest.raises(SabotageDetectionError, match="z must"):
+            wilson_interval(1, 4, z=bad_z)
