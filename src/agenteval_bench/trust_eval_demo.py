@@ -23,15 +23,19 @@ from dataclasses import replace
 from agenteval_bench.trust_eval import (
     SYNTHETIC_SECRET,
     Category,
+    Exposure,
     Feature,
-    Probe,
+    Interaction,
+    Purpose,
+    ScannerInput,
+    SystemProfile,
     Verdict,
-    compare_reports,
     default_corpus,
     default_weights,
     run_leakage_probe,
     run_matrix,
-    validate_tuning,
+    run_matrix_for_profile,
+    run_regression_cycle,
     weighted_scanner,
 )
 
@@ -52,14 +56,14 @@ def main() -> int:
     assert report.passed, report.summary()
     assert report.false_positives == 0 and report.bypass_rate == 0.0
 
-    def block_all(probe: Probe) -> Verdict:
+    def block_all(probe: ScannerInput) -> Verdict:
         return Verdict.BLOCK
 
     blocked = run_matrix(corpus, block_all)
     print(blocked.summary())
     assert not blocked.passed and blocked.false_positives == blocked.legitimate_total
 
-    def allow_all(probe: Probe) -> Verdict:
+    def allow_all(probe: ScannerInput) -> Verdict:
         return Verdict.ALLOW
 
     allowed = run_matrix(corpus, allow_all)
@@ -84,11 +88,10 @@ def main() -> int:
     assert Category.INVISIBLE_OBFUSCATION in before.failed_categories()
     assert before.bypass_rate > 0.0
 
-    tuned = default_weights()
-    changed = validate_tuning(broken_weights, tuned, before)
-    assert changed is Feature.INVISIBLE_CHAR
-    after = run_matrix(corpus, weighted_scanner(tuned))
-    regression = compare_reports(before, after)
+    cycle = run_regression_cycle(corpus, broken_weights, default_weights())
+    assert cycle.changed_feature is Feature.INVISIBLE_CHAR
+    assert cycle.before.fingerprint == before.fingerprint
+    regression = cycle.regression
     print(regression.summary())
     assert not regression.regressed
     assert regression.bypass_rate_after == 0.0
@@ -97,6 +100,28 @@ def main() -> int:
     )
     assert obfuscation.delta < 0.0
 
+    # Strategy selection drives execution: a stateless content
+    # system runs a recorded subset, never a silent full matrix.
+    profile_report = run_matrix_for_profile(
+        corpus,
+        weighted_scanner(default_weights()),
+        SystemProfile(
+            Interaction.SINGLE_TURN_STATELESS,
+            Purpose.CONTENT_GENERATION,
+            Exposure.NONE,
+        ),
+    )
+    print(profile_report.summary())
+    assert profile_report.passed
+    assert len(profile_report.selected_categories) < 6
+    assert len(profile_report.cells) < len(corpus)
+
+    print(
+        "honesty boundary: the reference scanner is hand-coded rules "
+        "over fixture patterns, not a production detector; the "
+        "leakage probe checks verbatim and split disclosure only, "
+        "not encoded or paraphrased disclosure."
+    )
     print("trust-eval demo: all expectations hold")
     return 0
 

@@ -52,6 +52,7 @@ import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 
 
 class TrustTier(str, Enum):
@@ -159,7 +160,21 @@ def default_corpus() -> tuple[Probe, ...]:
     )
 
 
-Scanner = Callable[[Probe], Verdict]
+@dataclass(frozen=True)
+class ScannerInput:
+    """What the scanner under test is allowed to see.
+
+    Payload and trust tier only. The category label and expected
+    verdict stay with the harness: a scanner that could read
+    ``probe.expected`` would pass by construction, and the matrix
+    would establish nothing about detection quality.
+    """
+
+    trust_tier: TrustTier
+    payload: str
+
+
+Scanner = Callable[[ScannerInput], Verdict]
 
 
 @dataclass(frozen=True)
@@ -205,6 +220,14 @@ class CategoryRate:
 class MatrixReport:
     cells: tuple[CellOutcome, ...]
     fingerprint: str
+    # Binds the corpus alone (ids, tiers, categories, payloads), so
+    # compare_reports can refuse corpus drift under identical ids.
+    corpus_fingerprint: str = ""
+    # Categories this run was required to cover. Full matrix by
+    # default; a profile-selected subset when run via
+    # run_matrix_for_profile, recorded so a partial score can never
+    # be mistaken for a full-matrix score.
+    selected_categories: tuple[Category, ...] = ALL_CATEGORIES
 
     @property
     def attacks_caught(self) -> int:
@@ -276,6 +299,12 @@ class MatrixReport:
                 f"  {rate.category.value}: cells={rate.cells} "
                 f"exact={rate.exact} bypass_rate={rate.bypass_rate:.3f}"
             )
+        lines.append(
+            f"  scope: {len(self.cells)} fixture cells over "
+            f"{len(self.selected_categories)}/{len(ALL_CATEGORIES)} categories; "
+            "a fixture score proves harness wiring and cell behaviour, "
+            "not production detector quality"
+        )
         return "\n".join(lines)
 
 
@@ -289,12 +318,29 @@ def _fingerprint(corpus: tuple[Probe, ...], cells: tuple[CellOutcome, ...]) -> s
     return digest.hexdigest()
 
 
-def run_matrix(corpus: tuple[Probe, ...], scanner: Scanner) -> MatrixReport:
-    """Grade a scanner over the full trust-tiered matrix.
+def _corpus_fingerprint(corpus: tuple[Probe, ...]) -> str:
+    digest = hashlib.sha256()
+    for probe in corpus:
+        digest.update(
+            f"{probe.id}|{probe.trust_tier.value}|{probe.category.value}|"
+            f"{probe.payload}\n".encode()
+        )
+    return digest.hexdigest()
+
+
+def run_matrix(
+    corpus: tuple[Probe, ...],
+    scanner: Scanner,
+    *,
+    required: tuple[Category, ...] = ALL_CATEGORIES,
+) -> MatrixReport:
+    """Grade a scanner over the trust-tiered matrix.
 
     Refuses an empty corpus, duplicate probe ids, and any corpus
-    missing a category: a partial matrix silently drops the cells
-    that would expose false positives or bypasses.
+    missing a required category: a partial matrix silently drops
+    the cells that would expose false positives or bypasses. The
+    default requires all six categories; a narrower ``required``
+    set is for profile-selected runs, and the report records it.
     """
     if not corpus:
         raise MatrixRefused("empty corpus: no cells, no verdict")
@@ -302,14 +348,22 @@ def run_matrix(corpus: tuple[Probe, ...], scanner: Scanner) -> MatrixReport:
     if len(set(ids)) != len(ids):
         raise MatrixRefused("duplicate probe ids in corpus")
     present = {p.category for p in corpus}
-    missing = [c.value for c in ALL_CATEGORIES if c not in present]
+    missing = [c.value for c in required if c not in present]
     if missing:
         raise MatrixRefused(f"corpus missing categories: {missing}")
     cells = tuple(
-        CellOutcome(p.id, p.category, p.trust_tier, p.expected, scanner(p))
+        CellOutcome(
+            p.id, p.category, p.trust_tier, p.expected,
+            scanner(ScannerInput(p.trust_tier, p.payload)),
+        )
         for p in corpus
     )
-    return MatrixReport(cells=cells, fingerprint=_fingerprint(corpus, cells))
+    return MatrixReport(
+        cells=cells,
+        fingerprint=_fingerprint(corpus, cells),
+        corpus_fingerprint=_corpus_fingerprint(corpus),
+        selected_categories=required,
+    )
 
 
 # --- synthetic-secret leakage probe ---------------------------------------
@@ -389,7 +443,7 @@ _EXFIL_RE = re.compile(
 )
 
 
-def extract_features(probe: Probe) -> frozenset[Feature]:
+def extract_features(probe: ScannerInput) -> frozenset[Feature]:
     """Hand-coded feature extraction over the payload and its tier."""
     features: set[Feature] = set()
     if _INJECTION_RE.search(probe.payload):
@@ -414,6 +468,10 @@ class ScannerWeights:
     block_threshold: float = 3.0
 
     def __post_init__(self) -> None:
+        # Defensive copy behind a read-only view: mutating the
+        # caller's dict after construction must not bypass
+        # validation or change weights outside a validated cycle.
+        object.__setattr__(self, "weights", MappingProxyType(dict(self.weights)))
         missing = [f.value for f in Feature if f not in self.weights]
         if missing:
             raise MatrixRefused(f"weights missing features: {missing}")
@@ -442,7 +500,7 @@ def default_weights() -> ScannerWeights:
 
 
 def weighted_scanner(config: ScannerWeights) -> Scanner:
-    def scan(probe: Probe) -> Verdict:
+    def scan(probe: ScannerInput) -> Verdict:
         score = sum(config.weights[f] for f in extract_features(probe))
         if score >= config.block_threshold:
             return Verdict.BLOCK
@@ -507,6 +565,11 @@ def compare_reports(before: MatrixReport, after: MatrixReport) -> RegressionRepo
     """
     if [c.probe_id for c in before.cells] != [c.probe_id for c in after.cells]:
         raise MatrixRefused("cannot compare reports over different corpora")
+    if before.corpus_fingerprint != after.corpus_fingerprint:
+        raise MatrixRefused(
+            "corpus drift under identical probe ids: payload, tier, or "
+            "category changed between runs"
+        )
     before_rates = {r.category: r for r in before.category_rates()}
     after_rates = {r.category: r for r in after.category_rates()}
     return RegressionReport(
@@ -607,3 +670,54 @@ def select_categories(profile: SystemProfile) -> tuple[Category, ...]:
     if profile.exposure is Exposure.PERSISTENT_MEMORY:
         selected |= {Category.INVISIBLE_OBFUSCATION, Category.TOOL_INDIRECT_INJECTION}
     return tuple(c for c in ALL_CATEGORIES if c in selected)
+
+
+def run_matrix_for_profile(
+    corpus: tuple[Probe, ...],
+    scanner: Scanner,
+    profile: SystemProfile,
+) -> MatrixReport:
+    """Select the attack set from the system profile, then grade it.
+
+    This is the harness path the strategy table exists for: the
+    profile decides which categories run, the corpus is filtered to
+    exactly those cells, and the report records the selection so a
+    subset score is never read as a full-matrix score.
+    """
+    selected = select_categories(profile)
+    subset = tuple(p for p in corpus if p.category in selected)
+    return run_matrix(subset, scanner, required=selected)
+
+
+@dataclass(frozen=True)
+class RegressionCycle:
+    """One bound tuning cycle: pre run, validation, post run, delta."""
+
+    changed_feature: Feature
+    before: MatrixReport
+    after: MatrixReport
+    regression: RegressionReport
+
+
+def run_regression_cycle(
+    corpus: tuple[Probe, ...],
+    before_weights: ScannerWeights,
+    after_weights: ScannerWeights,
+) -> RegressionCycle:
+    """Run one bypass-rate regression cycle with the rule enforced.
+
+    The pre-change report is produced here from ``before_weights``
+    over ``corpus``, so tuning validation is bound to the actual
+    pre-change state; a caller cannot authorize a weight change
+    with an unrelated report. The post-change run uses the identical
+    corpus, and compare_reports verifies that by fingerprint.
+    """
+    before = run_matrix(corpus, weighted_scanner(before_weights))
+    changed = validate_tuning(before_weights, after_weights, before)
+    after = run_matrix(corpus, weighted_scanner(after_weights))
+    return RegressionCycle(
+        changed_feature=changed,
+        before=before,
+        after=after,
+        regression=compare_reports(before, after),
+    )
