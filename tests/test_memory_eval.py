@@ -15,6 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from agenteval_bench.memory_eval import (
+    CheckResult,
     CompactionCase,
     ContradictionCase,
     Episode,
@@ -22,6 +23,7 @@ from agenteval_bench.memory_eval import (
     Fact,
     MemoryCase,
     MemoryDecision,
+    MemoryReport,
     MemoryVerdict,
     NoiseCase,
     RetrievalCase,
@@ -482,3 +484,33 @@ def test_contrast_clause_resets_negation_scope() -> None:
         SummarizationCase("User does not prefer dark mode.", decisions)
     )
     assert result.verdict is MemoryVerdict.FAIL
+
+
+def test_curly_apostrophe_negation_does_not_count() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User doesn\u2019t prefer dark mode.",
+        "User isn\u2019t using dark mode.",
+        "Dark mode isn\u2019t preferred.",
+        "Dark mode is never preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+
+
+def test_deeply_nested_json_refused_as_value_error() -> None:
+    with pytest.raises(ValueError):
+        memory_case_from_json("[" * 20000 + "]" * 20000)
+
+
+def test_forged_report_refused() -> None:
+    with pytest.raises(TypeError):
+        CheckResult("summarization", "FAIL", "bad", ("v",))  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        CheckResult(SuiteKind.SUMMARIZATION, MemoryVerdict.PASS, "", ("v",))
+    with pytest.raises(ValueError):
+        MemoryReport(
+            "x",
+            (CheckResult(SuiteKind.SUMMARIZATION, MemoryVerdict.PASS, ""),),
+            (SuiteKind.SUMMARIZATION,),
+        )

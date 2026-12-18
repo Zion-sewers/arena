@@ -341,12 +341,38 @@ class CheckResult:
     detail: str
     violations: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.suite, SuiteKind):
+            raise TypeError("check suite must be a SuiteKind")
+        if not isinstance(self.verdict, MemoryVerdict):
+            raise TypeError("check verdict must be a MemoryVerdict")
+        if not isinstance(self.detail, str):
+            raise TypeError("check detail must be a string")
+        _require_str_tuple(self.violations, "check violations")
+        if self.verdict is MemoryVerdict.PASS and self.violations:
+            raise ValueError("a PASS check cannot carry violations")
+
 
 @dataclass(frozen=True)
 class MemoryReport:
     name: str
     checks: tuple[CheckResult, ...]
     absent_suites: tuple[SuiteKind, ...] = field(default=())
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "report name")
+        _require_tuple_of(self.checks, CheckResult, "report checks")
+        _require_tuple_of(self.absent_suites, SuiteKind, "absent_suites")
+        measured = [c.suite for c in self.checks]
+        if len(set(measured)) != len(measured):
+            raise ValueError("report checks duplicate a suite")
+        decided = {
+            c.suite
+            for c in self.checks
+            if c.verdict is not MemoryVerdict.UNMEASURED
+        }
+        if decided & set(self.absent_suites):
+            raise ValueError("a decided suite cannot also be absent")
 
     @property
     def verdict(self) -> MemoryVerdict:
@@ -389,7 +415,8 @@ class MemoryReport:
 
 
 def _normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", text.casefold()).strip()
+    folded = text.replace("\u2019", "'").replace("\u2018", "'")
+    return re.sub(r"\s+", " ", folded.casefold()).strip()
 
 
 def _phrase_survives(text: str, phrase: str) -> bool:
@@ -430,6 +457,10 @@ def _phrase_survives(text: str, phrase: str) -> bool:
         )[:3]
         pairs = list(itertools.pairwise(following))
         if any(pair in _POST_NEGATION for pair in pairs):
+            continue
+        if any(
+            tok in {"never", "no"} or tok.endswith("n't") for tok in following
+        ):
             continue
         return True
     return False
@@ -901,7 +932,10 @@ def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def memory_case_from_json(text: str) -> MemoryCase:
-    parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    try:
+        parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except RecursionError as exc:
+        raise ValueError("memory case JSON is nested too deeply") from exc
     try:
         return memory_case_from_dict(parsed)
     except TypeError as exc:
