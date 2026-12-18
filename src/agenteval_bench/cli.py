@@ -1104,6 +1104,63 @@ def cmd_judges(args: list[str]) -> int:
     return 0 if report.satisfied else 2
 
 
+def cmd_trace_coherence(args: list[str]) -> int:
+    """Grade a recorded trace batch for step coherence (arena#62).
+
+    Reads a JSON batch (cases with recorded rubric verdicts, probes
+    with recorded outcomes), re-grades probe outcomes from their
+    conclusions, and prints the five coherence metrics per case plus
+    probe results. Exit 0 = PASS, 1 = FAIL, 2 = UNMEASURED,
+    3 = bad input.
+    """
+    from agenteval_bench.trace_coherence import batch_from_json, evaluate_batch
+
+    args, batch_path = _flag(args, "--batch")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if not batch_path:
+        print("Error: trace-coherence needs --batch <file.json>", file=sys.stderr)
+        return 3
+    try:
+        text = Path(batch_path).read_text(encoding="utf-8")
+    except OSError as e:
+        print(f"Error: cannot read batch: {e}", file=sys.stderr)
+        return 3
+    try:
+        cases, probes = batch_from_json(text)
+        report = evaluate_batch(cases, probes)
+    except (ValueError, TypeError) as e:
+        print(f"Error: unusable batch: {e}", file=sys.stderr)
+        return 3
+    if as_json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        print(f"trace coherence: {report.outcome.upper()}")
+        for case in report.cases:
+            print(
+                f"  {case.case_id}: steps={case.step_count} "
+                f"transition={case.valid_transition_rate} "
+                f"contradictions={case.contradiction_count} "
+                f"assumptions={case.assumption_preservation_rate} "
+                f"symbols={case.symbol_consistency_rate} "
+                f"relevance={case.step_to_goal_relevance_rate}"
+            )
+        for probe in report.probes:
+            print(f"  probe {probe.id} [{probe.kind}]: "
+                  f"{'PASS' if probe.passed else 'FAIL'} {probe.reason}")
+        for reason in report.reasons:
+            print(f"  ! {reason}")
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(report.to_dict(), indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 3
+        print(f"Report: {out}")
+    return {"pass": 0, "fail": 1, "unmeasured": 2}[report.outcome]
+
+
 def cmd_calibrate(args: list[str]) -> int:
     """Calibrate one judge's stated confidence against measured agreement (arena#45).
 
@@ -3722,6 +3779,9 @@ def main() -> None:
         print("                                (exit 0 STABLE, 1 UNSTABLE, 2 UNMEASURED, 3 bad input)")
         print("                                (adversarial = fixed 3-template battery, not adaptive)")
         print("                                (--strict-ledger downgrades STABLE to UNSTABLE: stability unbacked by design)")
+        print("       agenteval-bench trace-coherence --batch <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL, 2 UNMEASURED, 3 bad input)")
         print("       agenteval-bench ship --design <file.json> --evidence <file.json>")
         print("                                [--registry plans/experiments.jsonl]")
         print("                                [--json] [--out report.json]")
@@ -3805,6 +3865,8 @@ def main() -> None:
         sys.exit(cmd_depth(rest))
     elif cmd == "perturb":
         sys.exit(cmd_perturb(rest))
+    elif cmd == "trace-coherence":
+        sys.exit(cmd_trace_coherence(rest))
     elif cmd == "ship":
         sys.exit(cmd_ship(rest))
     elif cmd == "register-design":
