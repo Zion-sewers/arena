@@ -590,8 +590,7 @@ def test_negation_scope_fail_closed_no_windows() -> None:
         "User has yet really to adopt dark mode.",
         "User prefers anything at all in the world but dark mode.",
         "User prefers anything but the really truly very clearly dark mode.",
-        "Although user likes bright screens, user does not prefer, "
-        "in fact, dark mode.",
+        "Although user likes bright, user does not prefer, in fact, dark mode.",
         "Although user does not prefer, in fact, dark mode.",
         "Dark mode, however, is not preferred.",
         "Dark mode however is not preferred.",
