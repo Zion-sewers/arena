@@ -4,9 +4,10 @@ Runs the full ledger pipeline offline on the shipped registry. Exit 0
 only if every acceptance expectation holds:
 - every shipped metric lists at least one assumption, each with a
   falsifier;
-- the shipped ledger audit flags exactly the twelve honestly-unbacked
-  soft metrics (the seven ship/calibration filings plus five
-  detector-labeled conversational signal rates from arena#60)
+- the shipped ledger audit flags exactly the thirteen honestly-unbacked
+  soft metrics (the seven ship/calibration filings, five
+  detector-labeled conversational signal rates from arena#60, and
+  depth_breakpoint from arena#61)
   and nothing else: every other soft metric is backed by a HARD
   metric that is independently measured;
 - kind is coerced and validated at construction: a plain "soft"
@@ -89,6 +90,7 @@ def main() -> int:
             "calibration_gap",
             "complaint_rate_by_cluster",
             "correction_rate",
+            "depth_breakpoint",
             "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
@@ -96,7 +98,7 @@ def main() -> int:
             "rephrase_rate",
             "srm_chi2",
         ],
-        "shipped ledger flags exactly the twelve honestly-unbacked "
+        "shipped ledger flags exactly the thirteen honestly-unbacked "
         "soft metrics, nothing else",
     )
     kinds = {spec.kind for spec in METRIC_LEDGER.values()}
@@ -126,6 +128,11 @@ def main() -> int:
         METRIC_LEDGER["perturbation_stability"].hard_backup is None,
         "perturbation_stability is filed UNBACKED: the drops are "
         "differences of the pass rates themselves",
+    )
+    _expect(
+        METRIC_LEDGER["depth_breakpoint"].hard_backup is None,
+        "depth_breakpoint is filed UNBACKED: it is fitted from the "
+        "step-validity observations it summarizes",
     )
     _expect(
         METRIC_LEDGER["oec_z"].kind is MetricKind.SOFT
@@ -404,6 +411,7 @@ def main() -> int:
             "calibration_gap",
             "complaint_rate_by_cluster",
             "correction_rate",
+            "depth_breakpoint",
             "distrust_query_rate",
             "guardrail_lower_bound",
             "oec_z",
