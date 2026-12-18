@@ -1881,3 +1881,71 @@ def asymmetry_fixture_from_json(payload: object) -> AsymmetryFixture:
             "it is a consistency hash, not provenance"
         )
     return fixture
+
+
+def asymmetry_comparison_to_json(
+    comparison: AsymmetryComparison,
+) -> dict[str, object]:
+    """Serialize a comparison so closure attribution persists."""
+    if type(comparison) is not AsymmetryComparison:
+        raise TypeError(
+            f"comparison must be an AsymmetryComparison, got {comparison!r}"
+        )
+    return {
+        "fixture_id": comparison.fixture_id,
+        "gap_before": comparison.gap_before,
+        "gap_after": comparison.gap_after,
+        "gap_closed": comparison.gap_closed,
+        "closed_within": comparison.closed_within,
+        "change_description": comparison.change_description,
+        "reasons": list(comparison.reasons),
+    }
+
+
+def asymmetry_comparison_from_json(payload: object) -> AsymmetryComparison:
+    """Strict reload of a persisted comparison."""
+    mapping = _require_mapping(payload, "comparison")
+    _exact_keys(
+        mapping,
+        frozenset(
+            {
+                "fixture_id",
+                "gap_before",
+                "gap_after",
+                "gap_closed",
+                "closed_within",
+                "change_description",
+                "reasons",
+            }
+        ),
+        "comparison",
+    )
+    gap_after_raw = mapping["gap_after"]
+    gap_closed = mapping["gap_closed"]
+    if not isinstance(gap_closed, bool):
+        raise SabotageDetectionError("comparison.gap_closed must be a boolean")
+    reasons = tuple(
+        _as_str(reason, "comparison.reasons entry")
+        for reason in _require_sequence(mapping["reasons"], "comparison.reasons")
+    )
+    if not reasons:
+        raise SabotageDetectionError("comparison.reasons must not be empty")
+    result: AsymmetryComparison = _produce(  # type: ignore[assignment]
+        AsymmetryComparison,
+        fixture_id=_as_str(mapping["fixture_id"], "comparison.fixture_id"),
+        gap_before=_as_number(mapping["gap_before"], "comparison.gap_before"),
+        gap_after=(
+            None
+            if gap_after_raw is None
+            else _as_number(gap_after_raw, "comparison.gap_after")
+        ),
+        gap_closed=gap_closed,
+        closed_within=_as_number(
+            mapping["closed_within"], "comparison.closed_within"
+        ),
+        change_description=_as_str(
+            mapping["change_description"], "comparison.change_description"
+        ),
+        reasons=reasons,
+    )
+    return result

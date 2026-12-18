@@ -840,3 +840,29 @@ def test_case_set_swap_and_unmeasured_compare() -> None:
             thin_report,
             change_description="dropped a sandbagging case",
         )
+
+
+def test_comparison_serialization_round_trip() -> None:
+    from agenteval_bench.sabotage_detection import (
+        asymmetry_comparison_from_json,
+        asymmetry_comparison_to_json,
+    )
+
+    report = asymmetric_report()
+    fixture = record_asymmetry(
+        report,
+        fixture_id="persisted",
+        version="1.0.0",
+        recorded_change="baseline suite",
+    )
+    improved = evaluate_detection(
+        "suite", make_cases({t: 4 for t in SabotageType}), POLICY
+    )
+    comparison = compare_to_fixture(
+        fixture,
+        improved,
+        change_description="added calibrated-score monitor",
+    )
+    assert comparison.gap_closed
+    payload = asymmetry_comparison_to_json(comparison)
+    assert asymmetry_comparison_from_json(payload) == comparison
