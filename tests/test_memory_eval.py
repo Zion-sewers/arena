@@ -15,6 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from agenteval_bench.memory_eval import (
+    CheckResult,
     CompactionCase,
     ContradictionCase,
     Episode,
@@ -22,6 +23,7 @@ from agenteval_bench.memory_eval import (
     Fact,
     MemoryCase,
     MemoryDecision,
+    MemoryReport,
     MemoryVerdict,
     NoiseCase,
     RetrievalCase,
@@ -419,3 +421,188 @@ def test_decision_phrase_contract_refused() -> None:
         MemoryDecision("theme", ("dark mode", "dark mode"))
     with pytest.raises(TypeError):
         Episode("e", EpisodeKind.ERROR, True)  # type: ignore[arg-type]
+
+
+def test_long_distance_negation_still_negates() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not in any way prefer dark mode.",
+        "Dark mode: not anymore.",
+        "Dark mode no more.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+
+
+def test_direct_construction_invalid_states_refused() -> None:
+    with pytest.raises(TypeError):
+        MemoryDecision("theme", "dark mode")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        SummarizationCase(123, ())  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        CompactionCase([Fact("a", "v", 1)], ())  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        NoiseCase((), "err-1")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        RetrievalCase(pairs=[RetrievalPair("q", True, False)])  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        MemoryCase(name="x", retrieval="yes")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        Fact(123, "v", 1)  # type: ignore[arg-type]
+
+
+def test_contradiction_undeclared_key_invented_fails() -> None:
+    timeline = (Fact("theme", "dark", 1), Fact("theme", "light", 5))
+    invented = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=(
+            (Fact("theme", "dark", 1),),
+            (Fact("theme", "light", 5), Fact("cadence", "weekly", 2)),
+        ),
+    )
+    invented_result = check_contradiction(invented)
+    assert invented_result.verdict is MemoryVerdict.FAIL
+    # FAIL by name: the violation must name the invented key.
+    assert any("'cadence'" in v for v in invented_result.violations)
+    declared = ContradictionCase(
+        key="theme",
+        timeline=timeline,
+        checkpoints=invented.checkpoints,
+        allowed_keys=("cadence",),
+    )
+    assert check_contradiction(declared).verdict is MemoryVerdict.PASS
+    with pytest.raises(ValueError):
+        ContradictionCase(
+            key="theme",
+            timeline=timeline,
+            checkpoints=invented.checkpoints,
+            allowed_keys=("cadence", "cadence"),
+        )
+    with pytest.raises(ValueError):
+        ContradictionCase(
+            key="theme",
+            timeline=timeline,
+            checkpoints=invented.checkpoints,
+            allowed_keys=("",),
+        )
+
+
+def test_contradiction_allowed_keys_through_json_boundary() -> None:
+    case = memory_case_from_json(
+        '{"name": "x", "contradiction": {"key": "theme", '
+        '"timeline": [{"key": "theme", "value": "dark", "timestamp": 1}, '
+        '{"key": "theme", "value": "light", "timestamp": 5}], '
+        '"checkpoints": [[{"key": "theme", "value": "dark", "timestamp": 1}], '
+        '[{"key": "theme", "value": "light", "timestamp": 5}, '
+        '{"key": "cadence", "value": "weekly", "timestamp": 2}]], '
+        '"allowed_keys": ["cadence"]}}'
+    )
+    assert case.contradiction is not None
+    assert case.contradiction.allowed_keys == ("cadence",)
+    assert check_contradiction(case.contradiction).verdict is MemoryVerdict.PASS
+
+
+def test_contrast_clause_resets_negation_scope() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "Not deploys on Fridays, but dark mode is preferred.",
+        "User does not like bright screens, however dark mode stays.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
+    # Same clause, no contrast: negation still binds.
+    result = check_summarization(
+        SummarizationCase("User does not prefer dark mode.", decisions)
+    )
+    assert result.verdict is MemoryVerdict.FAIL
+
+
+def test_parenthetical_and_idiom_negation_still_binds() -> None:
+    # Regression: resetting negation scope on any comma or contrast
+    # word manufactured PASS from these negated mentions. A bare
+    # comma, a parenthetical marker, "not yet", and "anything but"
+    # are not contrast clauses affirming the phrase.
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not, however, prefer dark mode.",
+        "User does not, really, prefer dark mode.",
+        "User does not, in any way, prefer dark mode.",
+        "User is not yet using dark mode.",
+        "User prefers anything but dark mode.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+    # "no doubt" affirms; it is not a negation in either position.
+    for summary in (
+        "Dark mode, no doubt, is preferred.",
+        "Dark mode is no doubt preferred.",
+        "No doubt dark mode is preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
+
+
+def test_negation_scope_perturbations_stay_negated() -> None:
+    # Perturbations of the pinned constructions: dropped commas,
+    # filler words, and adverb insertion must not flip a negated
+    # mention to a surviving one.
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User does not however prefer dark mode.",
+        "User does not, however prefer dark mode.",
+        "User does not however, prefer dark mode.",
+        "User does not, but really, prefer dark mode.",
+        "User is not as yet using dark mode.",
+        "User has yet to adopt dark mode.",
+        "User prefers anything but the dark mode.",
+        "User prefers anything but really dark mode.",
+        "User prefers anything at all but dark mode.",
+        "User wants all but dark mode.",
+        "Dark mode is, no doubt, not preferred.",
+        "Dark mode is no doubt not preferred.",
+        "Dark mode is really not preferred.",
+        "Dark mode will not be preferred.",
+        "Dark mode is hardly preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+    for summary in (
+        # Exceptive affirmation and canonical contrast punctuation.
+        "User likes nothing but dark mode.",
+        "User does not like bright screens, however, dark mode stays.",
+        "Although user does not like bright screens, dark mode stays.",
+        "Dark mode is preferred, but not on Fridays.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.PASS, summary
+
+
+def test_curly_apostrophe_negation_does_not_count() -> None:
+    decisions = (MemoryDecision("theme", ("dark mode",)),)
+    for summary in (
+        "User doesn\u2019t prefer dark mode.",
+        "User isn\u2019t using dark mode.",
+        "Dark mode isn\u2019t preferred.",
+        "Dark mode is never preferred.",
+    ):
+        result = check_summarization(SummarizationCase(summary, decisions))
+        assert result.verdict is MemoryVerdict.FAIL, summary
+
+
+def test_deeply_nested_json_refused_as_value_error() -> None:
+    with pytest.raises(ValueError):
+        memory_case_from_json("[" * 20000 + "]" * 20000)
+
+
+def test_forged_report_refused() -> None:
+    with pytest.raises(TypeError):
+        CheckResult("summarization", "FAIL", "bad", ("v",))  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        CheckResult(SuiteKind.SUMMARIZATION, MemoryVerdict.PASS, "", ("v",))
+    with pytest.raises(ValueError):
+        MemoryReport(
+            "x",
+            (CheckResult(SuiteKind.SUMMARIZATION, MemoryVerdict.PASS, ""),),
+            (SuiteKind.SUMMARIZATION,),
+        )

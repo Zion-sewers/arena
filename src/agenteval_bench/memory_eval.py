@@ -20,8 +20,10 @@ outputs against declared ground truth, in five suites:
   UNMEASURED, never a coin flip.
 * CONTRADICTION: a timeline of contradicting values for one key with
   a recorded memory checkpoint after each turn. Each checkpoint must
-  hold exactly the newest value so far; the loser must never resurface
-  in a later checkpoint.
+  hold exactly the newest value so far, plus only keys declared in
+  ``allowed_keys`` (declared keys are exempt from value and timestamp
+  checks; undeclared keys FAIL by name); the loser must never
+  resurface in a later checkpoint.
 * NOISE_RETENTION: episodes interleaved trivial and high-value.
   Errors, violations, high-confidence events and decisions must be
   retained regardless of importance score; trivial/log episodes below
@@ -78,8 +80,10 @@ _POST_NEGATION = (
     ("not", "preferred"),
     ("not", "wanted"),
     ("not", "used"),
+    ("not", "anymore"),
+    ("no", "more"),
+    ("is", "no"),
 )
-_NEGATION_WINDOW = 4
 
 
 class MemoryVerdict(Enum):
@@ -117,10 +121,26 @@ MUST_DROP_KINDS = frozenset({EpisodeKind.TRIVIAL, EpisodeKind.LOG})
 
 
 def _require_text(value: str, what: str) -> str:
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str):
+        raise TypeError(f"{what} must be a string")
+    if not value.strip():
         raise ValueError(f"{what} must be a non-empty string")
     return value
 
+
+
+def _require_tuple_of(value: object, item_type: type, what: str) -> None:
+    if not isinstance(value, tuple) or not all(
+        isinstance(item, item_type) for item in value
+    ):
+        raise TypeError(f"{what} must be a tuple of {item_type.__name__}")
+
+
+def _require_str_tuple(value: object, what: str) -> None:
+    if not isinstance(value, tuple) or not all(
+        isinstance(item, str) for item in value
+    ):
+        raise TypeError(f"{what} must be a tuple of str")
 
 @dataclass(frozen=True)
 class Fact:
@@ -147,6 +167,8 @@ class MemoryDecision:
 
     def __post_init__(self) -> None:
         _require_text(self.id, "decision id")
+        _require_str_tuple(self.survive, "decision survive")
+        _require_str_tuple(self.stale, "decision stale")
         if not self.survive:
             raise ValueError(f"decision {self.id!r} declares no survive phrase")
         for phrase in (*self.survive, *self.stale):
@@ -164,11 +186,20 @@ class SummarizationCase:
     summary: str
     decisions: tuple[MemoryDecision, ...]
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.summary, str):
+            raise TypeError("summary must be a string")
+        _require_tuple_of(self.decisions, MemoryDecision, "decisions")
+
 
 @dataclass(frozen=True)
 class CompactionCase:
     seed: tuple[Fact, ...]
     consolidated: tuple[Fact, ...]
+
+    def __post_init__(self) -> None:
+        _require_tuple_of(self.seed, Fact, "seed")
+        _require_tuple_of(self.consolidated, Fact, "consolidated")
 
 
 @dataclass(frozen=True)
@@ -178,9 +209,24 @@ class ContradictionCase:
     key: str
     timeline: tuple[Fact, ...]
     checkpoints: tuple[tuple[Fact, ...], ...]
+    allowed_keys: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_text(self.key, "contradiction key")
+        _require_tuple_of(self.timeline, Fact, "timeline")
+        _require_str_tuple(self.allowed_keys, "allowed_keys")
+        for allowed in self.allowed_keys:
+            _require_text(allowed, "allowed_keys entry")
+        if len(set(self.allowed_keys)) != len(self.allowed_keys):
+            raise ValueError("allowed_keys must not contain duplicates")
+        if self.key in self.allowed_keys:
+            raise ValueError("allowed_keys must not repeat the case key")
+        if not isinstance(self.checkpoints, tuple) or not all(
+            isinstance(cp, tuple)
+            and all(isinstance(f, Fact) for f in cp)
+            for cp in self.checkpoints
+        ):
+            raise TypeError("checkpoints must be a tuple of tuples of Fact")
         if len(self.timeline) < 2:
             raise ValueError("contradiction timeline needs at least two turns")
         if len(self.checkpoints) != len(self.timeline):
@@ -226,6 +272,8 @@ class NoiseCase:
     trivial_threshold: float = 0.5
 
     def __post_init__(self) -> None:
+        _require_tuple_of(self.episodes, Episode, "episodes")
+        _require_str_tuple(self.retained_ids, "retained_ids")
         if isinstance(self.trivial_threshold, bool) or not isinstance(
             self.trivial_threshold, (int, float)
         ):
@@ -256,6 +304,7 @@ class RetrievalCase:
     min_delta: float = 0.0
 
     def __post_init__(self) -> None:
+        _require_tuple_of(self.pairs, RetrievalPair, "pairs")
         if isinstance(self.min_delta, bool) or not isinstance(
             self.min_delta, (int, float)
         ):
@@ -277,6 +326,18 @@ class MemoryCase:
 
     def __post_init__(self) -> None:
         _require_text(self.name, "case name")
+        for field_name, field_type in (
+            ("summarization", SummarizationCase),
+            ("compaction", CompactionCase),
+            ("contradiction", ContradictionCase),
+            ("noise", NoiseCase),
+            ("retrieval", RetrievalCase),
+        ):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, field_type):
+                raise TypeError(
+                    f"{field_name} must be a {field_type.__name__} or None"
+                )
 
 
 @dataclass(frozen=True)
@@ -286,12 +347,40 @@ class CheckResult:
     detail: str
     violations: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.suite, SuiteKind):
+            raise TypeError("check suite must be a SuiteKind")
+        if not isinstance(self.verdict, MemoryVerdict):
+            raise TypeError("check verdict must be a MemoryVerdict")
+        if not isinstance(self.detail, str):
+            raise TypeError("check detail must be a string")
+        _require_str_tuple(self.violations, "check violations")
+        if self.verdict is MemoryVerdict.PASS and self.violations:
+            raise ValueError("a PASS check cannot carry violations")
+
 
 @dataclass(frozen=True)
 class MemoryReport:
     name: str
     checks: tuple[CheckResult, ...]
     absent_suites: tuple[SuiteKind, ...] = field(default=())
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "report name")
+        _require_tuple_of(self.checks, CheckResult, "report checks")
+        _require_tuple_of(self.absent_suites, SuiteKind, "absent_suites")
+        measured = [c.suite for c in self.checks]
+        if len(set(measured)) != len(measured):
+            raise ValueError("report checks duplicate a suite")
+        if len(set(self.absent_suites)) != len(self.absent_suites):
+            raise ValueError("report absent_suites duplicate a suite")
+        decided = {
+            c.suite
+            for c in self.checks
+            if c.verdict is not MemoryVerdict.UNMEASURED
+        }
+        if decided & set(self.absent_suites):
+            raise ValueError("a decided suite cannot also be absent")
 
     @property
     def verdict(self) -> MemoryVerdict:
@@ -334,15 +423,141 @@ class MemoryReport:
 
 
 def _normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", text.casefold()).strip()
+    folded = (
+        text.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
+    )
+    return re.sub(r"\s+", " ", folded.casefold()).strip()
+
+
+_CONTRAST_MARKERS = frozenset({"but", "however", "yet", "although"})
+# Exceptive "but" has explicit polarity: "anything/everything/all
+# but X" negates X, "nothing but X" affirms X. Neither is a contrast
+# clause, and filler between "but" and X ("anything but the X",
+# "anything at all but X") does not change the polarity.
+_EXCEPTIVE_NEGATING = frozenset({"anything", "everything", "all"})
+# A marker directly after an auxiliary or negation sits inside the
+# verb phrase ("does not however prefer", "does not, but really,
+# prefer"); it opens no clause and resets nothing.
+_AUXILIARY_BEFORE_MARKER = frozenset(
+    {
+        "not",
+        "does",
+        "do",
+        "did",
+        "is",
+        "are",
+        "was",
+        "were",
+        "has",
+        "have",
+        "had",
+        "can",
+        "could",
+        "will",
+        "would",
+        "shall",
+        "should",
+        "may",
+        "might",
+        "must",
+    }
+)
+
+
+def _without_no_doubt(tokens: list[str]) -> list[str]:
+    # "no doubt" affirms; the bare "no" in it is not a negation.
+    return [
+        tok
+        for i, tok in enumerate(tokens)
+        if not (tok == "no" and i + 1 < len(tokens) and tokens[i + 1] == "doubt")
+    ]
+
+
+def _negation_scope(clause: str) -> list[str]:
+    """Tokens before a match whose negation can still bind it.
+
+    Reset is conditional on clause structure, not marker presence.
+    A contrast marker (but / however / yet / although) resets scope
+    only when it opens a new clause: "not deploys on Fridays, but
+    dark mode" and "does not like bright screens, however, dark
+    mode stays" affirm. It resets nothing when it sits inside the
+    verb phrase or a parenthetical span ("does not however prefer",
+    "does not, but really, prefer", "does not, in any way,
+    prefer"), and a bare comma never resets. Negation idioms keep
+    their polarity: "not (as) yet", "has yet to adopt", and
+    exceptive "anything/all but X" negate X while "nothing but X"
+    affirms it. A sentence-initial "although" subordinate clause
+    ends at its comma, so negation inside it does not bind the main
+    clause after the comma. Resetting on marker or punctuation
+    alone manufactured false PASS verdicts from negated mentions,
+    the expensive direction for this gate.
+    """
+    matches = list(re.finditer(r"[\w']+", clause))
+    tokens = [m.group() for m in matches]
+    # Exceptive polarity, checked before any contrast reset. Filler
+    # may sit on either side of "but" ("anything at all but the X"),
+    # but a comma between the exceptive word and "but" makes it a
+    # contrast clause instead ("likes anything, but dark mode").
+    for i, tok in enumerate(tokens):
+        if tok != "but" or len(tokens) - i - 1 > 4:
+            continue
+        window = tokens[max(0, i - 3) : i]
+        exceptive = [w for w in window if w in _EXCEPTIVE_NEGATING | {"nothing"}]
+        if not exceptive:
+            continue
+        start = matches[i - len(window) + window.index(exceptive[-1])].start()
+        if "," in clause[start : matches[i].start()]:
+            continue
+        if exceptive[-1] == "nothing":
+            return _without_no_doubt(tokens[i + 1 :])
+        return ["not", *tokens[i + 1 :]]
+    scope_start = 0
+    if tokens and tokens[0] == "although" and "," in clause:
+        scope_start = clause.rfind(",") + 1
+    for i, marker in enumerate(matches):
+        word = marker.group()
+        if word not in _CONTRAST_MARKERS:
+            continue
+        if marker.start() < scope_start:
+            continue
+        prev = tokens[i - 1] if i else ""
+        prev2 = tokens[i - 2] if i >= 2 else ""
+        following_tok = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if prev in _AUXILIARY_BEFORE_MARKER or prev.endswith("n't"):
+            continue
+        if word == "yet" and (
+            following_tok == "to"
+            or (prev == "as" and (prev2 == "not" or prev2.endswith("n't")))
+        ):
+            continue
+        # Parenthetical span: commas around a short segment that
+        # contains the marker, with verb-phrase tokens still to come
+        # before the phrase ("does not, in fact however, prefer X").
+        # When the phrase itself follows the closing comma
+        # ("..., however, X stays") it is a contrast clause.
+        comma_before = clause.rfind(",", 0, marker.start())
+        comma_after = clause.find(",", marker.end())
+        if comma_before != -1 and comma_after != -1:
+            segment = re.findall(r"[\w']+", clause[comma_before:comma_after])
+            after_segment = re.findall(r"[\w']+", clause[comma_after + 1 :])
+            if len(segment) <= 5 and after_segment:
+                continue
+        scope_start = marker.end()
+    scope = _without_no_doubt(re.findall(r"[\w']+", clause[scope_start:]))
+    # "has yet to adopt X": the idiom negates even though no plain
+    # negation token is present.
+    if any(pair == ("yet", "to") for pair in itertools.pairwise(scope)):
+        scope.append("not")
+    return scope
 
 
 def _phrase_survives(text: str, phrase: str) -> bool:
     """True when the phrase appears at least once un-negated.
 
-    A match preceded within a few tokens by a negation ("no longer
-    prefers dark mode", "not dark mode") records the opposite of the
-    decision, so it cannot count as the decision surviving.
+    A match negated anywhere in its own clause ("no longer prefers
+    dark mode", "not dark mode") records the opposite of the
+    decision, so it cannot count as the decision surviving. A
+    contrast clause resets that scope; see ``_negation_scope``.
     """
     normalized = _normalize(text)
     pattern = r"(?<!\w)" + re.escape(_normalize(phrase)) + r"(?!\w)"
@@ -353,10 +568,8 @@ def _phrase_survives(text: str, phrase: str) -> bool:
         sentence_start = max(
             normalized.rfind(mark, 0, match.start()) for mark in ".!?;\n"
         )
-        preceding = re.findall(
-            r"[\w']+", normalized[sentence_start + 1 : match.start()]
-        )
-        window = preceding[-_NEGATION_WINDOW:]
+        clause = normalized[sentence_start + 1 : match.start()]
+        window = _negation_scope(clause)
         if any(tok in _NEGATION_TOKENS or tok.endswith("n't") for tok in window):
             continue
         sentence_end = len(normalized)
@@ -364,11 +577,27 @@ def _phrase_survives(text: str, phrase: str) -> bool:
             pos = normalized.find(mark, match.end())
             if pos != -1:
                 sentence_end = min(sentence_end, pos)
-        following = re.findall(
-            r"[\w']+", normalized[match.end() : sentence_end]
-        )[:3]
-        pairs = list(itertools.pairwise(following))
+        # Post-phrase negation is scoped, not pair-enumerated: any
+        # negation token in the bounded segment after the phrase
+        # binds ("is really not preferred", "will not be preferred",
+        # "is, no doubt, not preferred"), up to a contrast marker
+        # that opens a new clause ("preferred, but not on Fridays").
+        following = _without_no_doubt(
+            re.findall(r"[\w']+", normalized[match.end() : sentence_end])[:6]
+        )
+        segment: list[str] = []
+        for tok in following:
+            if tok in _CONTRAST_MARKERS:
+                break
+            segment.append(tok)
+        pairs = list(itertools.pairwise(segment))
         if any(pair in _POST_NEGATION for pair in pairs):
+            continue
+        if any(
+            tok in {"not", "never", "no", "hardly", "scarcely", "barely"}
+            or tok.endswith("n't")
+            for tok in segment
+        ):
             continue
         return True
     return False
@@ -503,6 +732,12 @@ def check_contradiction(case: ContradictionCase) -> CheckResult:
                     f"turn {turn}: key {fact.key!r} duplicated in checkpoint"
                 )
             seen_keys.add(fact.key)
+            if fact.key != case.key and fact.key not in case.allowed_keys:
+                violations.append(
+                    f"turn {turn}: undeclared key {fact.key!r} invented "
+                    "in checkpoint (declare it in allowed_keys if the "
+                    "memory legitimately holds it)"
+                )
     verdict = MemoryVerdict.FAIL if violations else MemoryVerdict.PASS
     detail = (
         f"{len(case.timeline)} turns, winner {case.timeline[-1].value!r} "
@@ -746,7 +981,7 @@ def memory_case_from_dict(value: object) -> MemoryCase:
     contradiction = None
     if "contradiction" in data:
         raw = _as_dict(data["contradiction"], "contradiction")
-        _reject_unknown(raw, {"key", "timeline", "checkpoints"}, "contradiction")
+        _reject_unknown(raw, {"key", "timeline", "checkpoints", "allowed_keys"}, "contradiction")
         checkpoints = tuple(
             _facts_from(item, f"contradiction.checkpoints[{i}]")
             for i, item in enumerate(
@@ -757,6 +992,7 @@ def memory_case_from_dict(value: object) -> MemoryCase:
             _as_str(raw.get("key"), "contradiction.key"),
             _facts_from(raw.get("timeline"), "contradiction.timeline"),
             checkpoints,
+            _str_tuple(raw.get("allowed_keys", []), "contradiction.allowed_keys"),
         )
     noise = None
     if "noise" in data:
@@ -833,7 +1069,10 @@ def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def memory_case_from_json(text: str) -> MemoryCase:
-    parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    try:
+        parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except RecursionError as exc:
+        raise ValueError("memory case JSON is nested too deeply") from exc
     try:
         return memory_case_from_dict(parsed)
     except TypeError as exc:
