@@ -766,6 +766,34 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "decoding_flip_rate": MetricSpec(
+            name="decoding_flip_rate",
+            kind=MetricKind.HARD,
+            phenomenon="share of repeated runs of one task under one "
+            "decoding policy whose verdict disagrees with the modal "
+            "verdict (arena#63); agreement is its complement",
+            assumptions=(
+                _a(
+                    "Each recording is one genuine run of the named task "
+                    "under the named decoding policy; provenance rests on "
+                    "the operator, as with every replay surface",
+                    "a cell mixes runs from two serving configs under one "
+                    "policy label",
+                ),
+                _a(
+                    "A cell below the minimum run count is unmeasured and "
+                    "cannot pass the gate; one run always agrees with "
+                    "itself",
+                    "a single-run cell is quoted as flip rate 0",
+                ),
+                _a(
+                    "The modal verdict is unique; a tie has no stable "
+                    "answer and fails the gate rather than picking a "
+                    "winner",
+                    "a tied cell reports a modal verdict",
+                ),
+            ),
+        ),
         "simpson_stratum_rate": MetricSpec(
             name="simpson_stratum_rate",
             kind=MetricKind.HARD,

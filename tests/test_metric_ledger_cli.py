@@ -483,6 +483,31 @@ def test_depth_flags_unbacked_breakpoint(monkeypatch, capsys):
     )
 
 
+def test_decoding_scans_flip_rate(monkeypatch, capsys):
+    # Arena#63: flip rate is a proportion over recorded verdicts, a
+    # HARD ledger entry; agreement is its complement. Every numeric
+    # line is declared below.
+    code, out, _ = _run(
+        ["decoding", "--runs", _examples("decoding-runs.json"),
+         "--model", "scripted-example"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0
+    assert "Metric ledger (decoding): 1/1 metrics clean" in out
+    assert "decoding_flip_rate" in out
+    _assert_stdout_covered(
+        out,
+        "decoding",
+        [
+            (r"^  \S+: measured \d+/\d+ mean_flip=", "decoding_flip_rate",
+             "per-policy mean flip"),
+            (r"^  \S+ under \S+: n=\d+ ", "decoding_flip_rate", "per-cell flip"),
+            (r"^  ! flip rate <=", "decoding_flip_rate", "gate thresholds"),
+        ],
+    )
+
+
 def test_simpson_json_carries_ledger(monkeypatch, capsys, tmp_path):
     path = _write_json(STABLE_SLICES)
     report = str(tmp_path / "simpson.json")
@@ -2604,6 +2629,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("diverge", None): "test_diverge_json_carries_ledger",
     ("perturb", None): "test_perturb_flags_unbacked_stability",
     ("depth", None): "test_depth_flags_unbacked_breakpoint",
+    ("decoding", None): "test_decoding_scans_flip_rate",
     ("ship", None): "test_ship_json_carries_ledger",
     ("register-design", None): "test_register_design_scans_nothing_numeric",
     ("prespec", None): "test_prespec_scans_review_gate",

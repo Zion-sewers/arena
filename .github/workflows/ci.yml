@@ -72,6 +72,8 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.expected_cost_demo
       - name: Expected-cost CLI (recorded run within declared budget)
         run: agenteval-bench cost --events examples/cost-run.json --budget 3.0
+      - name: Decoding-stability demo (stable grid PASS, flipping policy FAIL, wrong majority FAIL, single run UNMEASURED, cascade recovery)
+        run: PYTHONPATH=src python -m agenteval_bench.decoding_stability_demo
       - name: Perturbation-stability demo (clean / light / adversarial; robust STABLE, naive UNSTABLE on the drop, fragile UNSTABLE on light)
         run: PYTHONPATH=src python -m agenteval_bench.perturbation_demo
       - name: Trace-coherence demo (coherent+faithful PASS, unfaithful FAIL, unprobed UNMEASURED)

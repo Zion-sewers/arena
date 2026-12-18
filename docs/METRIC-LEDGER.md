@@ -144,6 +144,7 @@ tables print together in `run` and `decide` for this reason.
 | `calibration_gap` | soft | UNBACKED (flagged) | Per-bin mean judge confidence minus the Wilson lower bound of measured agreement (ECE is a different aggregate and has its own entry) |
 | `perturbation_stability` | soft | UNBACKED (flagged) | Whether the agent's verdict survives input perturbation |
 | `depth_breakpoint` | soft | UNBACKED (flagged) | Complexity level where fitted step-validity leaves the calibration band, plus degradation slope |
+| `decoding_flip_rate` | hard | — | Share of repeated runs disagreeing with the modal verdict per (task, decoding policy); agreement is its complement (arena#63) |
 | `valid_transition_rate` | soft | UNBACKED (flagged) | Share of trace steps a rubric judge grades as following predecessors (arena#62) |
 | `step_to_goal_relevance_rate` | soft | UNBACKED (flagged) | Share of trace steps a rubric judge grades as moving toward the goal (arena#62) |
 | `assumption_preservation_rate` | soft | UNBACKED (flagged) | Share of declared assumptions still referenced and never negated, by token overlap (arena#62) |
