@@ -1,0 +1,402 @@
+[
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "greedy"
+    },
+    "run_id": "run-0",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "greedy"
+    },
+    "run_id": "run-1",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "greedy"
+    },
+    "run_id": "run-2",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "greedy"
+    },
+    "run_id": "run-3",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "greedy"
+    },
+    "run_id": "run-4",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.3
+    },
+    "run_id": "run-0",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.3
+    },
+    "run_id": "run-1",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.3
+    },
+    "run_id": "run-2",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.3
+    },
+    "run_id": "run-3",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.3
+    },
+    "run_id": "run-4",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.7
+    },
+    "run_id": "run-0",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.7
+    },
+    "run_id": "run-1",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.7
+    },
+    "run_id": "run-2",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.7
+    },
+    "run_id": "run-3",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "temperature",
+      "temperature": 0.7
+    },
+    "run_id": "run-4",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "beam",
+      "beam_width": 4
+    },
+    "run_id": "run-0",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "beam",
+      "beam_width": 4
+    },
+    "run_id": "run-1",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "beam",
+      "beam_width": 4
+    },
+    "run_id": "run-2",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "beam",
+      "beam_width": 4
+    },
+    "run_id": "run-3",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "beam",
+      "beam_width": 4
+    },
+    "run_id": "run-4",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "self_consistency",
+      "samples": 5,
+      "temperature": 0.7
+    },
+    "run_id": "run-0",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "self_consistency",
+      "samples": 5,
+      "temperature": 0.7
+    },
+    "run_id": "run-1",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "self_consistency",
+      "samples": 5,
+      "temperature": 0.7
+    },
+    "run_id": "run-2",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "self_consistency",
+      "samples": 5,
+      "temperature": 0.7
+    },
+    "run_id": "run-3",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  },
+  {
+    "task_id": "route-1",
+    "policy": {
+      "kind": "self_consistency",
+      "samples": 5,
+      "temperature": 0.7
+    },
+    "run_id": "run-4",
+    "verdict": "approve",
+    "steps": [
+      "read the request",
+      "check the limit",
+      "decide"
+    ],
+    "hops": 3,
+    "gold_verdict": "approve"
+  }
+]
