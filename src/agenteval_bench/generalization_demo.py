@@ -44,6 +44,7 @@ MARGIN_JUDGE = LearnedComponent(
         sample_size=4000,
         delta=0.05,
         distribution=DIST,
+       evidence_ref="train-run-fixture",
         margin=0.25,
         empirical_margin_loss=0.08,
         rademacher=0.012,
@@ -76,6 +77,7 @@ def main() -> int:
             sample_size=100000,
             delta=0.05,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.02,
             log_class_size=5.0,
         ),
@@ -106,6 +108,7 @@ def main() -> int:
             sample_size=50,
             delta=0.05,
             distribution=DIST,
+           evidence_ref="train-run-fixture",
             empirical_error=0.0,
             vc_dimension=500,
         ),
@@ -122,9 +125,9 @@ def main() -> int:
         evaluate_component(deterministic).status == "not_learned",
         "deterministic scorer is NOT_LEARNED, never UNVERIFIED",
     )
-    _expect(not audit_components([]).gate_passed, "empty audit does not pass")
+    _expect(not audit_components([], DIST).gate_passed, "empty audit does not pass")
     _expect(
-        not audit_components([deterministic]).gate_passed,
+        not audit_components([deterministic], DIST).gate_passed,
         "deterministic-only audit does not pass",
     )
 
