@@ -189,8 +189,17 @@ def _suite_to_yaml_dict(suite: EvalSuite) -> dict[str, Any]:
             data["dimension"] = case.dimension
         if case.cost is not None:
             data["cost"] = case.cost
+        # Evaluator declarations round-trip (arena#69): an emitted
+        # suite must not strip them, or it would fail the authoring
+        # gate its source suite passed.
+        if case.failure_mode is not None:
+            data["failure_mode"] = case.failure_mode.value
+        if case.evaluator is not None:
+            data["evaluator"] = case.evaluator.value
+        if case.evaluator_justification is not None:
+            data["justification"] = case.evaluator_justification
         cases.append(data)
-    return {
+    suite_data: dict[str, Any] = {
         "name": suite.name,
         "version": suite.version,
         "cost_bound": {
@@ -199,6 +208,11 @@ def _suite_to_yaml_dict(suite: EvalSuite) -> dict[str, Any]:
         },
         "cases": cases,
     }
+    if not suite.require_failure_mode:
+        suite_data["require_failure_mode"] = False
+    if suite.evaluator_matrix_path is not None:
+        suite_data["evaluator_matrix"] = suite.evaluator_matrix_path
+    return suite_data
 
 
 def cmd_run(args: list[str]) -> int:
