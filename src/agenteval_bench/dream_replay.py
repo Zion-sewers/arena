@@ -40,9 +40,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from enum import Enum
 from types import MappingProxyType
 
@@ -102,6 +103,29 @@ def _positive_int(value: int, field_name: str) -> int:
     return value
 
 
+def canonical_cause_key(value: str) -> str:
+    """Canonical cause identity: case, spacing, separators normalized.
+
+    ``Stale Schema``, ``stale_schema`` and ``stale-schema`` are one
+    cause. Synonyms are still distinct keys; the plan's declared
+    cause registry is what commits cause identity before diffs exist.
+    """
+    _non_empty(value, "cause_key")
+    canon = re.sub(r"[-_\s]+", "-", value.strip().lower()).strip("-")
+    if not canon:
+        raise ValueError(f"cause_key has no canonical form: {value!r}")
+    return canon
+
+
+@dataclass(frozen=True)
+class DreamPromptView:
+    """What a fresh agent sees: the prompt, never the original answer."""
+
+    answer_id: str
+    agent_id: str
+    prompt: str
+
+
 @dataclass(frozen=True)
 class DreamHistoricalAnswer:
     """One recorded historical answer in the replay population."""
@@ -119,20 +143,32 @@ class DreamHistoricalAnswer:
         _non_empty(self.original_answer, "original_answer")
         _non_empty(self.recorded_at, "recorded_at")
         try:
-            date.fromisoformat(self.recorded_at[:10])
+            if "T" in self.recorded_at:
+                datetime.fromisoformat(self.recorded_at)
+            else:
+                date.fromisoformat(self.recorded_at)
         except ValueError:
             raise ValueError(
-                f"recorded_at must start with an ISO date, got {self.recorded_at!r}"
+                f"recorded_at must be an ISO date or datetime, "
+                f"got {self.recorded_at!r}"
             ) from None
 
 
 @dataclass(frozen=True)
 class DreamPlan:
-    """Declared sampling contract: size, cadence, seed, systemic bar."""
+    """Declared sampling contract: size, cadence, seed, systemic bar.
+
+    ``causes`` is the declared cause registry: every classification
+    and fix cause must be named here, in canonical form, before any
+    diff is classified. Splitting one systemic cause into per-agent
+    keys therefore requires declaring the split in the plan itself,
+    where a reader can see it.
+    """
 
     sample_size: int
     cadence_days: int
     seed: int
+    causes: tuple[str, ...]
     systemic_min_agents: int = 2
 
     def __post_init__(self) -> None:
@@ -146,6 +182,12 @@ class DreamPlan:
                 "systemic_min_agents must be at least 2: one agent cannot "
                 "prove a cause is systemic"
             )
+        if isinstance(self.causes, str) or not self.causes:
+            raise ValueError("causes registry must declare at least one cause")
+        canon = tuple(canonical_cause_key(c) for c in self.causes)
+        if len(set(canon)) != len(canon):
+            raise ValueError("causes registry has duplicate canonical causes")
+        object.__setattr__(self, "causes", canon)
 
 
 @dataclass(frozen=True)
@@ -180,7 +222,9 @@ class DreamClassification:
 
     def __post_init__(self) -> None:
         _non_empty(self.answer_id, "answer_id")
-        _non_empty(self.cause_key, "cause_key")
+        object.__setattr__(
+            self, "cause_key", canonical_cause_key(self.cause_key)
+        )
         _non_empty(self.evidence, "evidence")
         if not isinstance(self.kind, DreamDriftKind):
             raise TypeError(f"kind must be a DreamDriftKind, got {self.kind!r}")
@@ -211,11 +255,15 @@ class DreamFixProposal:
 
     def __post_init__(self) -> None:
         _non_empty(self.fix_id, "fix_id")
-        _non_empty(self.cause_key, "cause_key")
+        object.__setattr__(
+            self, "cause_key", canonical_cause_key(self.cause_key)
+        )
         _non_empty(self.summary, "summary")
         _non_empty(self.reference, "reference")
         if not isinstance(self.scope, DreamFixScope):
             raise TypeError(f"scope must be a DreamFixScope, got {self.scope!r}")
+        if isinstance(self.target_agents, str):
+            raise TypeError("target_agents must be a tuple of agent ids")
         targets = tuple(self.target_agents)
         object.__setattr__(self, "target_agents", targets)
         for target in targets:
@@ -250,6 +298,8 @@ class DreamReport:
     diffs: tuple[DreamDiff, ...]
     findings: tuple[str, ...]
     systemic_causes: tuple[str, ...]
+    population_digest: str = ""
+    plan_digest: str = ""
 
     @property
     def sampled(self) -> int:
@@ -314,6 +364,8 @@ class DreamCase:
     recomputations: tuple[DreamRecomputation, ...]
     classifications: tuple[DreamClassification, ...]
     fixes: tuple[DreamFixProposal, ...]
+    run_date: str | None = None
+    last_run_date: str | None = None
 
 
 def _allocation(strata_sizes: Mapping[str, int], sample_size: int) -> dict[str, int]:
@@ -356,7 +408,39 @@ def _allocation(strata_sizes: Mapping[str, int], sample_size: int) -> dict[str, 
     return alloc
 
 
-def systematic_sample(
+def population_digest(population: Sequence[DreamHistoricalAnswer]) -> str:
+    """sha256 over the canonical population; binds a report to its universe."""
+    rows = sorted(
+        (
+            r.answer_id,
+            r.agent_id,
+            r.prompt,
+            r.original_answer,
+            r.recorded_at,
+        )
+        for r in population
+    )
+    payload = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(payload.encode()).hexdigest()
+
+
+def plan_digest(plan: DreamPlan) -> str:
+    """sha256 over the declared plan, cause registry included."""
+    payload = json.dumps(
+        {
+            "sample_size": plan.sample_size,
+            "cadence_days": plan.cadence_days,
+            "seed": plan.seed,
+            "causes": list(plan.causes),
+            "systemic_min_agents": plan.systemic_min_agents,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(payload.encode()).hexdigest()
+
+
+def systematic_dream_sample(
     population: Sequence[DreamHistoricalAnswer], plan: DreamPlan
 ) -> tuple[DreamHistoricalAnswer, ...]:
     """Stratified systematic sample; a function of population and plan only.
@@ -417,6 +501,8 @@ def run_dream_replay(
     recomputations: Sequence[DreamRecomputation],
     classifications: Sequence[DreamClassification] = (),
     fixes: Sequence[DreamFixProposal] = (),
+    run_date: str | None = None,
+    last_run_date: str | None = None,
 ) -> DreamReport:
     """Diff the systematic sample against recorded recomputations.
 
@@ -427,7 +513,7 @@ def run_dream_replay(
     a systemic cause, fix-required cause with no covering fix) are
     findings that keep the verdict OPEN.
     """
-    sampled = systematic_sample(population, plan)
+    sampled = systematic_dream_sample(population, plan)
     sampled_ids = tuple(r.answer_id for r in sampled)
     census = bool(population) and plan.sample_size >= len(population)
     if not population:
@@ -441,6 +527,8 @@ def run_dream_replay(
             diffs=(),
             findings=("empty population: nothing sampled, nothing measured",),
             systemic_causes=(),
+            population_digest=population_digest(population),
+            plan_digest=plan_digest(plan),
         )
 
     by_id = {r.answer_id: r for r in sampled}
@@ -463,12 +551,24 @@ def run_dream_replay(
             )
         if entry.answer_id in classified:
             raise ValueError(f"duplicate classification for {entry.answer_id}")
+        if entry.cause_key not in plan.causes:
+            raise ValueError(
+                f"classification cause {entry.cause_key} is not in the "
+                "plan cause registry: declare causes before classifying"
+            )
         classified[entry.answer_id] = entry
 
     diffs: list[DreamDiff] = []
     findings: list[str] = []
     for record in sampled:
         recomp_item = recomp.get(record.answer_id)
+        if (
+            recomp_item is None or recomp_item.error is not None
+        ) and record.answer_id in classified:
+            raise ValueError(
+                f"classification for {record.answer_id} has no "
+                "recomputed answer to classify"
+            )
         if recomp_item is None:
             diffs.append(
                 DreamDiff(
@@ -545,10 +645,21 @@ def run_dream_replay(
         if fix.fix_id in fix_ids:
             raise ValueError(f"duplicate fix_id: {fix.fix_id}")
         fix_ids.add(fix.fix_id)
+        if fix.cause_key not in plan.causes:
+            raise ValueError(
+                f"fix {fix.fix_id} cause {fix.cause_key} is not in the "
+                "plan cause registry"
+            )
         if fix.cause_key not in cause_agents:
             raise ValueError(
                 f"fix {fix.fix_id} names unknown cause {fix.cause_key}: "
                 "fixes attach to classified causes only"
+            )
+        phantom = set(fix.target_agents) - {r.agent_id for r in population}
+        if phantom:
+            raise ValueError(
+                f"fix {fix.fix_id} targets agents not in the population: "
+                f"{sorted(phantom)}"
             )
         fixes_by_cause.setdefault(fix.cause_key, []).append(fix)
 
@@ -575,17 +686,24 @@ def run_dream_replay(
                     "with no shared fix covering every affected agent"
                 )
         elif cause_needs_fix[cause]:
-            covering = [
-                fix
-                for fix in cause_fixes
-                if affected <= set(fix.target_agents)
-            ]
-            if not covering:
+            covered: set[str] = set()
+            for fix in cause_fixes:
+                covered |= set(fix.target_agents)
+            if not affected <= covered:
                 findings.append(
                     f"cause {cause} affects {sorted(affected)} with no "
                     "fix covering the affected agent"
                 )
 
+    if run_date is not None and last_run_date is not None:
+        run_on = date.fromisoformat(run_date)
+        last_on = date.fromisoformat(last_run_date)
+        if run_on < dream_next_due(last_on, plan):
+            findings.append(
+                f"run date {run_date} is before the cadence due date "
+                f"{dream_next_due(last_on, plan).isoformat()}: "
+                "off-cadence runs do not close"
+            )
     return DreamReport(
         verdict=DreamVerdict.OPEN if findings else DreamVerdict.CLOSED,
         population_size=len(population),
@@ -594,13 +712,15 @@ def run_dream_replay(
         diffs=tuple(diffs),
         findings=tuple(findings),
         systemic_causes=systemic,
+        population_digest=population_digest(population),
+        plan_digest=plan_digest(plan),
     )
 
 
 def run_dream_replay_live(
     population: Sequence[DreamHistoricalAnswer],
     plan: DreamPlan,
-    recompute: Callable[[DreamHistoricalAnswer], str],
+    recompute: Callable[[DreamPromptView], str],
     classifications: Sequence[DreamClassification] = (),
     fixes: Sequence[DreamFixProposal] = (),
 ) -> DreamReport:
@@ -610,11 +730,16 @@ def run_dream_replay_live(
     (exception type only); it never crashes the run and never drops
     the sampled answer from the report.
     """
-    sampled = systematic_sample(population, plan)
+    sampled = systematic_dream_sample(population, plan)
     recomputations: list[DreamRecomputation] = []
     for record in sampled:
+        view = DreamPromptView(
+            answer_id=record.answer_id,
+            agent_id=record.agent_id,
+            prompt=record.prompt,
+        )
         try:
-            answer = recompute(record)
+            answer = recompute(view)
         except Exception as exc:  # noqa: BLE001 - recompute failure is a named finding, never dropped
             recomputations.append(
                 DreamRecomputation(
@@ -641,40 +766,52 @@ def run_dream_replay_live(
     )
 
 
-def audit_dream(
-    population: Sequence[DreamHistoricalAnswer],
-    plan: DreamPlan,
-    report: DreamReport,
-) -> DreamAudit:
-    """Recount: the report's sample must be the systematic selection."""
+def audit_dream(case: DreamCase, report: DreamReport) -> DreamAudit:
+    """Independent recount: recompute the report from the case inputs.
+
+    The audit binds verdict, diffs, findings, systemic causes, census,
+    and both digests to the declared population, plan, recomputations,
+    classifications, and fixes. A forged CLOSED report fails here.
+    """
+    expected = run_dream_case(case)
     findings: list[str] = []
-    expected = tuple(r.answer_id for r in systematic_sample(population, plan))
-    if report.sampled_ids != expected:
+    if report.sampled_ids != expected.sampled_ids:
         findings.append(
             "sampled_ids do not match the systematic selection for the "
             "declared plan: the sample was not drawn as declared"
         )
-    if report.population_size != len(population):
+    if report.population_size != expected.population_size:
         findings.append("population_size does not recount")
-    if tuple(d.answer_id for d in report.diffs) != report.sampled_ids:
-        findings.append("diffs do not cover exactly the sampled answers")
-    if report.verdict is DreamVerdict.CLOSED and report.findings:
-        findings.append("CLOSED verdict carries findings")
-    if report.verdict is DreamVerdict.CLOSED and report.unclassified_ids:
-        findings.append("CLOSED verdict carries unclassified diffs")
+    if report.population_digest != expected.population_digest:
+        findings.append("population_digest does not match the population")
+    if report.plan_digest != expected.plan_digest:
+        findings.append("plan_digest does not match the declared plan")
+    if report.census != expected.census:
+        findings.append("census flag does not recount")
+    if report.diffs != expected.diffs:
+        findings.append("diffs do not recount from the recomputations")
+    if report.systemic_causes != expected.systemic_causes:
+        findings.append("systemic causes do not recount")
+    if report.findings != expected.findings:
+        findings.append("findings do not recount")
+    if report.verdict is not expected.verdict:
+        findings.append(
+            f"verdict {report.verdict.value} does not recount: "
+            f"expected {expected.verdict.value}"
+        )
     return DreamAudit(ok=not findings, findings=tuple(findings))
 
 
-def next_due(last_run: date, plan: DreamPlan) -> date:
+def dream_next_due(last_run: date, plan: DreamPlan) -> date:
     """Next dream-state date under the declared cadence."""
     return last_run + timedelta(days=plan.cadence_days)
 
 
-def is_due(today: date, last_run: date | None, plan: DreamPlan) -> bool:
+def dream_is_due(today: date, last_run: date | None, plan: DreamPlan) -> bool:
     """True when the cadence says a dream run is owed."""
     if last_run is None:
         return True
-    return today >= next_due(last_run, plan)
+    return today >= dream_next_due(last_run, plan)
 
 
 def _exact_keys(obj: Mapping[str, object], keys: set[str], where: str) -> None:
@@ -710,22 +847,42 @@ def _as_int(value: object, where: str) -> int:
 
 def dream_case_from_json(text: str) -> DreamCase:
     """Strict case-file parse: exact keys, typed values, no coercion."""
-    raw = _as_obj(json.loads(text), "case")
+    def no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        obj: dict[str, object] = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON key: {key}")
+            obj[key] = value
+        return obj
+
+    raw = _as_obj(json.loads(text, object_pairs_hook=no_duplicates), "case")
     _exact_keys(
         raw,
-        {"plan", "population", "recomputations", "classifications", "fixes"},
+        {
+            "plan",
+            "population",
+            "recomputations",
+            "classifications",
+            "fixes",
+            "run_date",
+            "last_run_date",
+        },
         "case",
     )
     plan_raw = _as_obj(raw["plan"], "plan")
     _exact_keys(
         plan_raw,
-        {"sample_size", "cadence_days", "seed", "systemic_min_agents"},
+        {"sample_size", "cadence_days", "seed", "causes", "systemic_min_agents"},
         "plan",
     )
     plan = DreamPlan(
         sample_size=_as_int(plan_raw["sample_size"], "plan.sample_size"),
         cadence_days=_as_int(plan_raw["cadence_days"], "plan.cadence_days"),
         seed=_as_int(plan_raw["seed"], "plan.seed"),
+        causes=tuple(
+            _as_str(c, "plan.causes entry")
+            for c in _as_list(plan_raw["causes"], "plan.causes")
+        ),
         systemic_min_agents=_as_int(
             plan_raw["systemic_min_agents"], "plan.systemic_min_agents"
         ),
@@ -832,12 +989,20 @@ def dream_case_from_json(text: str) -> DreamCase:
                 reference=_as_str(obj["reference"], f"fixes[{i}].reference"),
             )
         )
+    run_date = raw["run_date"]
+    last_run_date = raw["last_run_date"]
     return DreamCase(
         plan=plan,
         population=tuple(population),
         recomputations=tuple(recomputations),
         classifications=tuple(classifications),
         fixes=tuple(fixes),
+        run_date=None if run_date is None else _as_str(run_date, "run_date"),
+        last_run_date=(
+            None
+            if last_run_date is None
+            else _as_str(last_run_date, "last_run_date")
+        ),
     )
 
 
@@ -848,4 +1013,6 @@ def run_dream_case(case: DreamCase) -> DreamReport:
         case.recomputations,
         case.classifications,
         case.fixes,
+        run_date=case.run_date,
+        last_run_date=case.last_run_date,
     )
