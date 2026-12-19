@@ -36,6 +36,7 @@ from agenteval_bench.dream_replay import (
 )
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "dream-replay.json"
+RUN_DATE = "2026-12-19"
 
 
 def _pop(agents: tuple[str, ...] = ("alpha", "beta", "gamma"), per: int = 4):
@@ -102,7 +103,7 @@ def test_sample_size_below_agent_count_is_refused() -> None:
 def test_census_when_sample_covers_population() -> None:
     pop = _pop(per=2)
     plan = _plan(sample_size=99)
-    report = run_dream_replay(pop, plan, _agreeing(pop, plan))
+    report = run_dream_replay(pop, plan, _agreeing(pop, plan), run_date=RUN_DATE)
     assert report.census is True
     assert report.sampled == len(pop)
     assert report.verdict is DreamVerdict.CLOSED
@@ -147,7 +148,7 @@ def test_unclassified_diff_cannot_close() -> None:
     recomps[0] = DreamRecomputation(
         answer_id=recomps[0].answer_id, recomputed_answer="something else"
     )
-    report = run_dream_replay(pop, plan, recomps)
+    report = run_dream_replay(pop, plan, recomps, run_date=RUN_DATE)
     assert report.verdict is DreamVerdict.OPEN
     assert report.unclassified_ids == (recomps[0].answer_id,)
     assert any("unclassified" in f for f in report.findings)
@@ -190,6 +191,7 @@ def test_world_moved_needs_evidence_not_a_fix() -> None:
                 evidence="fact revised after recording",
             )
         ],
+        run_date=RUN_DATE,
     )
     assert report.verdict is DreamVerdict.CLOSED
     assert report.count_by_kind(DreamDriftKind.WORLD_MOVED) == 1
@@ -203,7 +205,9 @@ def test_regression_without_fix_stays_open() -> None:
         answer_id=target.answer_id, recomputed_answer="degraded"
     )
     report = run_dream_replay(
-        pop, plan, recomps, classifications=[_regression(target.answer_id)]
+        pop, plan, recomps,
+        classifications=[_regression(target.answer_id)],
+        run_date=RUN_DATE,
     )
     assert report.verdict is DreamVerdict.OPEN
     assert any("no fix covering" in f for f in report.findings)
@@ -216,7 +220,7 @@ def test_missing_and_error_recomputations_block_closure() -> None:
     recomps[0] = DreamRecomputation(
         answer_id=recomps[0].answer_id, error="TimeoutError during recompute"
     )
-    report = run_dream_replay(pop, plan, recomps)
+    report = run_dream_replay(pop, plan, recomps, run_date=RUN_DATE)
     assert report.verdict is DreamVerdict.OPEN
     assert missing.answer_id in report.unclassified_ids
     assert recomps[0].answer_id in report.unclassified_ids
@@ -228,12 +232,14 @@ def test_live_recompute_exception_is_recorded_not_dropped() -> None:
     sampled = systematic_dream_sample(pop, plan)
     failing = sampled[0].answer_id
 
+    originals = {r.answer_id: r.original_answer for r in sampled}
+
     def recompute(record) -> str:
         if record.answer_id == failing:
             raise RuntimeError("secret detail must not leak")
-        return record.original_answer
+        return originals[record.answer_id]
 
-    report = run_dream_replay_live(pop, plan, recompute)
+    report = run_dream_replay_live(pop, plan, recompute, run_date=RUN_DATE)
     assert report.verdict is DreamVerdict.OPEN
     diff = next(d for d in report.diffs if d.answer_id == failing)
     assert diff.recompute_error == "RuntimeError during recompute"
@@ -241,7 +247,7 @@ def test_live_recompute_exception_is_recorded_not_dropped() -> None:
 
 
 def test_empty_population_is_unmeasured_never_closed() -> None:
-    report = run_dream_replay((), _plan(), ())
+    report = run_dream_replay((), _plan(), (), run_date=RUN_DATE)
     assert report.verdict is DreamVerdict.UNMEASURED
     assert report.disagreement_rate is None
 
@@ -255,7 +261,7 @@ def test_whitespace_only_difference_agrees() -> None:
         )
         for r in systematic_dream_sample(pop, plan)
     ]
-    report = run_dream_replay(pop, plan, recomps)
+    report = run_dream_replay(pop, plan, recomps, run_date=RUN_DATE)
     assert report.verdict is DreamVerdict.CLOSED
     assert report.disagreements == 0
 
@@ -278,7 +284,7 @@ def _systemic_case(fixes: list[DreamFixProposal]):
         for r in recomps
     ]
     classifications = [_regression(t.answer_id, "shared-cause") for t in targets]
-    return run_dream_replay(pop, plan, recomps, classifications, fixes)
+    return run_dream_replay(pop, plan, recomps, classifications, fixes, run_date=RUN_DATE)
 
 
 def test_systemic_cause_rejects_per_agent_patch() -> None:
@@ -363,7 +369,7 @@ def test_unsampled_recomputation_refused_as_cherry_pick() -> None:
         )
     ]
     with pytest.raises(ValueError, match="unsampled"):
-        run_dream_replay(pop, plan, recomps)
+        run_dream_replay(pop, plan, recomps, run_date=RUN_DATE)
 
 
 def test_classification_for_agreeing_answer_refused() -> None:
@@ -371,7 +377,9 @@ def test_classification_for_agreeing_answer_refused() -> None:
     recomps = _agreeing(pop, plan)
     with pytest.raises(ValueError, match="agreeing"):
         run_dream_replay(
-            pop, plan, recomps, classifications=[_regression(recomps[0].answer_id)]
+            pop, plan, recomps,
+            classifications=[_regression(recomps[0].answer_id)],
+            run_date=RUN_DATE,
         )
 
 
@@ -385,6 +393,7 @@ def test_fix_for_unknown_cause_refused() -> None:
             fixes=[
                 DreamFixProposal("f", "nope", DreamFixScope.SHARED, ("alpha", "beta"), "s", "PR #1")
             ],
+            run_date=RUN_DATE,
         )
 
 
@@ -441,7 +450,7 @@ def test_disagreement_rate_excludes_recompute_failures() -> None:
     recomps[1] = DreamRecomputation(
         answer_id=recomps[1].answer_id, recomputed_answer="drifted"
     )
-    report = run_dream_replay(pop, plan, recomps)
+    report = run_dream_replay(pop, plan, recomps, run_date=RUN_DATE)
     assert report.recompute_failures == 1
     assert report.disagreements == 1
     assert report.disagreement_rate == pytest.approx(1 / 5)
@@ -449,7 +458,7 @@ def test_disagreement_rate_excludes_recompute_failures() -> None:
 
 def test_all_recomputations_missing_reports_no_rate() -> None:
     pop, plan = _pop(), _plan()
-    report = run_dream_replay(pop, plan, ())
+    report = run_dream_replay(pop, plan, (), run_date=RUN_DATE)
     assert report.verdict is DreamVerdict.OPEN
     assert report.recompute_failures == plan.sample_size
     assert report.disagreement_rate is None
@@ -457,7 +466,7 @@ def test_all_recomputations_missing_reports_no_rate() -> None:
 
 def test_live_empty_answer_is_named_error_not_crash() -> None:
     pop, plan = _pop(), _plan()
-    report = run_dream_replay_live(pop, plan, lambda view: "")
+    report = run_dream_replay_live(pop, plan, lambda view: "", run_date=RUN_DATE)
     assert report.verdict is DreamVerdict.OPEN
     assert report.recompute_failures == plan.sample_size
     assert all(
@@ -482,7 +491,7 @@ def test_live_view_never_carries_original_answer() -> None:
         assert not hasattr(view, "original_answer")
         return "fresh answer"
 
-    run_dream_replay_live(pop, plan, recompute)
+    run_dream_replay_live(pop, plan, recompute, run_date=RUN_DATE)
     assert len(seen) == plan.sample_size
 
 
@@ -505,13 +514,14 @@ def test_cause_canonicalization_and_registry() -> None:
         _regression(targets[0].answer_id, "Shared Cause"),
         _regression(targets[1].answer_id, "shared_cause"),
     ]
-    report = run_dream_replay(pop, plan, recomps, classifications)
+    report = run_dream_replay(pop, plan, recomps, classifications, run_date=RUN_DATE)
     assert report.systemic_causes == ("shared-cause",)
     # Undeclared cause refused.
     with pytest.raises(ValueError, match="cause registry"):
         run_dream_replay(
             pop, plan, recomps,
             classifications=[_regression(targets[0].answer_id, "invented")],
+            run_date=RUN_DATE,
         )
 
 
@@ -544,6 +554,7 @@ def test_phantom_fix_target_refused() -> None:
                     ("alpha", "phantom"), "s", "PR #1",
                 )
             ],
+            run_date=RUN_DATE,
         )
 
 
@@ -565,7 +576,7 @@ def test_duplicate_json_keys_refused() -> None:
 def test_systemic_bar_above_agent_count_refused() -> None:
     pop = _pop()
     with pytest.raises(ValueError, match="systemic_min_agents"):
-        run_dream_replay(pop, _plan(systemic_min_agents=99), ())
+        run_dream_replay(pop, _plan(systemic_min_agents=99), (), run_date=RUN_DATE)
 
 
 def test_case_run_date_is_required() -> None:
@@ -579,3 +590,33 @@ def test_bad_run_date_is_named_error() -> None:
     case = dream_case_from_json(EXAMPLE.read_text(encoding="utf-8"))
     with pytest.raises(ValueError, match="run_date must be an ISO date"):
         run_dream_case(replace(case, run_date="garbage"))
+
+
+def test_single_agent_population_runs() -> None:
+    pop = _pop(agents=("solo",), per=4)
+    plan = _plan(sample_size=2)
+    report = run_dream_replay(
+        pop, plan, _agreeing(pop, plan), run_date=RUN_DATE
+    )
+    assert report.verdict is DreamVerdict.CLOSED
+    assert report.systemic_causes == ()
+
+
+def test_future_recorded_answers_do_not_close() -> None:
+    case = dream_case_from_json(EXAMPLE.read_text(encoding="utf-8"))
+    future = replace(
+        case,
+        population=tuple(
+            replace(r, recorded_at="2027-06-01") for r in case.population
+        ),
+    )
+    report = run_dream_case(future)
+    assert report.verdict is DreamVerdict.OPEN
+    assert any("future records" in f for f in report.findings)
+
+
+def test_fix_reference_must_be_checkable() -> None:
+    with pytest.raises(ValueError, match="checkable"):
+        DreamFixProposal(
+            "f", "c", DreamFixScope.SHARED, ("a", "b"), "s", "x"
+        )
