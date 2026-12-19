@@ -824,6 +824,63 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "causal_ablation_divergence": MetricSpec(
+            name="causal_ablation_divergence",
+            kind=MetricKind.HARD,
+            phenomenon="total variation distance between the output-label "
+            "distribution under real evidence and under blank or "
+            "random-domain evidence, prompt held identical, reported "
+            "per case on the causal axis and never collapsed with the "
+            "perceptual axis (arena#77)",
+            assumptions=(
+                _a(
+                    "Each recorded label is one genuine run under the "
+                    "named evidence condition with the identical prompt; "
+                    "provenance rests on the operator, as with every "
+                    "recorded surface",
+                    "labels from two prompts or two serving configs are "
+                    "filed under one case",
+                ),
+                _a(
+                    "Labels are canonicalized by the operator before "
+                    "recording; divergence over exact label strings is "
+                    "evidence of dependence on evidence, not proof of "
+                    "the internal mechanism and not answer correctness, "
+                    "which is gated elsewhere",
+                    "a divergence value is quoted as proof the model "
+                    "read the evidence or answered correctly",
+                ),
+                _a(
+                    "A case below the declared minimum sample count per "
+                    "condition is unmeasured and cannot pass; thresholds "
+                    "are declared per benchmark config, never defaulted",
+                    "a thin-sample case is quoted as divergence 0 or "
+                    "passes on an undeclared threshold",
+                ),
+            ),
+        ),
+        "causal_probe_error_rate": MetricSpec(
+            name="causal_probe_error_rate",
+            kind=MetricKind.HARD,
+            phenomenon="absent-element probe false-alarm rate and "
+            "present-element control miss rate, gated at the declared "
+            "ceiling on the causal axis (arena#77)",
+            assumptions=(
+                _a(
+                    "Probe ground truth (absent vs present) is declared "
+                    "by the operator and never shown to the runner; "
+                    "answer provenance rests on the operator",
+                    "a probe answer was recorded with ground truth "
+                    "visible to the responder",
+                ),
+                _a(
+                    "Missing absent probes, missing present controls, or "
+                    "unanswered probes are unmeasured and cannot pass; "
+                    "an always-absent responder fails the control gate",
+                    "an empty probe set is quoted as error rate 0",
+                ),
+            ),
+        ),
         "simpson_stratum_rate": MetricSpec(
             name="simpson_stratum_rate",
             kind=MetricKind.HARD,

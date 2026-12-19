@@ -1972,8 +1972,15 @@ def cmd_causal_grounding(args: list[str]) -> int:
     except (OSError, ValueError) as exc:
         print(f"Error: cannot grade causal-grounding case {case_path}: {exc}", file=sys.stderr)
         return 2
+    ledger_audit = audit_measured(
+        {
+            "causal_ablation_divergence": True,
+            "causal_probe_error_rate": True,
+        }
+    )
     result = {
         "report": report.to_dict(),
+        "metric_ledger": ledger_audit.to_dict(),
         "scope": (
             "perceptual and causal axes reported separately, never collapsed; "
             "divergence proves dependence, not answer correctness, which is "
@@ -2005,6 +2012,7 @@ def cmd_causal_grounding(args: list[str]) -> int:
         )
         for reason in report.probes.reasons:
             print(f"  ! {reason}")
+        print(ledger_audit.summary("causal-grounding"))
     if out:
         try:
             with open(out, "w", encoding="utf-8") as f:

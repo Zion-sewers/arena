@@ -533,6 +533,32 @@ def test_partition_boundary_scans_boundary_rate(monkeypatch, capsys):
     )
 
 
+def test_causal_grounding_scans_divergence_and_probe_rates(monkeypatch, capsys):
+    # Arena#77: ablation divergence and probe error rates are exact
+    # proportions over recorded labels and answers, HARD ledger
+    # entries. Every numeric line is declared below.
+    code, out, _ = _run(
+        ["causal-grounding", "--case",
+         _examples("causal-grounding-case.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0
+    assert "Metric ledger (causal-grounding): 2/2 metrics clean" in out
+    assert "causal_ablation_divergence" in out
+    assert "causal_probe_error_rate" in out
+    _assert_stdout_covered(
+        out,
+        "causal-grounding",
+        [
+            (r"^  \S+: perceptual=\S+ ablation=\S+ divergence_blank=",
+             "causal_ablation_divergence", "per-case ablation divergence"),
+            (r"^  probes: \S+ false_alarm_rate=",
+             "causal_probe_error_rate", "probe false-alarm and miss rates"),
+        ],
+    )
+
+
 def test_simpson_json_carries_ledger(monkeypatch, capsys, tmp_path):
     path = _write_json(STABLE_SLICES)
     report = str(tmp_path / "simpson.json")
@@ -2932,6 +2958,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("depth", None): "test_depth_flags_unbacked_breakpoint",
     ("decoding", None): "test_decoding_scans_flip_rate",
     ("partition-boundary", None): "test_partition_boundary_scans_boundary_rate",
+    ("causal-grounding", None): "test_causal_grounding_scans_divergence_and_probe_rates",
     ("ship", None): "test_ship_json_carries_ledger",
     ("register-design", None): "test_register_design_scans_nothing_numeric",
     ("prespec", None): "test_prespec_scans_review_gate",
