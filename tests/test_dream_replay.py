@@ -560,3 +560,22 @@ def test_duplicate_json_keys_refused() -> None:
     dup = text.replace('"plan":', '"plan": {}, "plan":', 1)
     with pytest.raises(ValueError, match="duplicate JSON key"):
         dream_case_from_json(dup)
+
+
+def test_systemic_bar_above_agent_count_refused() -> None:
+    pop = _pop()
+    with pytest.raises(ValueError, match="systemic_min_agents"):
+        run_dream_replay(pop, _plan(systemic_min_agents=99), ())
+
+
+def test_case_run_date_is_required() -> None:
+    doc = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    doc["run_date"] = None
+    with pytest.raises(TypeError, match="run_date"):
+        dream_case_from_json(json.dumps(doc))
+
+
+def test_bad_run_date_is_named_error() -> None:
+    case = dream_case_from_json(EXAMPLE.read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="run_date must be an ISO date"):
+        run_dream_case(replace(case, run_date="garbage"))
