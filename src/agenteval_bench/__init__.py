@@ -271,6 +271,28 @@ from agenteval_bench.elicitation import (
     require_no_regression,
 )
 from agenteval_bench.engine import EvalRunner
+from agenteval_bench.error_gates import (
+    ErrorClass,
+    ErrorGateCase,
+    ErrorGateError,
+    Observation,
+    RegressionPack,
+    RunRecord,
+    SliceBudget,
+    evaluate_run,
+)
+from agenteval_bench.error_gates import (
+    Severity as ErrorSeverity,
+)
+from agenteval_bench.error_gates import (
+    Verdict as ErrorGateVerdict,
+)
+from agenteval_bench.error_gates import (
+    case_from_json as error_gates_case_from_json,
+)
+from agenteval_bench.error_gates import (
+    render_pack_summary as render_error_gates_summary,
+)
 from agenteval_bench.evaluator_matrix import (
     CaseEvaluatorVerdict,
     EscalationCondition,
@@ -707,6 +729,11 @@ __all__ = [
     "ElicitationPolicy",
     "Episode",
     "EpisodeKind",
+    "ErrorClass",
+    "ErrorGateCase",
+    "ErrorGateError",
+    "ErrorGateVerdict",
+    "ErrorSeverity",
     "EscalationCondition",
     "EscalationOutcome",
     "EscalationRule",
@@ -774,6 +801,7 @@ __all__ = [
     "MonitorScore",
     "NoiseCase",
     "NotDiverseError",
+    "Observation",
     "OverlapTier",
     "PCheckVerdict",
     "PConventionalCheck",
@@ -812,6 +840,7 @@ __all__ = [
     "Regime",
     "RegimeReport",
     "RegressionCycle",
+    "RegressionPack",
     "RegressionReport",
     "RejectedJudge",
     "ReportStatus",
@@ -832,6 +861,7 @@ __all__ = [
     "RubricKind",
     "RubricRequest",
     "RubricVerdict",
+    "RunRecord",
     "RunResult",
     "Rung",
     "RungResult",
@@ -857,6 +887,7 @@ __all__ = [
     "SingleAccuracyError",
     "SingleRegimeError",
     "SingleSampleError",
+    "SliceBudget",
     "SliceRisk",
     "SliceSummary",
     "StabilityOutcome",
@@ -986,6 +1017,7 @@ __all__ = [
     "dream_is_due",
     "dream_next_due",
     "emit_triple_inputs",
+    "error_gates_case_from_json",
     "evaluate_batch",
     "evaluate_battery",
     "evaluate_cascade",
@@ -994,6 +1026,7 @@ __all__ = [
     "evaluate_memory",
     "evaluate_probe",
     "evaluate_retrieval",
+    "evaluate_run",
     "evaluate_sensor",
     "evaluate_suite",
     "events_from_json",
@@ -1036,6 +1069,7 @@ __all__ = [
     "registry_from_json",
     "render_call_injection_summary",
     "render_contamination_summary",
+    "render_error_gates_summary",
     "render_ranked",
     "render_report_summary",
     "render_suite_summary",
