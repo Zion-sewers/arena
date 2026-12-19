@@ -17,6 +17,8 @@ jobs:
         uses: astral-sh/setup-uv@v7
       - name: Install dependencies
         run: uv pip install -e ".[dev]" --system
+      - name: Pytest
+        run: python -m pytest -q
       - name: Lint
         run: ruff check src/ tests/
       - name: Tiered pipeline (gate -> smoke -> expanded)
