@@ -76,6 +76,8 @@ jobs:
         run: agenteval-bench cost --events examples/cost-run.json --budget 3.0
       - name: Decoding-stability demo (stable grid PASS, flipping policy FAIL, wrong majority FAIL, single run UNMEASURED, cascade recovery)
         run: PYTHONPATH=src python -m agenteval_bench.decoding_stability_demo
+      - name: Causal-grounding demo (grounded PASS; prior-driven perceptual PASS causal FAIL; presence-only FAIL; two-factor pair refused; drift vs evidence-ignored; probe prior-override)
+        run: PYTHONPATH=src python -m agenteval_bench.causal_grounding_demo
       - name: Partition-boundary demo (headline hides boundary collapse; stratum tightening holds; leading regression investigates)
         run: PYTHONPATH=src python -m agenteval_bench.partition_boundary_demo
       - name: Perturbation-stability demo (clean / light / adversarial; robust STABLE, naive UNSTABLE on the drop, fragile UNSTABLE on light)
