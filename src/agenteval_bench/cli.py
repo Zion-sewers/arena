@@ -5138,6 +5138,71 @@ def cmd_final_state(args: list[str]) -> int:
     return 1
 
 
+def cmd_boundary_errors(args: list[str]) -> int:
+    """Boundary-error taxonomy + robustness budgets (arena#81).
+
+    Classifies recorded extraction spans into the boundary-error
+    taxonomy, gates (error-type, field) cells at severity-tiered
+    budgets, budgets per-field clean-to-noisy F1 drop under
+    semantic-preserving noise, and fails confident predictions on
+    information-destroying input. Exit 0 PASS, 1 FAIL or UNKNOWN,
+    2 bad input.
+    """
+    from agenteval_bench.boundary_errors import (
+        BoundaryError,
+        Verdict,
+        case_from_json,
+        evaluate_case,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: boundary-errors takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        report = evaluate_case(case)
+    except (OSError, BoundaryError) as e:
+        print(f"Error: cannot run boundary-errors case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"boundary_error_cell_pass_rate": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "boundary-errors",
+        "boundary_error_cell_pass_rate": report.cell_pass_rate,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(f"boundary_error_cell_pass_rate: {report.cell_pass_rate:.4f}")
+        print(ledger_audit.summary("boundary-errors"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
 def main() -> None:
     """Minimal CLI — full argparse/typer in v0.2."""
     args = sys.argv[1:]
@@ -5297,6 +5362,11 @@ def main() -> None:
         print("                                 2 UNMEASURED or bad input;")
         print("                                 failures attributed to the")
         print("                                 first failing ladder rung)")
+        print("       agenteval-bench boundary-errors --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; boundary taxonomy,")
+        print("                                 per-field robustness budgets)")
         print("       agenteval-bench final-state --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 all full_success,")
@@ -5398,6 +5468,8 @@ def main() -> None:
         sys.exit(cmd_ladder(rest))
     elif cmd == "final-state":
         sys.exit(cmd_final_state(rest))
+    elif cmd == "boundary-errors":
+        sys.exit(cmd_boundary_errors(rest))
     elif cmd == "snapshot":
         sys.exit(cmd_snapshot(rest))
     else:

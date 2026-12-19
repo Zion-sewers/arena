@@ -147,3 +147,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.final_state_demo
       - name: Final-state CLI (recorded case, both paths full_success)
         run: agenteval-bench final-state --case examples/final-state-case.json
+      - name: Boundary-error taxonomy demo (distribution, critical cell FAIL, drop budget, hallucination vs abstention)
+        run: PYTHONPATH=src python -m agenteval_bench.boundary_errors_demo
+      - name: Boundary-errors CLI (recorded case inside every cell and drop budget)
+        run: agenteval-bench boundary-errors --case examples/boundary-errors-case.json

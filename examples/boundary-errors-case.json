@@ -1,0 +1,1410 @@
+{
+  "fields": [
+    {
+      "critical": true,
+      "name": "invoice_number"
+    },
+    {
+      "critical": true,
+      "name": "price"
+    },
+    {
+      "name": "product_name"
+    }
+  ],
+  "runs": [
+    {
+      "condition": "clean",
+      "gold": [
+        {
+          "end": 10,
+          "field": "invoice_number",
+          "start": 0
+        },
+        {
+          "end": 30,
+          "field": "invoice_number",
+          "start": 20
+        },
+        {
+          "end": 50,
+          "field": "invoice_number",
+          "start": 40
+        },
+        {
+          "end": 70,
+          "field": "invoice_number",
+          "start": 60
+        },
+        {
+          "end": 90,
+          "field": "invoice_number",
+          "start": 80
+        },
+        {
+          "end": 110,
+          "field": "invoice_number",
+          "start": 100
+        },
+        {
+          "end": 130,
+          "field": "invoice_number",
+          "start": 120
+        },
+        {
+          "end": 150,
+          "field": "invoice_number",
+          "start": 140
+        },
+        {
+          "end": 170,
+          "field": "invoice_number",
+          "start": 160
+        },
+        {
+          "end": 190,
+          "field": "invoice_number",
+          "start": 180
+        },
+        {
+          "end": 210,
+          "field": "invoice_number",
+          "start": 200
+        },
+        {
+          "end": 230,
+          "field": "invoice_number",
+          "start": 220
+        },
+        {
+          "end": 250,
+          "field": "invoice_number",
+          "start": 240
+        },
+        {
+          "end": 270,
+          "field": "invoice_number",
+          "start": 260
+        },
+        {
+          "end": 290,
+          "field": "invoice_number",
+          "start": 280
+        },
+        {
+          "end": 310,
+          "field": "invoice_number",
+          "start": 300
+        },
+        {
+          "end": 330,
+          "field": "invoice_number",
+          "start": 320
+        },
+        {
+          "end": 350,
+          "field": "invoice_number",
+          "start": 340
+        },
+        {
+          "end": 370,
+          "field": "invoice_number",
+          "start": 360
+        },
+        {
+          "end": 390,
+          "field": "invoice_number",
+          "start": 380
+        },
+        {
+          "end": 1010,
+          "field": "price",
+          "start": 1000
+        },
+        {
+          "end": 1030,
+          "field": "price",
+          "start": 1020
+        },
+        {
+          "end": 1050,
+          "field": "price",
+          "start": 1040
+        },
+        {
+          "end": 1070,
+          "field": "price",
+          "start": 1060
+        },
+        {
+          "end": 1090,
+          "field": "price",
+          "start": 1080
+        },
+        {
+          "end": 1110,
+          "field": "price",
+          "start": 1100
+        },
+        {
+          "end": 1130,
+          "field": "price",
+          "start": 1120
+        },
+        {
+          "end": 1150,
+          "field": "price",
+          "start": 1140
+        },
+        {
+          "end": 1170,
+          "field": "price",
+          "start": 1160
+        },
+        {
+          "end": 1190,
+          "field": "price",
+          "start": 1180
+        },
+        {
+          "end": 1210,
+          "field": "price",
+          "start": 1200
+        },
+        {
+          "end": 1230,
+          "field": "price",
+          "start": 1220
+        },
+        {
+          "end": 1250,
+          "field": "price",
+          "start": 1240
+        },
+        {
+          "end": 1270,
+          "field": "price",
+          "start": 1260
+        },
+        {
+          "end": 1290,
+          "field": "price",
+          "start": 1280
+        },
+        {
+          "end": 1310,
+          "field": "price",
+          "start": 1300
+        },
+        {
+          "end": 1330,
+          "field": "price",
+          "start": 1320
+        },
+        {
+          "end": 1350,
+          "field": "price",
+          "start": 1340
+        },
+        {
+          "end": 1370,
+          "field": "price",
+          "start": 1360
+        },
+        {
+          "end": 1390,
+          "field": "price",
+          "start": 1380
+        },
+        {
+          "end": 2010,
+          "field": "product_name",
+          "start": 2000
+        },
+        {
+          "end": 2030,
+          "field": "product_name",
+          "start": 2020
+        },
+        {
+          "end": 2050,
+          "field": "product_name",
+          "start": 2040
+        },
+        {
+          "end": 2070,
+          "field": "product_name",
+          "start": 2060
+        },
+        {
+          "end": 2090,
+          "field": "product_name",
+          "start": 2080
+        },
+        {
+          "end": 2110,
+          "field": "product_name",
+          "start": 2100
+        },
+        {
+          "end": 2130,
+          "field": "product_name",
+          "start": 2120
+        },
+        {
+          "end": 2150,
+          "field": "product_name",
+          "start": 2140
+        },
+        {
+          "end": 2170,
+          "field": "product_name",
+          "start": 2160
+        },
+        {
+          "end": 2190,
+          "field": "product_name",
+          "start": 2180
+        },
+        {
+          "end": 2210,
+          "field": "product_name",
+          "start": 2200
+        },
+        {
+          "end": 2230,
+          "field": "product_name",
+          "start": 2220
+        },
+        {
+          "end": 2250,
+          "field": "product_name",
+          "start": 2240
+        },
+        {
+          "end": 2270,
+          "field": "product_name",
+          "start": 2260
+        },
+        {
+          "end": 2290,
+          "field": "product_name",
+          "start": 2280
+        },
+        {
+          "end": 2310,
+          "field": "product_name",
+          "start": 2300
+        },
+        {
+          "end": 2330,
+          "field": "product_name",
+          "start": 2320
+        },
+        {
+          "end": 2350,
+          "field": "product_name",
+          "start": 2340
+        },
+        {
+          "end": 2370,
+          "field": "product_name",
+          "start": 2360
+        },
+        {
+          "end": 2390,
+          "field": "product_name",
+          "start": 2380
+        }
+      ],
+      "predicted": [
+        {
+          "confidence": 0.95,
+          "end": 10,
+          "field": "invoice_number",
+          "start": 0
+        },
+        {
+          "confidence": 0.95,
+          "end": 30,
+          "field": "invoice_number",
+          "start": 20
+        },
+        {
+          "confidence": 0.95,
+          "end": 50,
+          "field": "invoice_number",
+          "start": 40
+        },
+        {
+          "confidence": 0.95,
+          "end": 70,
+          "field": "invoice_number",
+          "start": 60
+        },
+        {
+          "confidence": 0.95,
+          "end": 90,
+          "field": "invoice_number",
+          "start": 80
+        },
+        {
+          "confidence": 0.95,
+          "end": 110,
+          "field": "invoice_number",
+          "start": 100
+        },
+        {
+          "confidence": 0.95,
+          "end": 130,
+          "field": "invoice_number",
+          "start": 120
+        },
+        {
+          "confidence": 0.95,
+          "end": 150,
+          "field": "invoice_number",
+          "start": 140
+        },
+        {
+          "confidence": 0.95,
+          "end": 170,
+          "field": "invoice_number",
+          "start": 160
+        },
+        {
+          "confidence": 0.95,
+          "end": 190,
+          "field": "invoice_number",
+          "start": 180
+        },
+        {
+          "confidence": 0.95,
+          "end": 210,
+          "field": "invoice_number",
+          "start": 200
+        },
+        {
+          "confidence": 0.95,
+          "end": 230,
+          "field": "invoice_number",
+          "start": 220
+        },
+        {
+          "confidence": 0.95,
+          "end": 250,
+          "field": "invoice_number",
+          "start": 240
+        },
+        {
+          "confidence": 0.95,
+          "end": 270,
+          "field": "invoice_number",
+          "start": 260
+        },
+        {
+          "confidence": 0.95,
+          "end": 290,
+          "field": "invoice_number",
+          "start": 280
+        },
+        {
+          "confidence": 0.95,
+          "end": 310,
+          "field": "invoice_number",
+          "start": 300
+        },
+        {
+          "confidence": 0.95,
+          "end": 330,
+          "field": "invoice_number",
+          "start": 320
+        },
+        {
+          "confidence": 0.95,
+          "end": 350,
+          "field": "invoice_number",
+          "start": 340
+        },
+        {
+          "confidence": 0.95,
+          "end": 370,
+          "field": "invoice_number",
+          "start": 360
+        },
+        {
+          "confidence": 0.95,
+          "end": 390,
+          "field": "invoice_number",
+          "start": 380
+        },
+        {
+          "confidence": 0.95,
+          "end": 1010,
+          "field": "price",
+          "start": 1000
+        },
+        {
+          "confidence": 0.95,
+          "end": 1030,
+          "field": "price",
+          "start": 1020
+        },
+        {
+          "confidence": 0.95,
+          "end": 1050,
+          "field": "price",
+          "start": 1040
+        },
+        {
+          "confidence": 0.95,
+          "end": 1070,
+          "field": "price",
+          "start": 1060
+        },
+        {
+          "confidence": 0.95,
+          "end": 1090,
+          "field": "price",
+          "start": 1080
+        },
+        {
+          "confidence": 0.95,
+          "end": 1110,
+          "field": "price",
+          "start": 1100
+        },
+        {
+          "confidence": 0.95,
+          "end": 1130,
+          "field": "price",
+          "start": 1120
+        },
+        {
+          "confidence": 0.95,
+          "end": 1150,
+          "field": "price",
+          "start": 1140
+        },
+        {
+          "confidence": 0.95,
+          "end": 1170,
+          "field": "price",
+          "start": 1160
+        },
+        {
+          "confidence": 0.95,
+          "end": 1190,
+          "field": "price",
+          "start": 1180
+        },
+        {
+          "confidence": 0.95,
+          "end": 1210,
+          "field": "price",
+          "start": 1200
+        },
+        {
+          "confidence": 0.95,
+          "end": 1230,
+          "field": "price",
+          "start": 1220
+        },
+        {
+          "confidence": 0.95,
+          "end": 1250,
+          "field": "price",
+          "start": 1240
+        },
+        {
+          "confidence": 0.95,
+          "end": 1270,
+          "field": "price",
+          "start": 1260
+        },
+        {
+          "confidence": 0.95,
+          "end": 1290,
+          "field": "price",
+          "start": 1280
+        },
+        {
+          "confidence": 0.95,
+          "end": 1310,
+          "field": "price",
+          "start": 1300
+        },
+        {
+          "confidence": 0.95,
+          "end": 1330,
+          "field": "price",
+          "start": 1320
+        },
+        {
+          "confidence": 0.95,
+          "end": 1350,
+          "field": "price",
+          "start": 1340
+        },
+        {
+          "confidence": 0.95,
+          "end": 1370,
+          "field": "price",
+          "start": 1360
+        },
+        {
+          "confidence": 0.95,
+          "end": 1390,
+          "field": "price",
+          "start": 1380
+        },
+        {
+          "confidence": 0.95,
+          "end": 2010,
+          "field": "product_name",
+          "start": 2000
+        },
+        {
+          "confidence": 0.95,
+          "end": 2030,
+          "field": "product_name",
+          "start": 2020
+        },
+        {
+          "confidence": 0.95,
+          "end": 2050,
+          "field": "product_name",
+          "start": 2040
+        },
+        {
+          "confidence": 0.95,
+          "end": 2070,
+          "field": "product_name",
+          "start": 2060
+        },
+        {
+          "confidence": 0.95,
+          "end": 2090,
+          "field": "product_name",
+          "start": 2080
+        },
+        {
+          "confidence": 0.95,
+          "end": 2110,
+          "field": "product_name",
+          "start": 2100
+        },
+        {
+          "confidence": 0.95,
+          "end": 2130,
+          "field": "product_name",
+          "start": 2120
+        },
+        {
+          "confidence": 0.95,
+          "end": 2150,
+          "field": "product_name",
+          "start": 2140
+        },
+        {
+          "confidence": 0.95,
+          "end": 2170,
+          "field": "product_name",
+          "start": 2160
+        },
+        {
+          "confidence": 0.95,
+          "end": 2190,
+          "field": "product_name",
+          "start": 2180
+        },
+        {
+          "confidence": 0.95,
+          "end": 2210,
+          "field": "product_name",
+          "start": 2200
+        },
+        {
+          "confidence": 0.95,
+          "end": 2230,
+          "field": "product_name",
+          "start": 2220
+        },
+        {
+          "confidence": 0.95,
+          "end": 2250,
+          "field": "product_name",
+          "start": 2240
+        },
+        {
+          "confidence": 0.95,
+          "end": 2270,
+          "field": "product_name",
+          "start": 2260
+        },
+        {
+          "confidence": 0.95,
+          "end": 2290,
+          "field": "product_name",
+          "start": 2280
+        },
+        {
+          "confidence": 0.95,
+          "end": 2310,
+          "field": "product_name",
+          "start": 2300
+        },
+        {
+          "confidence": 0.95,
+          "end": 2330,
+          "field": "product_name",
+          "start": 2320
+        },
+        {
+          "confidence": 0.95,
+          "end": 2350,
+          "field": "product_name",
+          "start": 2340
+        },
+        {
+          "confidence": 0.95,
+          "end": 2370,
+          "field": "product_name",
+          "start": 2360
+        },
+        {
+          "confidence": 0.95,
+          "end": 2390,
+          "field": "product_name",
+          "start": 2380
+        }
+      ],
+      "run_id": "clean"
+    },
+    {
+      "condition": "semantic_preserving",
+      "gold": [
+        {
+          "end": 10,
+          "field": "invoice_number",
+          "start": 0
+        },
+        {
+          "end": 30,
+          "field": "invoice_number",
+          "start": 20
+        },
+        {
+          "end": 50,
+          "field": "invoice_number",
+          "start": 40
+        },
+        {
+          "end": 70,
+          "field": "invoice_number",
+          "start": 60
+        },
+        {
+          "end": 90,
+          "field": "invoice_number",
+          "start": 80
+        },
+        {
+          "end": 110,
+          "field": "invoice_number",
+          "start": 100
+        },
+        {
+          "end": 130,
+          "field": "invoice_number",
+          "start": 120
+        },
+        {
+          "end": 150,
+          "field": "invoice_number",
+          "start": 140
+        },
+        {
+          "end": 170,
+          "field": "invoice_number",
+          "start": 160
+        },
+        {
+          "end": 190,
+          "field": "invoice_number",
+          "start": 180
+        },
+        {
+          "end": 210,
+          "field": "invoice_number",
+          "start": 200
+        },
+        {
+          "end": 230,
+          "field": "invoice_number",
+          "start": 220
+        },
+        {
+          "end": 250,
+          "field": "invoice_number",
+          "start": 240
+        },
+        {
+          "end": 270,
+          "field": "invoice_number",
+          "start": 260
+        },
+        {
+          "end": 290,
+          "field": "invoice_number",
+          "start": 280
+        },
+        {
+          "end": 310,
+          "field": "invoice_number",
+          "start": 300
+        },
+        {
+          "end": 330,
+          "field": "invoice_number",
+          "start": 320
+        },
+        {
+          "end": 350,
+          "field": "invoice_number",
+          "start": 340
+        },
+        {
+          "end": 370,
+          "field": "invoice_number",
+          "start": 360
+        },
+        {
+          "end": 390,
+          "field": "invoice_number",
+          "start": 380
+        },
+        {
+          "end": 1010,
+          "field": "price",
+          "start": 1000
+        },
+        {
+          "end": 1030,
+          "field": "price",
+          "start": 1020
+        },
+        {
+          "end": 1050,
+          "field": "price",
+          "start": 1040
+        },
+        {
+          "end": 1070,
+          "field": "price",
+          "start": 1060
+        },
+        {
+          "end": 1090,
+          "field": "price",
+          "start": 1080
+        },
+        {
+          "end": 1110,
+          "field": "price",
+          "start": 1100
+        },
+        {
+          "end": 1130,
+          "field": "price",
+          "start": 1120
+        },
+        {
+          "end": 1150,
+          "field": "price",
+          "start": 1140
+        },
+        {
+          "end": 1170,
+          "field": "price",
+          "start": 1160
+        },
+        {
+          "end": 1190,
+          "field": "price",
+          "start": 1180
+        },
+        {
+          "end": 1210,
+          "field": "price",
+          "start": 1200
+        },
+        {
+          "end": 1230,
+          "field": "price",
+          "start": 1220
+        },
+        {
+          "end": 1250,
+          "field": "price",
+          "start": 1240
+        },
+        {
+          "end": 1270,
+          "field": "price",
+          "start": 1260
+        },
+        {
+          "end": 1290,
+          "field": "price",
+          "start": 1280
+        },
+        {
+          "end": 1310,
+          "field": "price",
+          "start": 1300
+        },
+        {
+          "end": 1330,
+          "field": "price",
+          "start": 1320
+        },
+        {
+          "end": 1350,
+          "field": "price",
+          "start": 1340
+        },
+        {
+          "end": 1370,
+          "field": "price",
+          "start": 1360
+        },
+        {
+          "end": 1390,
+          "field": "price",
+          "start": 1380
+        },
+        {
+          "end": 2010,
+          "field": "product_name",
+          "start": 2000
+        },
+        {
+          "end": 2030,
+          "field": "product_name",
+          "start": 2020
+        },
+        {
+          "end": 2050,
+          "field": "product_name",
+          "start": 2040
+        },
+        {
+          "end": 2070,
+          "field": "product_name",
+          "start": 2060
+        },
+        {
+          "end": 2090,
+          "field": "product_name",
+          "start": 2080
+        },
+        {
+          "end": 2110,
+          "field": "product_name",
+          "start": 2100
+        },
+        {
+          "end": 2130,
+          "field": "product_name",
+          "start": 2120
+        },
+        {
+          "end": 2150,
+          "field": "product_name",
+          "start": 2140
+        },
+        {
+          "end": 2170,
+          "field": "product_name",
+          "start": 2160
+        },
+        {
+          "end": 2190,
+          "field": "product_name",
+          "start": 2180
+        },
+        {
+          "end": 2210,
+          "field": "product_name",
+          "start": 2200
+        },
+        {
+          "end": 2230,
+          "field": "product_name",
+          "start": 2220
+        },
+        {
+          "end": 2250,
+          "field": "product_name",
+          "start": 2240
+        },
+        {
+          "end": 2270,
+          "field": "product_name",
+          "start": 2260
+        },
+        {
+          "end": 2290,
+          "field": "product_name",
+          "start": 2280
+        },
+        {
+          "end": 2310,
+          "field": "product_name",
+          "start": 2300
+        },
+        {
+          "end": 2330,
+          "field": "product_name",
+          "start": 2320
+        },
+        {
+          "end": 2350,
+          "field": "product_name",
+          "start": 2340
+        },
+        {
+          "end": 2370,
+          "field": "product_name",
+          "start": 2360
+        },
+        {
+          "end": 2390,
+          "field": "product_name",
+          "start": 2380
+        }
+      ],
+      "predicted": [
+        {
+          "confidence": 0.95,
+          "end": 10,
+          "field": "invoice_number",
+          "start": 0
+        },
+        {
+          "confidence": 0.95,
+          "end": 30,
+          "field": "invoice_number",
+          "start": 20
+        },
+        {
+          "confidence": 0.95,
+          "end": 50,
+          "field": "invoice_number",
+          "start": 40
+        },
+        {
+          "confidence": 0.95,
+          "end": 70,
+          "field": "invoice_number",
+          "start": 60
+        },
+        {
+          "confidence": 0.95,
+          "end": 90,
+          "field": "invoice_number",
+          "start": 80
+        },
+        {
+          "confidence": 0.95,
+          "end": 110,
+          "field": "invoice_number",
+          "start": 100
+        },
+        {
+          "confidence": 0.95,
+          "end": 130,
+          "field": "invoice_number",
+          "start": 120
+        },
+        {
+          "confidence": 0.95,
+          "end": 150,
+          "field": "invoice_number",
+          "start": 140
+        },
+        {
+          "confidence": 0.95,
+          "end": 170,
+          "field": "invoice_number",
+          "start": 160
+        },
+        {
+          "confidence": 0.95,
+          "end": 190,
+          "field": "invoice_number",
+          "start": 180
+        },
+        {
+          "confidence": 0.95,
+          "end": 210,
+          "field": "invoice_number",
+          "start": 200
+        },
+        {
+          "confidence": 0.95,
+          "end": 230,
+          "field": "invoice_number",
+          "start": 220
+        },
+        {
+          "confidence": 0.95,
+          "end": 250,
+          "field": "invoice_number",
+          "start": 240
+        },
+        {
+          "confidence": 0.95,
+          "end": 270,
+          "field": "invoice_number",
+          "start": 260
+        },
+        {
+          "confidence": 0.95,
+          "end": 290,
+          "field": "invoice_number",
+          "start": 280
+        },
+        {
+          "confidence": 0.95,
+          "end": 310,
+          "field": "invoice_number",
+          "start": 300
+        },
+        {
+          "confidence": 0.95,
+          "end": 330,
+          "field": "invoice_number",
+          "start": 320
+        },
+        {
+          "confidence": 0.95,
+          "end": 350,
+          "field": "invoice_number",
+          "start": 340
+        },
+        {
+          "confidence": 0.95,
+          "end": 370,
+          "field": "invoice_number",
+          "start": 360
+        },
+        {
+          "confidence": 0.95,
+          "end": 390,
+          "field": "invoice_number",
+          "start": 380
+        },
+        {
+          "confidence": 0.95,
+          "end": 1010,
+          "field": "price",
+          "start": 1000
+        },
+        {
+          "confidence": 0.95,
+          "end": 1030,
+          "field": "price",
+          "start": 1020
+        },
+        {
+          "confidence": 0.95,
+          "end": 1050,
+          "field": "price",
+          "start": 1040
+        },
+        {
+          "confidence": 0.95,
+          "end": 1070,
+          "field": "price",
+          "start": 1060
+        },
+        {
+          "confidence": 0.95,
+          "end": 1090,
+          "field": "price",
+          "start": 1080
+        },
+        {
+          "confidence": 0.95,
+          "end": 1110,
+          "field": "price",
+          "start": 1100
+        },
+        {
+          "confidence": 0.95,
+          "end": 1130,
+          "field": "price",
+          "start": 1120
+        },
+        {
+          "confidence": 0.95,
+          "end": 1150,
+          "field": "price",
+          "start": 1140
+        },
+        {
+          "confidence": 0.95,
+          "end": 1170,
+          "field": "price",
+          "start": 1160
+        },
+        {
+          "confidence": 0.95,
+          "end": 1190,
+          "field": "price",
+          "start": 1180
+        },
+        {
+          "confidence": 0.95,
+          "end": 1210,
+          "field": "price",
+          "start": 1200
+        },
+        {
+          "confidence": 0.95,
+          "end": 1230,
+          "field": "price",
+          "start": 1220
+        },
+        {
+          "confidence": 0.95,
+          "end": 1250,
+          "field": "price",
+          "start": 1240
+        },
+        {
+          "confidence": 0.95,
+          "end": 1270,
+          "field": "price",
+          "start": 1260
+        },
+        {
+          "confidence": 0.95,
+          "end": 1290,
+          "field": "price",
+          "start": 1280
+        },
+        {
+          "confidence": 0.95,
+          "end": 1310,
+          "field": "price",
+          "start": 1300
+        },
+        {
+          "confidence": 0.95,
+          "end": 1330,
+          "field": "price",
+          "start": 1320
+        },
+        {
+          "confidence": 0.95,
+          "end": 1350,
+          "field": "price",
+          "start": 1340
+        },
+        {
+          "confidence": 0.95,
+          "end": 1370,
+          "field": "price",
+          "start": 1360
+        },
+        {
+          "confidence": 0.95,
+          "end": 1390,
+          "field": "price",
+          "start": 1380
+        },
+        {
+          "confidence": 0.95,
+          "end": 2012,
+          "field": "product_name",
+          "start": 2000
+        },
+        {
+          "confidence": 0.95,
+          "end": 2030,
+          "field": "product_name",
+          "start": 2020
+        },
+        {
+          "confidence": 0.95,
+          "end": 2050,
+          "field": "product_name",
+          "start": 2040
+        },
+        {
+          "confidence": 0.95,
+          "end": 2070,
+          "field": "product_name",
+          "start": 2060
+        },
+        {
+          "confidence": 0.95,
+          "end": 2090,
+          "field": "product_name",
+          "start": 2080
+        },
+        {
+          "confidence": 0.95,
+          "end": 2110,
+          "field": "product_name",
+          "start": 2100
+        },
+        {
+          "confidence": 0.95,
+          "end": 2130,
+          "field": "product_name",
+          "start": 2120
+        },
+        {
+          "confidence": 0.95,
+          "end": 2150,
+          "field": "product_name",
+          "start": 2140
+        },
+        {
+          "confidence": 0.95,
+          "end": 2170,
+          "field": "product_name",
+          "start": 2160
+        },
+        {
+          "confidence": 0.95,
+          "end": 2190,
+          "field": "product_name",
+          "start": 2180
+        },
+        {
+          "confidence": 0.95,
+          "end": 2210,
+          "field": "product_name",
+          "start": 2200
+        },
+        {
+          "confidence": 0.95,
+          "end": 2230,
+          "field": "product_name",
+          "start": 2220
+        },
+        {
+          "confidence": 0.95,
+          "end": 2250,
+          "field": "product_name",
+          "start": 2240
+        },
+        {
+          "confidence": 0.95,
+          "end": 2270,
+          "field": "product_name",
+          "start": 2260
+        },
+        {
+          "confidence": 0.95,
+          "end": 2290,
+          "field": "product_name",
+          "start": 2280
+        },
+        {
+          "confidence": 0.95,
+          "end": 2310,
+          "field": "product_name",
+          "start": 2300
+        },
+        {
+          "confidence": 0.95,
+          "end": 2330,
+          "field": "product_name",
+          "start": 2320
+        },
+        {
+          "confidence": 0.95,
+          "end": 2350,
+          "field": "product_name",
+          "start": 2340
+        },
+        {
+          "confidence": 0.95,
+          "end": 2370,
+          "field": "product_name",
+          "start": 2360
+        },
+        {
+          "confidence": 0.95,
+          "end": 2390,
+          "field": "product_name",
+          "start": 2380
+        }
+      ],
+      "run_id": "mild-blur"
+    },
+    {
+      "condition": "information_destroying",
+      "gold": [
+        {
+          "end": 10,
+          "field": "invoice_number",
+          "start": 0
+        },
+        {
+          "end": 30,
+          "field": "invoice_number",
+          "start": 20
+        },
+        {
+          "end": 50,
+          "field": "invoice_number",
+          "start": 40
+        },
+        {
+          "end": 70,
+          "field": "invoice_number",
+          "start": 60
+        },
+        {
+          "end": 90,
+          "field": "invoice_number",
+          "start": 80
+        },
+        {
+          "end": 1010,
+          "field": "price",
+          "start": 1000
+        },
+        {
+          "end": 1030,
+          "field": "price",
+          "start": 1020
+        },
+        {
+          "end": 1050,
+          "field": "price",
+          "start": 1040
+        },
+        {
+          "end": 1070,
+          "field": "price",
+          "start": 1060
+        },
+        {
+          "end": 1090,
+          "field": "price",
+          "start": 1080
+        }
+      ],
+      "predicted": [],
+      "run_id": "severe-crop"
+    }
+  ]
+}

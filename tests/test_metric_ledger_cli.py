@@ -3092,6 +3092,45 @@ def test_final_state_scans_task_success_rate(monkeypatch, capsys):
     )
 
 
+
+def test_boundary_errors_scans_cell_pass_rate(monkeypatch, capsys):
+    # arena#81: the headline cell pass rate is a HARD proportion over
+    # evaluated (error-type, field) cells; the per-field error-type
+    # distribution and per-field clean-to-noisy drops are its
+    # declared components. The shipped example passes every cell,
+    # so the command exits 0.
+    code, out, _ = _run(
+        ["boundary-errors", "--case", _examples("boundary-errors-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "boundary-errors verdict: pass" in out
+    assert "Metric ledger (boundary-errors): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "boundary-errors",
+        [
+            (
+                r"^boundary_error_cell_pass_rate: \d+\.\d+",
+                "boundary_error_cell_pass_rate",
+                "boundary_error_cell_pass_rate line",
+            ),
+            (
+                r"^  \w+: \w+=\d+",
+                None,
+                "per-field error-type distribution (declared component)",
+            ),
+            (
+                (
+                    r"^  DROP \w+: clean=\d+\.\d+ noisy=\d+\.\d+ "
+                    r"drop=-?\d+\.\d+ budget=\d+\.\d+ \w+"
+                ),
+                None,
+                "per-field clean-to-noisy drop (declared component)",
+            ),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3136,6 +3175,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",
+    ("boundary-errors", None): "test_boundary_errors_scans_cell_pass_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

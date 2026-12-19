@@ -1652,6 +1652,33 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "boundary_error_cell_pass_rate": MetricSpec(
+            name="boundary_error_cell_pass_rate",
+            kind=MetricKind.HARD,
+            phenomenon="evaluated (error-type, field) cells within "
+            "their severity-tiered budget per evaluated cell in the "
+            "boundary-error report, over clean and semantic-"
+            "preserving runs (arena#81)",
+            assumptions=(
+                _a(
+                    "The rate is computed over caller-recorded spans "
+                    "and caller-declared field criticality; cells for "
+                    "fields with no gold are UNKNOWN and leave the "
+                    "denominator, so a high rate over thin fields is "
+                    "absence of measurement, not extraction quality",
+                    "the rate is quoted without the per-field "
+                    "error-type distribution or the UNKNOWN cells",
+                ),
+                _a(
+                    "Cell budgets are severity-tiered defaults unless "
+                    "the case declares explicit gates, and "
+                    "information-destroying runs are gated on "
+                    "confident hallucination, not cell rates; the "
+                    "rate says nothing about graceful degradation",
+                    "the rate is quoted as a robustness guarantee",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,
