@@ -364,7 +364,7 @@ class DreamCase:
     recomputations: tuple[DreamRecomputation, ...]
     classifications: tuple[DreamClassification, ...]
     fixes: tuple[DreamFixProposal, ...]
-    run_date: str | None = None
+    run_date: str
     last_run_date: str | None = None
 
 
@@ -513,6 +513,23 @@ def run_dream_replay(
     a systemic cause, fix-required cause with no covering fix) are
     findings that keep the verdict OPEN.
     """
+    agents = {r.agent_id for r in population}
+    if population and plan.systemic_min_agents > len(agents):
+        raise ValueError(
+            f"systemic_min_agents {plan.systemic_min_agents} exceeds the "
+            f"{len(agents)} agents in the population: no cause could "
+            "ever be systemic, so the shared-fix rule would be dead"
+        )
+    if last_run_date is not None and run_date is None:
+        raise ValueError("last_run_date without run_date cannot be checked")
+    for label, value in (("run_date", run_date), ("last_run_date", last_run_date)):
+        if value is not None:
+            try:
+                date.fromisoformat(value)
+            except ValueError:
+                raise ValueError(
+                    f"{label} must be an ISO date, got {value!r}"
+                ) from None
     sampled = systematic_dream_sample(population, plan)
     sampled_ids = tuple(r.answer_id for r in sampled)
     census = bool(population) and plan.sample_size >= len(population)
@@ -989,7 +1006,6 @@ def dream_case_from_json(text: str) -> DreamCase:
                 reference=_as_str(obj["reference"], f"fixes[{i}].reference"),
             )
         )
-    run_date = raw["run_date"]
     last_run_date = raw["last_run_date"]
     return DreamCase(
         plan=plan,
@@ -997,7 +1013,7 @@ def dream_case_from_json(text: str) -> DreamCase:
         recomputations=tuple(recomputations),
         classifications=tuple(classifications),
         fixes=tuple(fixes),
-        run_date=None if run_date is None else _as_str(run_date, "run_date"),
+        run_date=_as_str(raw["run_date"], "run_date"),
         last_run_date=(
             None
             if last_run_date is None
