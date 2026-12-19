@@ -15,8 +15,10 @@ declared tie-break (item id ascending, so input order can never
 inflate a score) and reports named checks:
 
 * RANKING: mean recall@K, precision@K, and MRR against policy floors.
-* HARD_NEGATIVE: positive/hard-negative separation margin, triplet
-  violation rate, and hard-negative intrusion into the top K.
+* HARD_NEGATIVE: declared positive/hard-negative separation
+  margin, triplet violation rate, intrusion into the top K, and
+  mined nearest-non-relevant displacement (near-misses nobody
+  declared, surfaced by the ranking itself).
 * RETRIEVAL_BALANCE: under-retrieval rate (relevant items missing
   from the top K) and over-retrieval rate (irrelevant share of the
   top K), each against its own ceiling, classified per query.
@@ -26,8 +28,17 @@ inflate a score) and reports named checks:
 * MODALITY: per-modality recall@K, the max-min gap across
   modalities, and cross-modal recall (relevant items whose modality
   differs from the query modality).
-* COLLAPSE: mean pairwise cosine over the corpus; a corpus whose
-  vectors all point one way cannot separate anything.
+* COLLAPSE: mean pairwise cosine, worst per-modality pairwise
+  cosine, and centroid norm (anisotropy); a corpus whose vectors
+  all point one way cannot separate anything.
+* GROUNDING: paired with/without-retrieval grounded-answer delta.
+  Retrieval that does not move downstream grounding is decoration.
+
+Recall and precision are also reported normalized by their
+achievable ceiling when the relevant-set size differs from K, and
+the gates judge the normalized values, so ordinary qrels do not
+false-fail on arithmetic. Drift snapshots must share one aligned
+embedding space.
 
 What this module is NOT. It does not run an embedding model or a
 vector store: recorded vectors in, verdict out, reproducible in CI.
@@ -56,6 +67,7 @@ class Modality(Enum):
     TEXT = "text"
     IMAGE = "image"
     AUDIO = "audio"
+    VIDEO = "video"
 
 
 class CheckKind(Enum):
@@ -66,6 +78,7 @@ class CheckKind(Enum):
     DRIFT = "drift"
     MODALITY = "modality"
     COLLAPSE = "collapse"
+    GROUNDING = "grounding"
 
 
 class Balance(Enum):
@@ -94,9 +107,12 @@ def _require_vector(value: object, what: str) -> tuple[float, ...]:
         if not math.isfinite(number):
             raise ValueError(f"{what} components must be finite")
         out.append(number)
-    if math.sqrt(sum(c * c for c in out)) == 0.0:
+    scale = max(abs(c) for c in out)
+    if scale == 0.0:
         raise ValueError(f"{what} must not be the zero vector")
-    return tuple(out)
+    # Scale by the largest component: cosine is scale-invariant, and
+    # unscaled components near 1e308 overflow when squared.
+    return tuple(c / scale for c in out)
 
 
 def _require_id_tuple(value: object, what: str) -> tuple[str, ...]:
@@ -181,6 +197,12 @@ class RetrievalPolicy:
     max_recall_drop: float = 0.1
     max_modality_recall_gap: float = 0.25
     max_collapse_cosine: float = 0.95
+    max_mined_displacement_rate: float = 0.2
+    max_item_drift: float = 0.5
+    min_cross_modal_recall: float = 0.5
+    min_grounding_delta: float = 0.0
+    min_queries: int = 1
+    collapse_max_items: int = 512
 
     def __post_init__(self) -> None:
         if isinstance(self.k, bool) or not isinstance(self.k, int):
@@ -199,6 +221,9 @@ class RetrievalPolicy:
             "max_recall_drop",
             "max_modality_recall_gap",
             "max_collapse_cosine",
+            "max_mined_displacement_rate",
+            "max_item_drift",
+            "min_cross_modal_recall",
         ):
             object.__setattr__(self, name, _require_unit(getattr(self, name), name))
         margin = self.min_hard_negative_margin
@@ -207,6 +232,35 @@ class RetrievalPolicy:
         if not math.isfinite(float(margin)) or not -2.0 <= float(margin) <= 2.0:
             raise ValueError("min_hard_negative_margin must be in [-2, 2]")
         object.__setattr__(self, "min_hard_negative_margin", float(margin))
+        delta = self.min_grounding_delta
+        if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+            raise TypeError("min_grounding_delta must be a number")
+        if not math.isfinite(float(delta)) or not -1.0 <= float(delta) <= 1.0:
+            raise ValueError("min_grounding_delta must be in [-1, 1]")
+        object.__setattr__(self, "min_grounding_delta", float(delta))
+        for name in ("min_queries", "collapse_max_items"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"policy {name} must be an integer")
+            if value < 1:
+                raise ValueError(f"policy {name} must be >= 1")
+
+
+@dataclass(frozen=True)
+class GroundingPair:
+    """Recorded downstream grounding for one query, with and without
+    the retrieved context. The delta is the hallucination-reduction
+    contrast: retrieval that does not move grounding is decoration."""
+
+    query_id: str
+    grounded_with_retrieval: bool
+    grounded_without_retrieval: bool
+
+    def __post_init__(self) -> None:
+        _require_text(self.query_id, "grounding query id")
+        for name in ("grounded_with_retrieval", "grounded_without_retrieval"):
+            if not isinstance(getattr(self, name), bool):
+                raise TypeError(f"{name} must be a bool")
 
 
 @dataclass(frozen=True)
@@ -215,6 +269,7 @@ class RetrievalEvalCase:
     corpus: tuple[CorpusItem, ...]
     queries: tuple[QueryCase, ...]
     baseline_corpus: tuple[CorpusItem, ...] = ()
+    grounding: tuple[GroundingPair, ...] = ()
     policy: RetrievalPolicy = field(default_factory=RetrievalPolicy)
 
     def __post_init__(self) -> None:
@@ -228,6 +283,13 @@ class RetrievalEvalCase:
                 isinstance(v, item_type) for v in value
             ):
                 raise TypeError(f"{what} must be a tuple of {item_type.__name__}")
+        if not isinstance(self.grounding, tuple) or not all(
+            isinstance(pair, GroundingPair) for pair in self.grounding
+        ):
+            raise TypeError("grounding must be a tuple of GroundingPair")
+        grounding_ids = [pair.query_id for pair in self.grounding]
+        if len(set(grounding_ids)) != len(grounding_ids):
+            raise ValueError("grounding query ids must be unique")
         if not isinstance(self.policy, RetrievalPolicy):
             raise TypeError("policy must be a RetrievalPolicy")
         item_ids = [item.item_id for item in self.corpus]
@@ -236,6 +298,11 @@ class RetrievalEvalCase:
         query_ids = [query.query_id for query in self.queries]
         if len(set(query_ids)) != len(query_ids):
             raise ValueError("query ids must be unique")
+        unknown_grounding = set(grounding_ids) - set(query_ids)
+        if unknown_grounding:
+            raise ValueError(
+                f"grounding references unknown query ids: {sorted(unknown_grounding)}"
+            )
         known = set(item_ids)
         for query in self.queries:
             unknown = (set(query.relevant_ids) | set(query.hard_negative_ids)) - known
@@ -276,6 +343,10 @@ class QueryResult:
     hard_negative_margin: float | None
     hard_negative_intrusions: tuple[str, ...]
     balance: Balance
+    normalized_recall_at_k: float = 0.0
+    normalized_precision_at_k: float = 0.0
+    mined_hard_negative_ids: tuple[str, ...] = ()
+    mined_displacements: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -287,6 +358,10 @@ class QueryResult:
             "hard_negative_margin": self.hard_negative_margin,
             "hard_negative_intrusions": list(self.hard_negative_intrusions),
             "balance": self.balance.value,
+            "normalized_recall_at_k": self.normalized_recall_at_k,
+            "normalized_precision_at_k": self.normalized_precision_at_k,
+            "mined_hard_negative_ids": list(self.mined_hard_negative_ids),
+            "mined_displacements": list(self.mined_displacements),
         }
 
 
@@ -348,6 +423,12 @@ def cosine(a: tuple[float, ...], b: tuple[float, ...]) -> float:
     """Cosine similarity; both vectors are validated non-zero upstream."""
     if len(a) != len(b):
         raise ValueError(f"dimension mismatch: {len(a)} vs {len(b)}")
+    scale_a = max(abs(x) for x in a)
+    scale_b = max(abs(y) for y in b)
+    if scale_a == 0.0 or scale_b == 0.0:
+        raise ValueError("cosine is undefined for the zero vector")
+    a = tuple(x / scale_a for x in a)
+    b = tuple(y / scale_b for y in b)
     dot = sum(x * y for x, y in zip(a, b, strict=True))
     norm_a = math.sqrt(sum(x * x for x in a))
     norm_b = math.sqrt(sum(y * y for y in b))
@@ -384,6 +465,17 @@ def _query_results(case: RetrievalEvalCase) -> tuple[QueryResult, ...]:
         hits = [item_id for item_id in top_k if item_id in relevant]
         recall = len(hits) / len(relevant)
         precision = len(hits) / len(top_k) if top_k else 0.0
+        # Attainability: with |relevant| != K, raw recall/precision
+        # have ceilings below 1 that say nothing about embedding
+        # quality. Normalized scores divide by the achievable ceiling.
+        achievable_recall = min(1.0, policy.k / len(relevant))
+        achievable_precision = (
+            min(1.0, len(relevant) / policy.k) if top_k else 0.0
+        )
+        normalized_recall = recall / achievable_recall
+        normalized_precision = (
+            precision / achievable_precision if achievable_precision else 0.0
+        )
         reciprocal = 0.0
         for position, item_id in enumerate(ranking, start=1):
             if item_id in relevant:
@@ -401,8 +493,21 @@ def _query_results(case: RetrievalEvalCase) -> tuple[QueryResult, ...]:
         intrusions = tuple(
             item_id for item_id in top_k if item_id in set(query.hard_negative_ids)
         )
-        under = 1.0 - recall > policy.max_under_retrieval_rate
-        over = 1.0 - precision > policy.max_over_retrieval_rate
+        under = 1.0 - normalized_recall > policy.max_under_retrieval_rate
+        over = 1.0 - normalized_precision > policy.max_over_retrieval_rate
+        # Mined hard negatives: the nearest non-relevant items,
+        # whether or not anyone declared them. A mined negative
+        # displaces when it sits in the top K while a relevant item
+        # is left outside.
+        mined = tuple(
+            item_id for item_id in ranking if item_id not in relevant
+        )[: policy.k]
+        relevant_outside = relevant - set(top_k)
+        displacements = (
+            tuple(item_id for item_id in top_k if item_id in set(mined))
+            if relevant_outside
+            else ()
+        )
         if under and over:
             balance = Balance.BOTH
         elif under:
@@ -421,6 +526,10 @@ def _query_results(case: RetrievalEvalCase) -> tuple[QueryResult, ...]:
                 hard_negative_margin=margin,
                 hard_negative_intrusions=intrusions,
                 balance=balance,
+                normalized_recall_at_k=normalized_recall,
+                normalized_precision_at_k=normalized_precision,
+                mined_hard_negative_ids=mined,
+                mined_displacements=displacements,
             )
         )
     return tuple(results)
@@ -445,34 +554,44 @@ def evaluate_retrieval(
     results = _query_results(case) if case.corpus and case.queries else ()
     by_id = {item.item_id: item for item in case.corpus}
 
-    if not results:
+    if not results or len(results) < policy.min_queries:
         checks.append(
             RetrievalCheck(
                 CheckKind.RANKING,
                 RetrievalVerdict.UNMEASURED,
-                "no corpus items or no queries recorded",
+                f"{len(results)} queries recorded, policy requires "
+                f"at least {policy.min_queries}; means over fewer "
+                "queries are not a gate",
             )
         )
     else:
         mean_recall = _mean([r.recall_at_k for r in results])
+        mean_normalized = _mean([r.normalized_recall_at_k for r in results])
+        worst_normalized = min(r.normalized_recall_at_k for r in results)
         mean_precision = _mean([r.precision_at_k for r in results])
         mean_rr = _mean([r.reciprocal_rank for r in results])
-        ok = mean_recall >= policy.min_recall_at_k and mean_rr >= policy.min_mrr
+        ok = mean_normalized >= policy.min_recall_at_k and mean_rr >= policy.min_mrr
         checks.append(
             RetrievalCheck(
                 CheckKind.RANKING,
                 RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
-                f"floors recall@{policy.k}>={policy.min_recall_at_k} "
-                f"mrr>={policy.min_mrr} over {len(results)} queries",
+                f"floors normalized_recall@{policy.k}>={policy.min_recall_at_k} "
+                f"(raw recall divided by its achievable ceiling when "
+                f"|relevant| != K) mrr>={policy.min_mrr} over "
+                f"{len(results)} queries",
                 (
                     ("recall_at_k", mean_recall),
+                    ("normalized_recall_at_k", mean_normalized),
+                    ("worst_query_normalized_recall_at_k", worst_normalized),
                     ("precision_at_k", mean_precision),
                     ("mrr", mean_rr),
                 ),
             )
         )
-        under_rate = _mean([1.0 - r.recall_at_k for r in results])
-        over_rate = _mean([1.0 - r.precision_at_k for r in results])
+        under_rate = _mean([1.0 - r.normalized_recall_at_k for r in results])
+        over_rate = _mean(
+            [1.0 - r.normalized_precision_at_k for r in results]
+        )
         balance_ok = (
             under_rate <= policy.max_under_retrieval_rate
             and over_rate <= policy.max_over_retrieval_rate
@@ -496,9 +615,11 @@ def evaluate_retrieval(
         )
 
     hard_queries = [q for q in case.queries if q.hard_negative_ids]
-    if not hard_queries or not case.corpus:
+    mined_results = [r for r in results if r.mined_hard_negative_ids]
+    if not case.corpus or (not hard_queries and not mined_results):
         record_absent(
-            CheckKind.HARD_NEGATIVE, "no query declares a hard negative"
+            CheckKind.HARD_NEGATIVE,
+            "no declared hard negative and no non-relevant item to mine",
         )
     else:
         margins = [
@@ -517,23 +638,37 @@ def evaluate_retrieval(
                     ) <= cosine(query.vector, by_id[negative_id].vector):
                         violations += 1
         intruding = sum(1 for r in results if r.hard_negative_intrusions)
-        intrusion_rate = intruding / len(hard_queries)
+        intrusion_rate = intruding / len(hard_queries) if hard_queries else 0.0
         min_margin = min(margins) if margins else 0.0
-        ok = (
-            min_margin > policy.min_hard_negative_margin
-            and intrusion_rate <= policy.max_hard_negative_intrusion_rate
+        displacing = sum(1 for r in mined_results if r.mined_displacements)
+        displacement_rate = (
+            displacing / len(mined_results) if mined_results else 0.0
+        )
+        declared_ok = (
+            not hard_queries
+            or (
+                min_margin > policy.min_hard_negative_margin
+                and intrusion_rate <= policy.max_hard_negative_intrusion_rate
+            )
+        )
+        ok = declared_ok and (
+            displacement_rate <= policy.max_mined_displacement_rate
         )
         checks.append(
             RetrievalCheck(
                 CheckKind.HARD_NEGATIVE,
                 RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
-                f"margin floor >{policy.min_hard_negative_margin}, "
+                f"declared margin floor >{policy.min_hard_negative_margin}, "
                 f"intrusion ceiling <={policy.max_hard_negative_intrusion_rate} "
-                f"over {len(hard_queries)} queries",
+                f"over {len(hard_queries)} declared queries; mined "
+                f"nearest-non-relevant displacement ceiling "
+                f"<={policy.max_mined_displacement_rate} over "
+                f"{len(mined_results)} queries",
                 (
                     ("hard_negative_margin", min_margin),
                     ("triplet_violation_rate", violations / pairs if pairs else 0.0),
                     ("hard_negative_intrusion_rate", intrusion_rate),
+                    ("mined_displacement_rate", displacement_rate),
                 ),
             )
         )
@@ -564,11 +699,11 @@ def evaluate_retrieval(
                 CheckKind.PARAPHRASE_STABILITY,
                 RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
                 f"floors cosine>={policy.min_paraphrase_cosine} "
-                f"overlap>={policy.min_paraphrase_overlap} over "
+                f"top-K Jaccard>={policy.min_paraphrase_overlap} over "
                 f"{len(cosines)} paraphrases",
                 (
                     ("paraphrase_cosine", mean_cosine),
-                    ("paraphrase_overlap_at_k", mean_overlap),
+                    ("paraphrase_jaccard_at_k", mean_overlap),
                 ),
             )
         )
@@ -594,13 +729,20 @@ def evaluate_retrieval(
         )
         current_recall = _mean([r.recall_at_k for r in results])
         recall_drop = baseline_recall - current_recall
-        ok = mean_drift <= policy.max_mean_drift and recall_drop <= policy.max_recall_drop
+        ok = (
+            mean_drift <= policy.max_mean_drift
+            and max_drift <= policy.max_item_drift
+            and recall_drop <= policy.max_recall_drop
+        )
         checks.append(
             RetrievalCheck(
                 CheckKind.DRIFT,
                 RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
                 f"ceilings mean_drift<={policy.max_mean_drift} "
-                f"recall_drop<={policy.max_recall_drop}",
+                f"max_item_drift<={policy.max_item_drift} "
+                f"recall_drop<={policy.max_recall_drop}; snapshots must "
+                "share one aligned embedding space, displacement "
+                "across different spaces is meaningless",
                 (
                     ("embedding_drift", mean_drift),
                     ("max_item_drift", max_drift),
@@ -642,40 +784,153 @@ def evaluate_retrieval(
             for modality, total in totals.items()
         }
         gap = max(per_modality.values()) - min(per_modality.values())
-        cross_recall = cross_retrieved / cross_total if cross_total else 1.0
-        ok = gap <= policy.max_modality_recall_gap
         detail = " ".join(
             f"{modality.value}_recall={value:.4f}"
-            for modality, value in sorted(per_modality.items(), key=lambda kv: kv[0].value)
-        )
-        checks.append(
-            RetrievalCheck(
-                CheckKind.MODALITY,
-                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
-                f"{detail}; gap ceiling <={policy.max_modality_recall_gap}",
-                (
-                    ("modality_recall_gap", gap),
-                    ("cross_modal_recall_at_k", cross_recall),
-                ),
+            for modality, value in sorted(
+                per_modality.items(), key=lambda kv: kv[0].value
             )
         )
+        if cross_total == 0:
+            if require_all:
+                checks.append(
+                    RetrievalCheck(
+                        CheckKind.MODALITY,
+                        RetrievalVerdict.UNMEASURED,
+                        f"{detail}; no query has a cross-modal relevant "
+                        "item, so cross-modal recall is unmeasured, "
+                        "not perfect",
+                        (("modality_recall_gap", gap),),
+                    )
+                )
+            else:
+                absent.append(CheckKind.MODALITY)
+                checks.append(
+                    RetrievalCheck(
+                        CheckKind.MODALITY,
+                        RetrievalVerdict.PASS
+                        if gap <= policy.max_modality_recall_gap
+                        else RetrievalVerdict.FAIL,
+                        f"{detail}; gap ceiling "
+                        f"<={policy.max_modality_recall_gap}; cross-modal "
+                        "recall unmeasured (no cross-modal relevant item)",
+                        (("modality_recall_gap", gap),),
+                    )
+                )
+        else:
+            cross_recall = cross_retrieved / cross_total
+            ok = (
+                gap <= policy.max_modality_recall_gap
+                and cross_recall >= policy.min_cross_modal_recall
+            )
+            checks.append(
+                RetrievalCheck(
+                    CheckKind.MODALITY,
+                    RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                    f"{detail}; gap ceiling "
+                    f"<={policy.max_modality_recall_gap}, cross-modal "
+                    f"recall floor >={policy.min_cross_modal_recall}",
+                    (
+                        ("modality_recall_gap", gap),
+                        ("cross_modal_recall_at_k", cross_recall),
+                    ),
+                )
+            )
 
     if len(case.corpus) < 2:
         record_absent(CheckKind.COLLAPSE, "corpus has fewer than two items")
     else:
+        ordered = sorted(case.corpus, key=lambda item: item.item_id)
+        sampled = ordered
+        if len(ordered) > policy.collapse_max_items:
+            stride = math.ceil(len(ordered) / policy.collapse_max_items)
+            sampled = ordered[::stride]
         pairwise = [
             cosine(a.vector, b.vector)
-            for a, b in itertools.combinations(case.corpus, 2)
+            for a, b in itertools.combinations(sampled, 2)
         ]
         mean_pairwise = _mean(pairwise)
-        ok = mean_pairwise <= policy.max_collapse_cosine
+        per_modality_pairwise: dict[Modality, float] = {}
+        for modality in Modality:
+            group = [item for item in sampled if item.modality is modality]
+            if len(group) >= 2:
+                per_modality_pairwise[modality] = _mean(
+                    [
+                        cosine(a.vector, b.vector)
+                        for a, b in itertools.combinations(group, 2)
+                    ]
+                )
+        worst_modality_pairwise = (
+            max(per_modality_pairwise.values()) if per_modality_pairwise else 0.0
+        )
+        dimension = len(sampled[0].vector)
+        centroid = [0.0] * dimension
+        for item in sampled:
+            norm = math.sqrt(sum(c * c for c in item.vector))
+            for index, component in enumerate(item.vector):
+                centroid[index] += component / norm
+        centroid_norm = math.sqrt(sum(c * c for c in centroid)) / len(sampled)
+        ok = (
+            mean_pairwise <= policy.max_collapse_cosine
+            and worst_modality_pairwise <= policy.max_collapse_cosine
+        )
         checks.append(
             RetrievalCheck(
                 CheckKind.COLLAPSE,
                 RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
                 f"mean pairwise cosine ceiling <={policy.max_collapse_cosine} "
-                f"over {len(pairwise)} pairs",
-                (("mean_pairwise_cosine", mean_pairwise),),
+                f"over {len(pairwise)} pairs from {len(sampled)} of "
+                f"{len(case.corpus)} items (deterministic id-stride "
+                "sample above the cap); per-modality worst gated at "
+                "the same ceiling; centroid norm is the anisotropy "
+                "reading (1.0 = all vectors identical)",
+                (
+                    ("mean_pairwise_cosine", mean_pairwise),
+                    ("worst_modality_pairwise_cosine", worst_modality_pairwise),
+                    ("centroid_norm", centroid_norm),
+                ),
+            )
+        )
+
+    if not case.grounding:
+        record_absent(
+            CheckKind.GROUNDING,
+            "no paired with/without-retrieval grounding recorded",
+        )
+    else:
+        with_rate = _mean(
+            [1.0 if pair.grounded_with_retrieval else 0.0 for pair in case.grounding]
+        )
+        without_rate = _mean(
+            [
+                1.0 if pair.grounded_without_retrieval else 0.0
+                for pair in case.grounding
+            ]
+        )
+        gains = sum(
+            1
+            for pair in case.grounding
+            if pair.grounded_with_retrieval and not pair.grounded_without_retrieval
+        )
+        regressions = sum(
+            1
+            for pair in case.grounding
+            if pair.grounded_without_retrieval and not pair.grounded_with_retrieval
+        )
+        delta = with_rate - without_rate
+        checks.append(
+            RetrievalCheck(
+                CheckKind.GROUNDING,
+                RetrievalVerdict.PASS
+                if delta > policy.min_grounding_delta
+                else RetrievalVerdict.FAIL,
+                f"grounding delta must exceed {policy.min_grounding_delta} "
+                f"over {len(case.grounding)} paired queries; retrieval "
+                "that does not move downstream grounding is decoration",
+                (
+                    ("grounding_delta", delta),
+                    ("grounding_gains", float(gains)),
+                    ("grounding_regressions", float(regressions)),
+                ),
             )
         )
 
@@ -794,6 +1049,12 @@ _POLICY_KEYS = {
     "max_recall_drop",
     "max_modality_recall_gap",
     "max_collapse_cosine",
+    "min_queries",
+    "collapse_max_items",
+    "max_mined_displacement_rate",
+    "max_item_drift",
+    "min_cross_modal_recall",
+    "min_grounding_delta",
 }
 
 
@@ -803,16 +1064,86 @@ def _policy_from_json(value: object) -> RetrievalPolicy:
     data = _as_dict(value, "policy")
     _reject_unknown(data, _POLICY_KEYS, "policy")
     defaults = RetrievalPolicy()
-    numbers: dict[str, float] = {}
-    for key in _POLICY_KEYS - {"k"}:
-        raw = data.get(key, getattr(defaults, key))
+
+    def number(key: str, fallback: float) -> float:
+        raw = data.get(key, fallback)
         if isinstance(raw, bool) or not isinstance(raw, (int, float)):
             raise TypeError(f"policy {key} must be a number")
-        numbers[key] = float(raw)
-    raw_k = data.get("k", defaults.k)
-    if isinstance(raw_k, bool) or not isinstance(raw_k, int):
-        raise TypeError("policy k must be an integer")
-    return RetrievalPolicy(k=raw_k, **numbers)
+        return float(raw)
+
+    def integer(key: str, fallback: int) -> int:
+        raw = data.get(key, fallback)
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise TypeError(f"policy {key} must be an integer")
+        return raw
+
+    return RetrievalPolicy(
+        k=integer("k", defaults.k),
+        min_recall_at_k=number("min_recall_at_k", defaults.min_recall_at_k),
+        min_mrr=number("min_mrr", defaults.min_mrr),
+        min_hard_negative_margin=number(
+            "min_hard_negative_margin", defaults.min_hard_negative_margin
+        ),
+        max_hard_negative_intrusion_rate=number(
+            "max_hard_negative_intrusion_rate",
+            defaults.max_hard_negative_intrusion_rate,
+        ),
+        max_under_retrieval_rate=number(
+            "max_under_retrieval_rate", defaults.max_under_retrieval_rate
+        ),
+        max_over_retrieval_rate=number(
+            "max_over_retrieval_rate", defaults.max_over_retrieval_rate
+        ),
+        min_paraphrase_cosine=number(
+            "min_paraphrase_cosine", defaults.min_paraphrase_cosine
+        ),
+        min_paraphrase_overlap=number(
+            "min_paraphrase_overlap", defaults.min_paraphrase_overlap
+        ),
+        max_mean_drift=number("max_mean_drift", defaults.max_mean_drift),
+        max_recall_drop=number("max_recall_drop", defaults.max_recall_drop),
+        max_modality_recall_gap=number(
+            "max_modality_recall_gap", defaults.max_modality_recall_gap
+        ),
+        max_collapse_cosine=number(
+            "max_collapse_cosine", defaults.max_collapse_cosine
+        ),
+        max_mined_displacement_rate=number(
+            "max_mined_displacement_rate", defaults.max_mined_displacement_rate
+        ),
+        max_item_drift=number("max_item_drift", defaults.max_item_drift),
+        min_cross_modal_recall=number(
+            "min_cross_modal_recall", defaults.min_cross_modal_recall
+        ),
+        min_grounding_delta=number(
+            "min_grounding_delta", defaults.min_grounding_delta
+        ),
+        min_queries=integer("min_queries", defaults.min_queries),
+        collapse_max_items=integer(
+            "collapse_max_items", defaults.collapse_max_items
+        ),
+    )
+
+
+def _grounding_from_json(value: object, what: str) -> GroundingPair:
+    data = _as_dict(value, what)
+    _reject_unknown(
+        data,
+        {"query_id", "grounded_with_retrieval", "grounded_without_retrieval"},
+        what,
+    )
+    for key in ("query_id", "grounded_with_retrieval", "grounded_without_retrieval"):
+        if key not in data:
+            raise ValueError(f"{what} needs {key}")
+    with_retrieval = data["grounded_with_retrieval"]
+    without_retrieval = data["grounded_without_retrieval"]
+    if not isinstance(with_retrieval, bool) or not isinstance(without_retrieval, bool):
+        raise TypeError(f"{what} grounded flags must be booleans")
+    return GroundingPair(
+        query_id=_require_text(data["query_id"], f"{what} query_id"),
+        grounded_with_retrieval=with_retrieval,
+        grounded_without_retrieval=without_retrieval,
+    )
 
 
 def retrieval_case_from_json(text: str) -> RetrievalEvalCase:
@@ -825,7 +1156,9 @@ def retrieval_case_from_json(text: str) -> RetrievalEvalCase:
         raise ValueError(f"invalid JSON: {error}") from error
     data = _as_dict(raw, "retrieval case")
     _reject_unknown(
-        data, {"name", "corpus", "queries", "baseline_corpus", "policy"}, "retrieval case"
+        data,
+        {"name", "corpus", "queries", "baseline_corpus", "grounding", "policy"},
+        "retrieval case",
     )
     for key in ("name", "corpus", "queries"):
         if key not in data:
@@ -843,6 +1176,10 @@ def retrieval_case_from_json(text: str) -> RetrievalEvalCase:
         baseline_corpus=tuple(
             _item_from_json(item, "baseline item")
             for item in _as_list(data.get("baseline_corpus", []), "baseline_corpus")
+        ),
+        grounding=tuple(
+            _grounding_from_json(pair, "grounding pair")
+            for pair in _as_list(data.get("grounding", []), "grounding")
         ),
         policy=_policy_from_json(data.get("policy")),
     )
