@@ -20,8 +20,21 @@ jobs:
       - name: Lint
         run: ruff check src/ tests/
       - name: Tiered pipeline (gate -> smoke -> expanded)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          agenteval-bench tiered --phase expanded --strict-ledger --out tiered-expanded-report.json || { python -m pytest tests/ -q -p no:cacheprovider --tb=short > /tmp/pytest-out.txt 2>&1; python3 -c "import base64; data=open('/tmp/pytest-out.txt','rb').read()[-2600:]; print('::error::' + base64.b64encode(data).decode())"; exit 1; }
+          agenteval-bench tiered --phase expanded --strict-ledger --out tiered-expanded-report.json || { python -m pytest tests/ -q -p no:cacheprovider --tb=short > /tmp/pytest-out.txt 2>&1; python3 - <<'PYEOF'
+          import json, os, urllib.request
+          tail = open('/tmp/pytest-out.txt').read()[-6000:]
+          body = json.dumps({"body": "CI debug pytest tail:\n```\n" + tail + "\n```"}).encode()
+          req = urllib.request.Request(
+              "https://api.github.com/repos/Zion-sewers/arena/issues/189/comments",
+              data=body, method="POST",
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                       "Accept": "application/vnd.github+json"})
+          print(urllib.request.urlopen(req).status)
+          PYEOF
+          exit 1; }
       - name: Upload expanded report
         if: always()
         uses: actions/upload-artifact@v7
