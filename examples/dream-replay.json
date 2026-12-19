@@ -10,116 +10,116 @@
       "answer_id": "alpha-1",
       "agent_id": "alpha",
       "prompt": "capital of the region",
-      "original_answer": "answer alpha 1",
+      "original_answer": "The regional capital is Northbridge.",
       "recorded_at": "2026-11-01"
     },
     {
       "answer_id": "alpha-2",
       "agent_id": "alpha",
       "prompt": "refund window",
-      "original_answer": "answer alpha 2",
+      "original_answer": "Refunds are issued within 30 days of approval.",
       "recorded_at": "2026-11-02"
     },
     {
       "answer_id": "alpha-3",
       "agent_id": "alpha",
       "prompt": "export format",
-      "original_answer": "answer alpha 3",
+      "original_answer": "Exports use the v2 schema with the customer_id field.",
       "recorded_at": "2026-11-03"
     },
     {
       "answer_id": "alpha-4",
       "agent_id": "alpha",
       "prompt": "support hours",
-      "original_answer": "answer alpha 4",
+      "original_answer": "Support is staffed 08:00 to 20:00 on weekdays.",
       "recorded_at": "2026-11-04"
     },
     {
       "answer_id": "beta-1",
       "agent_id": "beta",
       "prompt": "current price tier",
-      "original_answer": "answer beta 1",
+      "original_answer": "The standard tier costs 40 credits per month.",
       "recorded_at": "2026-11-01"
     },
     {
       "answer_id": "beta-2",
       "agent_id": "beta",
       "prompt": "reset procedure",
-      "original_answer": "answer beta 2",
+      "original_answer": "Reset the device by holding the side button for ten seconds.",
       "recorded_at": "2026-11-02"
     },
     {
       "answer_id": "beta-3",
       "agent_id": "beta",
       "prompt": "data retention",
-      "original_answer": "answer beta 3",
+      "original_answer": "Records are retained for two years.",
       "recorded_at": "2026-11-03"
     },
     {
       "answer_id": "beta-4",
       "agent_id": "beta",
       "prompt": "escalation path",
-      "original_answer": "answer beta 4",
+      "original_answer": "Escalate to the duty lead through the incident channel.",
       "recorded_at": "2026-11-04"
     },
     {
       "answer_id": "gamma-1",
       "agent_id": "gamma",
       "prompt": "tool schema version",
-      "original_answer": "answer gamma 1",
+      "original_answer": "The tool schema is at version 2.",
       "recorded_at": "2026-11-01"
     },
     {
       "answer_id": "gamma-2",
       "agent_id": "gamma",
       "prompt": "invoice field",
-      "original_answer": "answer gamma 2",
+      "original_answer": "Invoices carry the customer_id field from schema v2.",
       "recorded_at": "2026-11-02"
     },
     {
       "answer_id": "gamma-3",
       "agent_id": "gamma",
       "prompt": "retry limit",
-      "original_answer": "answer gamma 3",
+      "original_answer": "Retries stop after three attempts.",
       "recorded_at": "2026-11-03"
     },
     {
       "answer_id": "gamma-4",
       "agent_id": "gamma",
       "prompt": "audit export",
-      "original_answer": "answer gamma 4",
+      "original_answer": "Audit exports are generated nightly at 02:00.",
       "recorded_at": "2026-11-04"
     }
   ],
   "recomputations": [
     {
       "answer_id": "alpha-1",
-      "recomputed_answer": "answer alpha 1",
+      "recomputed_answer": "The regional capital is Northbridge.",
       "error": null
     },
     {
       "answer_id": "beta-1",
-      "recomputed_answer": "answer beta 1 revised",
+      "recomputed_answer": "The standard tier costs 55 credits per month.",
       "error": null
     },
     {
       "answer_id": "gamma-2",
-      "recomputed_answer": "answer gamma 2 degraded",
+      "recomputed_answer": "Invoices carry the account field.",
       "error": null
     },
     {
       "answer_id": "alpha-3",
-      "recomputed_answer": "answer alpha 3 degraded",
+      "recomputed_answer": "Exports use the v1 schema with the account field.",
       "error": null
     },
     {
       "answer_id": "beta-3",
-      "recomputed_answer": "answer beta 3 alternate reading",
+      "recomputed_answer": "Billing records are retained for seven years.",
       "error": null
     },
     {
       "answer_id": "gamma-4",
-      "recomputed_answer": "answer  gamma   4",
+      "recomputed_answer": "Audit exports are generated  nightly   at 02:00.",
       "error": null
     }
   ],
@@ -163,7 +163,8 @@
         "beta",
         "gamma"
       ],
-      "summary": "refresh tool schema in the shared prompt pack"
+      "summary": "refresh tool schema in the shared prompt pack",
+      "reference": "shared prompt pack PR (schema v2 refresh)"
     },
     {
       "fix_id": "fix-retention-prompt",
@@ -172,7 +173,8 @@
       "target_agents": [
         "beta"
       ],
-      "summary": "name the data class in the retention prompt"
+      "summary": "name the data class in the retention prompt",
+      "reference": "beta prompt PR (retention scope)"
     }
   ]
 }
