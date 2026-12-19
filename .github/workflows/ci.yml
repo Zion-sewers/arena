@@ -124,3 +124,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.error_gates_demo
       - name: Error-class gates CLI (recorded case inside every gate and budget)
         run: agenteval-bench error-gates --case examples/error-gates-case.json
+      - name: Dispatch simulation demo (balanced READY, concentrated and view-disagreement BLOCKED)
+        run: PYTHONPATH=src python -m agenteval_bench.dispatch_simulation_demo
+      - name: Dispatch simulation CLI (recorded balanced sample, 8 actors)
+        run: agenteval-bench dispatch-simulate --actors 8 --sample examples/dispatch-sample.json

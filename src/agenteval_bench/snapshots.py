@@ -208,6 +208,7 @@ class BenchmarkVersion:
     meta: VersionMeta
     baseline: BaselineRecord
     promotions: tuple[dict[str, Any], ...] = ()
+    release_evidence: tuple[dict[str, Any], ...] = ()
 
 
 def _expected_to_dict(expected: ExpectedOutput) -> dict[str, Any]:
@@ -479,6 +480,7 @@ class SnapshotStore:
         *,
         prev_version_id: str | None = None,
         promotions: list[dict[str, Any]] | None = None,
+        release_evidence: list[dict[str, Any]] | None = None,
         created_at: str | None = None,
     ) -> BenchmarkVersion:
         """Freeze ``suite`` as a new immutable version.
@@ -542,6 +544,30 @@ class SnapshotStore:
                     raise SnapshotError(
                         f"promotion record missing non-empty {key!r}"
                     )
+        # Release evidence (arena#76): reports recorded as part of the
+        # release, for example a dispatch-simulation readiness report.
+        # Structural validation here (kind-tagged mappings); semantic
+        # validation of a known kind lives with its producer, the same
+        # split promotions use. The manifest digest in the journal binds
+        # the evidence bytes, so editing evidence after publish is
+        # detected at load exactly like editing the baseline.
+        for record in release_evidence or []:
+            if not isinstance(record, dict):
+                raise SnapshotError(
+                    "release evidence records must be mappings, got "
+                    f"{type(record).__name__}"
+                )
+            kind = record.get("kind")
+            if not isinstance(kind, str) or not kind:
+                raise SnapshotError(
+                    "release evidence record missing non-empty 'kind'"
+                )
+            try:
+                json.dumps(record)
+            except (TypeError, ValueError) as e:
+                raise SnapshotError(
+                    f"release evidence record is not JSON-serializable: {e}"
+                ) from e
         created = created_at or datetime.now(UTC).isoformat()
         manifest: dict[str, Any] = {
             "tool": "agenteval-bench",
@@ -555,6 +581,7 @@ class SnapshotStore:
             "meta": meta.to_dict(),
             "baseline": baseline.to_dict(),
             "promotions": list(promotions or []),
+            "release_evidence": list(release_evidence or []),
         }
         manifest_bytes = (
             json.dumps(manifest, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
@@ -609,6 +636,7 @@ class SnapshotStore:
             meta=meta,
             baseline=baseline,
             promotions=tuple(promotions or []),
+            release_evidence=tuple(release_evidence or []),
         )
 
     # -- publish journal -------------------------------------------------
@@ -919,6 +947,17 @@ class SnapshotStore:
         promotions_raw = manifest.get("promotions", [])
         if not isinstance(promotions_raw, list):
             raise SnapshotCorrupted(f"{vdir}/manifest.json: promotions must be a list")
+        evidence_raw = manifest.get("release_evidence", [])
+        if not isinstance(evidence_raw, list) or not all(
+            isinstance(r, dict)
+            and isinstance(r.get("kind"), str)
+            and bool(r.get("kind"))
+            for r in evidence_raw
+        ):
+            raise SnapshotCorrupted(
+                f"{vdir}/manifest.json: release_evidence must be a list "
+                "of kind-tagged mappings"
+            )
         version = BenchmarkVersion(
             suite_name=suite_name,
             version_id=version_id,
@@ -928,6 +967,7 @@ class SnapshotStore:
             meta=VersionMeta.from_dict(manifest.get("meta", {})),
             baseline=BaselineRecord.from_dict(manifest.get("baseline", {})),
             promotions=tuple(promotions_raw),
+            release_evidence=tuple(evidence_raw),
         )
         return version, suite, manifest_bytes
 
