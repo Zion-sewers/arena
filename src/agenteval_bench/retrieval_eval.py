@@ -1,0 +1,848 @@
+"""Hard-negative retrieval / embedding eval (arena#67).
+
+Embedding quality is usually quoted as raw similarity. Similarity alone
+misses the failure modes that matter downstream: hard near-misses that
+outrank the right item, under-retrieval that starves reasoning of
+context, over-retrieval that floods it, paraphrase instability, drift
+between snapshots, modality imbalance, and representation collapse
+where every vector points the same way.
+
+What this module is. A deterministic gate over RECORDED embeddings:
+a corpus snapshot, queries with declared relevant and hard-negative
+item ids, optional paraphrase vectors, and an optional baseline
+snapshot of the same corpus. It ranks by cosine similarity with a
+declared tie-break (item id ascending, so input order can never
+inflate a score) and reports named checks:
+
+* RANKING: mean recall@K, precision@K, and MRR against policy floors.
+* HARD_NEGATIVE: positive/hard-negative separation margin, triplet
+  violation rate, and hard-negative intrusion into the top K.
+* RETRIEVAL_BALANCE: under-retrieval rate (relevant items missing
+  from the top K) and over-retrieval rate (irrelevant share of the
+  top K), each against its own ceiling, classified per query.
+* PARAPHRASE_STABILITY: query/paraphrase cosine and top-K overlap.
+* DRIFT: mean and max 1-cosine displacement per item from the
+  baseline snapshot, plus recall@K degradation versus baseline.
+* MODALITY: per-modality recall@K, the max-min gap across
+  modalities, and cross-modal recall (relevant items whose modality
+  differs from the query modality).
+* COLLAPSE: mean pairwise cosine over the corpus; a corpus whose
+  vectors all point one way cannot separate anything.
+
+What this module is NOT. It does not run an embedding model or a
+vector store: recorded vectors in, verdict out, reproducible in CI.
+It cannot judge whether the declared relevant/hard-negative labels
+are the right labels. An absent signal (no hard negatives declared,
+no baseline, one modality) is named as absent and, under
+``require_all``, is UNMEASURED, never a vacuous PASS.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+from dataclasses import dataclass, field
+from enum import Enum
+
+
+class RetrievalVerdict(Enum):
+    PASS = "PASS"
+    FAIL = "FAIL"
+    UNMEASURED = "UNMEASURED"
+
+
+class Modality(Enum):
+    TEXT = "text"
+    IMAGE = "image"
+    AUDIO = "audio"
+
+
+class CheckKind(Enum):
+    RANKING = "ranking"
+    HARD_NEGATIVE = "hard_negative"
+    RETRIEVAL_BALANCE = "retrieval_balance"
+    PARAPHRASE_STABILITY = "paraphrase_stability"
+    DRIFT = "drift"
+    MODALITY = "modality"
+    COLLAPSE = "collapse"
+
+
+class Balance(Enum):
+    BALANCED = "balanced"
+    UNDER = "under"
+    OVER = "over"
+    BOTH = "both"
+
+
+def _require_text(value: object, what: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{what} must be a string")
+    if not value.strip():
+        raise ValueError(f"{what} must be a non-empty string")
+    return value
+
+
+def _require_vector(value: object, what: str) -> tuple[float, ...]:
+    if not isinstance(value, tuple) or not value:
+        raise TypeError(f"{what} must be a non-empty tuple of floats")
+    out: list[float] = []
+    for component in value:
+        if isinstance(component, bool) or not isinstance(component, (int, float)):
+            raise TypeError(f"{what} components must be numbers")
+        number = float(component)
+        if not math.isfinite(number):
+            raise ValueError(f"{what} components must be finite")
+        out.append(number)
+    if math.sqrt(sum(c * c for c in out)) == 0.0:
+        raise ValueError(f"{what} must not be the zero vector")
+    return tuple(out)
+
+
+def _require_id_tuple(value: object, what: str) -> tuple[str, ...]:
+    if not isinstance(value, tuple) or not all(isinstance(v, str) for v in value):
+        raise TypeError(f"{what} must be a tuple of str")
+    for item in value:
+        _require_text(item, what)
+    if len(set(value)) != len(value):
+        raise ValueError(f"{what} must not contain duplicates")
+    return value
+
+
+def _require_unit(value: object, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{what} must be a number")
+    number = float(value)
+    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+        raise ValueError(f"{what} must be in [0, 1]")
+    return number
+
+
+@dataclass(frozen=True)
+class CorpusItem:
+    item_id: str
+    vector: tuple[float, ...]
+    modality: Modality = Modality.TEXT
+
+    def __post_init__(self) -> None:
+        _require_text(self.item_id, "corpus item id")
+        object.__setattr__(self, "vector", _require_vector(self.vector, "item vector"))
+        if not isinstance(self.modality, Modality):
+            raise TypeError("item modality must be a Modality")
+
+
+@dataclass(frozen=True)
+class QueryCase:
+    query_id: str
+    vector: tuple[float, ...]
+    relevant_ids: tuple[str, ...]
+    hard_negative_ids: tuple[str, ...] = ()
+    paraphrases: tuple[tuple[float, ...], ...] = ()
+    modality: Modality = Modality.TEXT
+
+    def __post_init__(self) -> None:
+        _require_text(self.query_id, "query id")
+        object.__setattr__(self, "vector", _require_vector(self.vector, "query vector"))
+        _require_id_tuple(self.relevant_ids, "relevant_ids")
+        if not self.relevant_ids:
+            raise ValueError(
+                "relevant_ids must be non-empty: a query with no declared "
+                "relevant item would inflate every ranking metric"
+            )
+        _require_id_tuple(self.hard_negative_ids, "hard_negative_ids")
+        overlap = set(self.relevant_ids) & set(self.hard_negative_ids)
+        if overlap:
+            raise ValueError(
+                f"ids declared both relevant and hard-negative: {sorted(overlap)}"
+            )
+        if not isinstance(self.paraphrases, tuple):
+            raise TypeError("paraphrases must be a tuple of vectors")
+        object.__setattr__(
+            self,
+            "paraphrases",
+            tuple(_require_vector(p, "paraphrase vector") for p in self.paraphrases),
+        )
+        if not isinstance(self.modality, Modality):
+            raise TypeError("query modality must be a Modality")
+
+
+@dataclass(frozen=True)
+class RetrievalPolicy:
+    k: int = 5
+    min_recall_at_k: float = 0.8
+    min_mrr: float = 0.5
+    min_hard_negative_margin: float = 0.0
+    max_hard_negative_intrusion_rate: float = 0.0
+    max_under_retrieval_rate: float = 0.2
+    max_over_retrieval_rate: float = 0.5
+    min_paraphrase_cosine: float = 0.8
+    min_paraphrase_overlap: float = 0.5
+    max_mean_drift: float = 0.2
+    max_recall_drop: float = 0.1
+    max_modality_recall_gap: float = 0.25
+    max_collapse_cosine: float = 0.95
+
+    def __post_init__(self) -> None:
+        if isinstance(self.k, bool) or not isinstance(self.k, int):
+            raise TypeError("policy k must be an integer")
+        if self.k < 1:
+            raise ValueError("policy k must be >= 1")
+        for name in (
+            "min_recall_at_k",
+            "min_mrr",
+            "max_hard_negative_intrusion_rate",
+            "max_under_retrieval_rate",
+            "max_over_retrieval_rate",
+            "min_paraphrase_cosine",
+            "min_paraphrase_overlap",
+            "max_mean_drift",
+            "max_recall_drop",
+            "max_modality_recall_gap",
+            "max_collapse_cosine",
+        ):
+            object.__setattr__(self, name, _require_unit(getattr(self, name), name))
+        margin = self.min_hard_negative_margin
+        if isinstance(margin, bool) or not isinstance(margin, (int, float)):
+            raise TypeError("min_hard_negative_margin must be a number")
+        if not math.isfinite(float(margin)) or not -2.0 <= float(margin) <= 2.0:
+            raise ValueError("min_hard_negative_margin must be in [-2, 2]")
+        object.__setattr__(self, "min_hard_negative_margin", float(margin))
+
+
+@dataclass(frozen=True)
+class RetrievalEvalCase:
+    name: str
+    corpus: tuple[CorpusItem, ...]
+    queries: tuple[QueryCase, ...]
+    baseline_corpus: tuple[CorpusItem, ...] = ()
+    policy: RetrievalPolicy = field(default_factory=RetrievalPolicy)
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "case name")
+        for value, item_type, what in (
+            (self.corpus, CorpusItem, "corpus"),
+            (self.queries, QueryCase, "queries"),
+            (self.baseline_corpus, CorpusItem, "baseline_corpus"),
+        ):
+            if not isinstance(value, tuple) or not all(
+                isinstance(v, item_type) for v in value
+            ):
+                raise TypeError(f"{what} must be a tuple of {item_type.__name__}")
+        if not isinstance(self.policy, RetrievalPolicy):
+            raise TypeError("policy must be a RetrievalPolicy")
+        item_ids = [item.item_id for item in self.corpus]
+        if len(set(item_ids)) != len(item_ids):
+            raise ValueError("corpus item ids must be unique")
+        query_ids = [query.query_id for query in self.queries]
+        if len(set(query_ids)) != len(query_ids):
+            raise ValueError("query ids must be unique")
+        known = set(item_ids)
+        for query in self.queries:
+            unknown = (set(query.relevant_ids) | set(query.hard_negative_ids)) - known
+            if unknown:
+                raise ValueError(
+                    f"query {query.query_id!r} references unknown corpus "
+                    f"ids: {sorted(unknown)}"
+                )
+        if self.baseline_corpus:
+            baseline_ids = [item.item_id for item in self.baseline_corpus]
+            if len(set(baseline_ids)) != len(baseline_ids):
+                raise ValueError("baseline corpus item ids must be unique")
+            if set(baseline_ids) != known:
+                raise ValueError(
+                    "baseline corpus must cover exactly the corpus ids: "
+                    f"missing={sorted(known - set(baseline_ids))} "
+                    f"extra={sorted(set(baseline_ids) - known)}"
+                )
+        vectors: list[tuple[float, ...]] = [item.vector for item in self.corpus]
+        vectors += [item.vector for item in self.baseline_corpus]
+        for query in self.queries:
+            vectors.append(query.vector)
+            vectors.extend(query.paraphrases)
+        dimensions = {len(vector) for vector in vectors}
+        if len(dimensions) > 1:
+            raise ValueError(
+                f"all vectors must share one dimension, got {sorted(dimensions)}"
+            )
+
+
+@dataclass(frozen=True)
+class QueryResult:
+    query_id: str
+    top_k_ids: tuple[str, ...]
+    recall_at_k: float
+    precision_at_k: float
+    reciprocal_rank: float
+    hard_negative_margin: float | None
+    hard_negative_intrusions: tuple[str, ...]
+    balance: Balance
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "query_id": self.query_id,
+            "top_k_ids": list(self.top_k_ids),
+            "recall_at_k": self.recall_at_k,
+            "precision_at_k": self.precision_at_k,
+            "reciprocal_rank": self.reciprocal_rank,
+            "hard_negative_margin": self.hard_negative_margin,
+            "hard_negative_intrusions": list(self.hard_negative_intrusions),
+            "balance": self.balance.value,
+        }
+
+
+@dataclass(frozen=True)
+class RetrievalCheck:
+    kind: CheckKind
+    verdict: RetrievalVerdict
+    detail: str
+    metrics: tuple[tuple[str, float], ...] = ()
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "kind": self.kind.value,
+            "verdict": self.verdict.value,
+            "detail": self.detail,
+            "metrics": dict(self.metrics),
+        }
+
+
+@dataclass(frozen=True)
+class RetrievalReport:
+    name: str
+    verdict: RetrievalVerdict
+    checks: tuple[RetrievalCheck, ...]
+    queries: tuple[QueryResult, ...]
+    absent_checks: tuple[CheckKind, ...]
+
+    def check(self, kind: CheckKind) -> RetrievalCheck | None:
+        for entry in self.checks:
+            if entry.kind is kind:
+                return entry
+        return None
+
+    def summary(self) -> str:
+        lines = [f"retrieval eval {self.name!r}: {self.verdict.value}"]
+        for entry in self.checks:
+            metrics = " ".join(f"{name}={value:.4f}" for name, value in entry.metrics)
+            lines.append(
+                f"  {entry.kind.value}: {entry.verdict.value} {metrics} "
+                f"({entry.detail})".rstrip()
+            )
+        if self.absent_checks:
+            lines.append(
+                "  absent: " + ", ".join(kind.value for kind in self.absent_checks)
+            )
+        return "\n".join(lines)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "verdict": self.verdict.value,
+            "checks": [entry.to_dict() for entry in self.checks],
+            "queries": [query.to_dict() for query in self.queries],
+            "absent_checks": [kind.value for kind in self.absent_checks],
+        }
+
+
+def cosine(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    """Cosine similarity; both vectors are validated non-zero upstream."""
+    if len(a) != len(b):
+        raise ValueError(f"dimension mismatch: {len(a)} vs {len(b)}")
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a == 0.0 or norm_b == 0.0:
+        raise ValueError("cosine is undefined for the zero vector")
+    return max(-1.0, min(1.0, dot / (norm_a * norm_b)))
+
+
+def rank_items(
+    query_vector: tuple[float, ...], corpus: tuple[CorpusItem, ...]
+) -> tuple[str, ...]:
+    """Full ranking: cosine descending, item id ascending on ties.
+
+    The declared tie-break means corpus input order can never change
+    a score; equal-similarity items rank by id, deterministically.
+    """
+    scored = [(cosine(query_vector, item.vector), item.item_id) for item in corpus]
+    scored.sort(key=lambda pair: (-pair[0], pair[1]))
+    return tuple(item_id for _, item_id in scored)
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def _query_results(case: RetrievalEvalCase) -> tuple[QueryResult, ...]:
+    policy = case.policy
+    by_id = {item.item_id: item for item in case.corpus}
+    results: list[QueryResult] = []
+    for query in case.queries:
+        ranking = rank_items(query.vector, case.corpus)
+        top_k = ranking[: policy.k]
+        relevant = set(query.relevant_ids)
+        hits = [item_id for item_id in top_k if item_id in relevant]
+        recall = len(hits) / len(relevant)
+        precision = len(hits) / len(top_k) if top_k else 0.0
+        reciprocal = 0.0
+        for position, item_id in enumerate(ranking, start=1):
+            if item_id in relevant:
+                reciprocal = 1.0 / position
+                break
+        margin: float | None = None
+        if query.hard_negative_ids:
+            margin = min(
+                cosine(query.vector, by_id[item_id].vector)
+                for item_id in query.relevant_ids
+            ) - max(
+                cosine(query.vector, by_id[item_id].vector)
+                for item_id in query.hard_negative_ids
+            )
+        intrusions = tuple(
+            item_id for item_id in top_k if item_id in set(query.hard_negative_ids)
+        )
+        under = 1.0 - recall > policy.max_under_retrieval_rate
+        over = 1.0 - precision > policy.max_over_retrieval_rate
+        if under and over:
+            balance = Balance.BOTH
+        elif under:
+            balance = Balance.UNDER
+        elif over:
+            balance = Balance.OVER
+        else:
+            balance = Balance.BALANCED
+        results.append(
+            QueryResult(
+                query_id=query.query_id,
+                top_k_ids=top_k,
+                recall_at_k=recall,
+                precision_at_k=precision,
+                reciprocal_rank=reciprocal,
+                hard_negative_margin=margin,
+                hard_negative_intrusions=intrusions,
+                balance=balance,
+            )
+        )
+    return tuple(results)
+
+
+def evaluate_retrieval(
+    case: RetrievalEvalCase, *, require_all: bool = False
+) -> RetrievalReport:
+    """Run every measurable check; absent signals are named, not passed."""
+    if not isinstance(case, RetrievalEvalCase):
+        raise TypeError("case must be a RetrievalEvalCase")
+    policy = case.policy
+    checks: list[RetrievalCheck] = []
+    absent: list[CheckKind] = []
+
+    def record_absent(kind: CheckKind, detail: str) -> None:
+        if require_all:
+            checks.append(RetrievalCheck(kind, RetrievalVerdict.UNMEASURED, detail))
+        else:
+            absent.append(kind)
+
+    results = _query_results(case) if case.corpus and case.queries else ()
+    by_id = {item.item_id: item for item in case.corpus}
+
+    if not results:
+        checks.append(
+            RetrievalCheck(
+                CheckKind.RANKING,
+                RetrievalVerdict.UNMEASURED,
+                "no corpus items or no queries recorded",
+            )
+        )
+    else:
+        mean_recall = _mean([r.recall_at_k for r in results])
+        mean_precision = _mean([r.precision_at_k for r in results])
+        mean_rr = _mean([r.reciprocal_rank for r in results])
+        ok = mean_recall >= policy.min_recall_at_k and mean_rr >= policy.min_mrr
+        checks.append(
+            RetrievalCheck(
+                CheckKind.RANKING,
+                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                f"floors recall@{policy.k}>={policy.min_recall_at_k} "
+                f"mrr>={policy.min_mrr} over {len(results)} queries",
+                (
+                    ("recall_at_k", mean_recall),
+                    ("precision_at_k", mean_precision),
+                    ("mrr", mean_rr),
+                ),
+            )
+        )
+        under_rate = _mean([1.0 - r.recall_at_k for r in results])
+        over_rate = _mean([1.0 - r.precision_at_k for r in results])
+        balance_ok = (
+            under_rate <= policy.max_under_retrieval_rate
+            and over_rate <= policy.max_over_retrieval_rate
+        )
+        counts = {balance: 0 for balance in Balance}
+        for result in results:
+            counts[result.balance] += 1
+        checks.append(
+            RetrievalCheck(
+                CheckKind.RETRIEVAL_BALANCE,
+                RetrievalVerdict.PASS if balance_ok else RetrievalVerdict.FAIL,
+                "per-query balance "
+                + " ".join(f"{b.value}={counts[b]}" for b in Balance)
+                + f"; ceilings under<={policy.max_under_retrieval_rate} "
+                f"over<={policy.max_over_retrieval_rate}",
+                (
+                    ("under_retrieval_rate", under_rate),
+                    ("over_retrieval_rate", over_rate),
+                ),
+            )
+        )
+
+    hard_queries = [q for q in case.queries if q.hard_negative_ids]
+    if not hard_queries or not case.corpus:
+        record_absent(
+            CheckKind.HARD_NEGATIVE, "no query declares a hard negative"
+        )
+    else:
+        margins = [
+            r.hard_negative_margin
+            for r in results
+            if r.hard_negative_margin is not None
+        ]
+        violations = 0
+        pairs = 0
+        for query in hard_queries:
+            for relevant_id in query.relevant_ids:
+                for negative_id in query.hard_negative_ids:
+                    pairs += 1
+                    if cosine(
+                        query.vector, by_id[relevant_id].vector
+                    ) <= cosine(query.vector, by_id[negative_id].vector):
+                        violations += 1
+        intruding = sum(1 for r in results if r.hard_negative_intrusions)
+        intrusion_rate = intruding / len(hard_queries)
+        min_margin = min(margins) if margins else 0.0
+        ok = (
+            min_margin > policy.min_hard_negative_margin
+            and intrusion_rate <= policy.max_hard_negative_intrusion_rate
+        )
+        checks.append(
+            RetrievalCheck(
+                CheckKind.HARD_NEGATIVE,
+                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                f"margin floor >{policy.min_hard_negative_margin}, "
+                f"intrusion ceiling <={policy.max_hard_negative_intrusion_rate} "
+                f"over {len(hard_queries)} queries",
+                (
+                    ("hard_negative_margin", min_margin),
+                    ("triplet_violation_rate", violations / pairs if pairs else 0.0),
+                    ("hard_negative_intrusion_rate", intrusion_rate),
+                ),
+            )
+        )
+
+    paraphrase_queries = [q for q in case.queries if q.paraphrases]
+    if not paraphrase_queries or not case.corpus:
+        record_absent(
+            CheckKind.PARAPHRASE_STABILITY, "no query declares a paraphrase"
+        )
+    else:
+        cosines: list[float] = []
+        overlaps: list[float] = []
+        for query in paraphrase_queries:
+            base_top = set(rank_items(query.vector, case.corpus)[: policy.k])
+            for paraphrase in query.paraphrases:
+                cosines.append(cosine(query.vector, paraphrase))
+                para_top = set(rank_items(paraphrase, case.corpus)[: policy.k])
+                union = base_top | para_top
+                overlaps.append(len(base_top & para_top) / len(union) if union else 1.0)
+        mean_cosine = _mean(cosines)
+        mean_overlap = _mean(overlaps)
+        ok = (
+            mean_cosine >= policy.min_paraphrase_cosine
+            and mean_overlap >= policy.min_paraphrase_overlap
+        )
+        checks.append(
+            RetrievalCheck(
+                CheckKind.PARAPHRASE_STABILITY,
+                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                f"floors cosine>={policy.min_paraphrase_cosine} "
+                f"overlap>={policy.min_paraphrase_overlap} over "
+                f"{len(cosines)} paraphrases",
+                (
+                    ("paraphrase_cosine", mean_cosine),
+                    ("paraphrase_overlap_at_k", mean_overlap),
+                ),
+            )
+        )
+
+    if not case.baseline_corpus or not case.queries:
+        record_absent(CheckKind.DRIFT, "no baseline snapshot recorded")
+    else:
+        baseline_by_id = {item.item_id: item for item in case.baseline_corpus}
+        displacements = [
+            1.0 - cosine(baseline_by_id[item.item_id].vector, item.vector)
+            for item in case.corpus
+        ]
+        mean_drift = _mean(displacements)
+        max_drift = max(displacements) if displacements else 0.0
+        baseline_case = RetrievalEvalCase(
+            name=case.name,
+            corpus=case.baseline_corpus,
+            queries=case.queries,
+            policy=policy,
+        )
+        baseline_recall = _mean(
+            [r.recall_at_k for r in _query_results(baseline_case)]
+        )
+        current_recall = _mean([r.recall_at_k for r in results])
+        recall_drop = baseline_recall - current_recall
+        ok = mean_drift <= policy.max_mean_drift and recall_drop <= policy.max_recall_drop
+        checks.append(
+            RetrievalCheck(
+                CheckKind.DRIFT,
+                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                f"ceilings mean_drift<={policy.max_mean_drift} "
+                f"recall_drop<={policy.max_recall_drop}",
+                (
+                    ("embedding_drift", mean_drift),
+                    ("max_item_drift", max_drift),
+                    ("recall_drop", recall_drop),
+                ),
+            )
+        )
+
+    relevant_modalities = {
+        by_id[item_id].modality
+        for query in case.queries
+        for item_id in query.relevant_ids
+        if item_id in by_id
+    }
+    if len(relevant_modalities) < 2 or not results:
+        record_absent(
+            CheckKind.MODALITY,
+            "relevant items span fewer than two modalities",
+        )
+    else:
+        totals: dict[Modality, int] = {}
+        retrieved: dict[Modality, int] = {}
+        cross_total = 0
+        cross_retrieved = 0
+        result_by_query = {r.query_id: r for r in results}
+        for query in case.queries:
+            top = set(result_by_query[query.query_id].top_k_ids)
+            for item_id in query.relevant_ids:
+                modality = by_id[item_id].modality
+                totals[modality] = totals.get(modality, 0) + 1
+                if item_id in top:
+                    retrieved[modality] = retrieved.get(modality, 0) + 1
+                if modality is not query.modality:
+                    cross_total += 1
+                    if item_id in top:
+                        cross_retrieved += 1
+        per_modality = {
+            modality: retrieved.get(modality, 0) / total
+            for modality, total in totals.items()
+        }
+        gap = max(per_modality.values()) - min(per_modality.values())
+        cross_recall = cross_retrieved / cross_total if cross_total else 1.0
+        ok = gap <= policy.max_modality_recall_gap
+        detail = " ".join(
+            f"{modality.value}_recall={value:.4f}"
+            for modality, value in sorted(per_modality.items(), key=lambda kv: kv[0].value)
+        )
+        checks.append(
+            RetrievalCheck(
+                CheckKind.MODALITY,
+                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                f"{detail}; gap ceiling <={policy.max_modality_recall_gap}",
+                (
+                    ("modality_recall_gap", gap),
+                    ("cross_modal_recall_at_k", cross_recall),
+                ),
+            )
+        )
+
+    if len(case.corpus) < 2:
+        record_absent(CheckKind.COLLAPSE, "corpus has fewer than two items")
+    else:
+        pairwise = [
+            cosine(a.vector, b.vector)
+            for a, b in itertools.combinations(case.corpus, 2)
+        ]
+        mean_pairwise = _mean(pairwise)
+        ok = mean_pairwise <= policy.max_collapse_cosine
+        checks.append(
+            RetrievalCheck(
+                CheckKind.COLLAPSE,
+                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                f"mean pairwise cosine ceiling <={policy.max_collapse_cosine} "
+                f"over {len(pairwise)} pairs",
+                (("mean_pairwise_cosine", mean_pairwise),),
+            )
+        )
+
+    if any(entry.verdict is RetrievalVerdict.FAIL for entry in checks):
+        verdict = RetrievalVerdict.FAIL
+    elif not checks or any(
+        entry.verdict is RetrievalVerdict.UNMEASURED for entry in checks
+    ):
+        verdict = RetrievalVerdict.UNMEASURED
+    else:
+        verdict = RetrievalVerdict.PASS
+    return RetrievalReport(
+        name=case.name,
+        verdict=verdict,
+        checks=tuple(checks),
+        queries=results,
+        absent_checks=tuple(absent),
+    )
+
+
+def _as_dict(value: object, what: str) -> dict[str, object]:
+    if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+        raise TypeError(f"{what} must be a JSON object")
+    return value
+
+
+def _as_list(value: object, what: str) -> list[object]:
+    if not isinstance(value, list):
+        raise TypeError(f"{what} must be a JSON array")
+    return value
+
+
+def _reject_unknown(data: dict[str, object], allowed: set[str], what: str) -> None:
+    unknown = set(data) - allowed
+    if unknown:
+        raise ValueError(f"{what} has unknown keys: {sorted(unknown)}")
+
+
+def _vector_from_json(value: object, what: str) -> tuple[float, ...]:
+    items = _as_list(value, what)
+    numbers: list[float] = []
+    for component in items:
+        if isinstance(component, bool) or not isinstance(component, (int, float)):
+            raise TypeError(f"{what} components must be numbers")
+        numbers.append(float(component))
+    return _require_vector(tuple(numbers), what)
+
+
+def _ids_from_json(value: object, what: str) -> tuple[str, ...]:
+    items = _as_list(value, what)
+    ids: list[str] = []
+    for item in items:
+        ids.append(_require_text(item, what))
+    return _require_id_tuple(tuple(ids), what)
+
+
+def _modality_from_json(value: object, what: str) -> Modality:
+    text = _require_text(value, what)
+    try:
+        return Modality(text)
+    except ValueError:
+        raise ValueError(
+            f"{what} must be one of {[m.value for m in Modality]}, got {text!r}"
+        ) from None
+
+
+def _item_from_json(value: object, what: str) -> CorpusItem:
+    data = _as_dict(value, what)
+    _reject_unknown(data, {"id", "vector", "modality"}, what)
+    if "id" not in data or "vector" not in data:
+        raise ValueError(f"{what} needs id and vector")
+    return CorpusItem(
+        item_id=_require_text(data["id"], f"{what} id"),
+        vector=_vector_from_json(data["vector"], f"{what} vector"),
+        modality=_modality_from_json(data.get("modality", "text"), f"{what} modality"),
+    )
+
+
+def _query_from_json(value: object, what: str) -> QueryCase:
+    data = _as_dict(value, what)
+    _reject_unknown(
+        data,
+        {"id", "vector", "relevant_ids", "hard_negative_ids", "paraphrases", "modality"},
+        what,
+    )
+    for key in ("id", "vector", "relevant_ids"):
+        if key not in data:
+            raise ValueError(f"{what} needs {key}")
+    paraphrases = tuple(
+        _vector_from_json(p, f"{what} paraphrase")
+        for p in _as_list(data.get("paraphrases", []), f"{what} paraphrases")
+    )
+    return QueryCase(
+        query_id=_require_text(data["id"], f"{what} id"),
+        vector=_vector_from_json(data["vector"], f"{what} vector"),
+        relevant_ids=_ids_from_json(data["relevant_ids"], f"{what} relevant_ids"),
+        hard_negative_ids=_ids_from_json(
+            data.get("hard_negative_ids", []), f"{what} hard_negative_ids"
+        ),
+        paraphrases=paraphrases,
+        modality=_modality_from_json(data.get("modality", "text"), f"{what} modality"),
+    )
+
+
+_POLICY_KEYS = {
+    "k",
+    "min_recall_at_k",
+    "min_mrr",
+    "min_hard_negative_margin",
+    "max_hard_negative_intrusion_rate",
+    "max_under_retrieval_rate",
+    "max_over_retrieval_rate",
+    "min_paraphrase_cosine",
+    "min_paraphrase_overlap",
+    "max_mean_drift",
+    "max_recall_drop",
+    "max_modality_recall_gap",
+    "max_collapse_cosine",
+}
+
+
+def _policy_from_json(value: object) -> RetrievalPolicy:
+    if value is None:
+        return RetrievalPolicy()
+    data = _as_dict(value, "policy")
+    _reject_unknown(data, _POLICY_KEYS, "policy")
+    defaults = RetrievalPolicy()
+    numbers: dict[str, float] = {}
+    for key in _POLICY_KEYS - {"k"}:
+        raw = data.get(key, getattr(defaults, key))
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise TypeError(f"policy {key} must be a number")
+        numbers[key] = float(raw)
+    raw_k = data.get("k", defaults.k)
+    if isinstance(raw_k, bool) or not isinstance(raw_k, int):
+        raise TypeError("policy k must be an integer")
+    return RetrievalPolicy(k=raw_k, **numbers)
+
+
+def retrieval_case_from_json(text: str) -> RetrievalEvalCase:
+    """Parse a recorded retrieval case; unknown keys are refused."""
+    if not isinstance(text, str):
+        raise TypeError("case JSON must be a string")
+    try:
+        raw: object = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"invalid JSON: {error}") from error
+    data = _as_dict(raw, "retrieval case")
+    _reject_unknown(
+        data, {"name", "corpus", "queries", "baseline_corpus", "policy"}, "retrieval case"
+    )
+    for key in ("name", "corpus", "queries"):
+        if key not in data:
+            raise ValueError(f"retrieval case needs {key}")
+    return RetrievalEvalCase(
+        name=_require_text(data["name"], "case name"),
+        corpus=tuple(
+            _item_from_json(item, "corpus item")
+            for item in _as_list(data["corpus"], "corpus")
+        ),
+        queries=tuple(
+            _query_from_json(query, "query")
+            for query in _as_list(data["queries"], "queries")
+        ),
+        baseline_corpus=tuple(
+            _item_from_json(item, "baseline item")
+            for item in _as_list(data.get("baseline_corpus", []), "baseline_corpus")
+        ),
+        policy=_policy_from_json(data.get("policy")),
+    )
