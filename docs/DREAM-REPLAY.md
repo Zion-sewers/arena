@@ -1,0 +1,68 @@
+# Dream-state replay (issue #71)
+
+Source: offline replay of sampled historical answers, diffed against a
+fresh recomputation (adaptation). The mechanism: on a declared
+cadence, recompute a systematic sample of what agents answered before,
+classify every disagreement, and land generalizable fixes as shared
+changes instead of per-agent patches.
+
+## The contract
+
+- **Sampling is systematic, not cherry-picked.** A `DreamPlan`
+  declares `sample_size`, `cadence_days`, `seed`, and
+  `systemic_min_agents`. Selection is stratified by agent (every
+  agent gets a seat, the rest proportional by largest remainder) and
+  systematic within each stratum (records sorted by recorded date,
+  every k-th taken from a seeded start), so the draw covers the
+  whole time range. There is no API accepting caller-chosen answer
+  ids, input order cannot change the sample, and `audit_dream`
+  recounts the selection from the plan. A sample at least as large
+  as the population is a census and is flagged as one.
+- **The drift taxonomy is closed.** Every disagreement is exactly
+  one of `world_moved`, `prompt_imprecision`, or
+  `genuine_regression`, and each kind demands its own typed
+  evidence: a world-fact change, an ambiguity note, or the expected
+  behavior. A classification with mismatched or missing evidence
+  cannot be constructed.
+- **Unclassified diffs do not close.** A disagreement with no
+  classification, a recompute error, or a missing recomputation
+  keeps the verdict OPEN and is named in the findings. Nothing is
+  dropped to make the report green. An empty population is
+  UNMEASURED, never a vacuous close.
+- **Systemic causes land shared.** A cause key classified across at
+  least `systemic_min_agents` distinct agents is systemic. Its fix
+  must be SHARED and cover every affected agent; a per-agent fix
+  naming a systemic cause is rejected as a blocking finding.
+  Non-systemic regression and prompt-imprecision causes need a fix
+  covering the affected agent. World-moved causes need evidence,
+  not a patch: the original answer was right for its world.
+- **Cadence is declared.** `next_due` / `is_due` compute the next
+  owed dream run from the last run date and `cadence_days`.
+
+## Honest limits
+
+Protocol only. Recomputations are recorded inputs in the case file,
+or a caller-supplied callable through `run_dream_replay_live` (whose
+exceptions become named recompute errors, never dropped rows). This
+module ships no live agent transport and cannot prove a recorded
+recomputation came from a fresh agent; that provenance is the
+caller's attestation. Agreement is whitespace-normalized exact
+match, not semantic equivalence: a reworded correct answer counts
+as a disagreement and must be classified, which is the point of the
+taxonomy. `dream_disagreement_rate` is a HARD ledger metric: diffs
+per sampled answer, counted from recorded answers.
+
+## Use
+
+```bash
+agenteval-bench dream --case examples/dream-replay.json
+PYTHONPATH=src python -m agenteval_bench.dream_replay_demo
+```
+
+Exit 0 = CLOSED (every diff classified, systemic causes shared),
+1 = OPEN (findings named), 2 = UNMEASURED or bad input. Input is a
+strict JSON case: plan, population, recomputations, classifications,
+fixes; see `examples/dream-replay.json`. Complementary to `replay`
+(bit-exact suite re-grading) and tracebench (issue #41, mining
+structured traces): dream replay compares historical answers
+against fresh ones and forces a drift verdict per disagreement.
