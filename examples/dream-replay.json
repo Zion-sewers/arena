@@ -3,7 +3,12 @@
     "sample_size": 6,
     "cadence_days": 7,
     "seed": 71,
-    "systemic_min_agents": 2
+    "systemic_min_agents": 2,
+    "causes": [
+      "price-tier-change",
+      "stale-tool-schema",
+      "retention-scope-ambiguity"
+    ]
   },
   "population": [
     {
@@ -176,5 +181,7 @@
       "summary": "name the data class in the retention prompt",
       "reference": "beta prompt PR (retention scope)"
     }
-  ]
+  ],
+  "run_date": "2026-12-19",
+  "last_run_date": "2026-12-12"
 }
