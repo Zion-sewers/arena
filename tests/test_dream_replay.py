@@ -289,6 +289,7 @@ def test_systemic_cause_rejects_per_agent_patch() -> None:
                 scope=DreamFixScope.PER_AGENT,
                 target_agents=("alpha",),
                 summary="patch alpha only",
+                reference="PR #1",
             ),
             DreamFixProposal(
                 fix_id="fix-gamma",
@@ -296,6 +297,7 @@ def test_systemic_cause_rejects_per_agent_patch() -> None:
                 scope=DreamFixScope.PER_AGENT,
                 target_agents=("gamma",),
                 summary="patch gamma only",
+                reference="PR #2",
             ),
         ]
     )
@@ -313,6 +315,7 @@ def test_systemic_cause_closes_with_covering_shared_fix() -> None:
                 scope=DreamFixScope.SHARED,
                 target_agents=("alpha", "beta", "gamma"),
                 summary="fix once in the shared pack",
+                reference="PR #3",
             )
         ]
     )
@@ -328,6 +331,7 @@ def test_shared_fix_missing_an_affected_agent_stays_open() -> None:
                 scope=DreamFixScope.SHARED,
                 target_agents=("alpha", "beta"),
                 summary="shared but gamma left out",
+                reference="PR #4",
             )
         ]
     )
@@ -337,11 +341,11 @@ def test_shared_fix_missing_an_affected_agent_stays_open() -> None:
 
 def test_fix_scope_target_counts_enforced() -> None:
     with pytest.raises(ValueError, match="exactly one"):
-        DreamFixProposal("f", "c", DreamFixScope.PER_AGENT, ("a", "b"), "s")
+        DreamFixProposal("f", "c", DreamFixScope.PER_AGENT, ("a", "b"), "s", "PR #1")
     with pytest.raises(ValueError, match="at least two"):
-        DreamFixProposal("f", "c", DreamFixScope.SHARED, ("a",), "s")
+        DreamFixProposal("f", "c", DreamFixScope.SHARED, ("a",), "s", "PR #1")
     with pytest.raises(ValueError, match="duplicate target"):
-        DreamFixProposal("f", "c", DreamFixScope.SHARED, ("a", "a"), "s")
+        DreamFixProposal("f", "c", DreamFixScope.SHARED, ("a", "a"), "s", "PR #1")
 
 
 # --- input-shape refusals ---------------------------------------------
@@ -378,7 +382,7 @@ def test_fix_for_unknown_cause_refused() -> None:
             plan,
             _agreeing(pop, plan),
             fixes=[
-                DreamFixProposal("f", "nope", DreamFixScope.SHARED, ("alpha", "beta"), "s")
+                DreamFixProposal("f", "nope", DreamFixScope.SHARED, ("alpha", "beta"), "s", "PR #1")
             ],
         )
 
@@ -425,3 +429,44 @@ def test_case_json_is_strict() -> None:
     doc["extra"] = 1
     with pytest.raises(ValueError, match="exactly"):
         dream_case_from_json(json.dumps(doc))
+
+
+def test_disagreement_rate_excludes_recompute_failures() -> None:
+    pop, plan = _pop(), _plan()
+    recomps = _agreeing(pop, plan)
+    recomps[0] = DreamRecomputation(
+        answer_id=recomps[0].answer_id, error="TimeoutError during recompute"
+    )
+    recomps[1] = DreamRecomputation(
+        answer_id=recomps[1].answer_id, recomputed_answer="drifted"
+    )
+    report = run_dream_replay(pop, plan, recomps)
+    assert report.recompute_failures == 1
+    assert report.disagreements == 1
+    assert report.disagreement_rate == pytest.approx(1 / 5)
+
+
+def test_all_recomputations_missing_reports_no_rate() -> None:
+    pop, plan = _pop(), _plan()
+    report = run_dream_replay(pop, plan, ())
+    assert report.verdict is DreamVerdict.OPEN
+    assert report.recompute_failures == plan.sample_size
+    assert report.disagreement_rate is None
+
+
+def test_live_empty_answer_is_named_error_not_crash() -> None:
+    pop, plan = _pop(), _plan()
+    report = run_dream_replay_live(pop, plan, lambda record: "")
+    assert report.verdict is DreamVerdict.OPEN
+    assert report.recompute_failures == plan.sample_size
+    assert all(
+        d.recompute_error == "empty or non-string recomputed answer"
+        for d in report.diffs
+    )
+
+
+def test_fix_without_reference_refused() -> None:
+    with pytest.raises(ValueError, match="reference"):
+        DreamFixProposal(
+            "f", "c", DreamFixScope.SHARED, ("a", "b"), "summary", "  "
+        )
