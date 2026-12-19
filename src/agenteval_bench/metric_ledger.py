@@ -1377,6 +1377,29 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "grounding_delta": MetricSpec(
+            name="grounding_delta",
+            kind=MetricKind.HARD,
+            phenomenon="with-retrieval minus without-retrieval "
+            "recorded grounded-answer rate over paired queries "
+            "(arena#67)",
+            assumptions=(
+                _a(
+                    "Pairs are the same query recorded both ways; "
+                    "gains and regressions are counted separately "
+                    "next to the delta",
+                    "a grounding delta is quoted without its pair "
+                    "count, gains, or regressions",
+                ),
+                _a(
+                    "Attribution is asserted by the pairing: the "
+                    "recorded booleans do not prove the retrieved "
+                    "context caused the grounded answer",
+                    "a grounding delta is quoted as proof retrieval "
+                    "caused the improvement",
+                ),
+            ),
+        ),
         "stop_generation_rate": MetricSpec(
             name="stop_generation_rate",
             kind=MetricKind.HARD,
