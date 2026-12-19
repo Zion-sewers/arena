@@ -597,6 +597,8 @@ def test_yaml_round_trip_reads_per_regime_recordings(tmp_path):
         "name: yaml-test\n"
         "cases:\n"
         "  - id: a\n"
+        "    failure_mode: labeled_target\n"
+        "    evaluator: reference\n"
         "    input: \"q\"\n"
         "    output: \"clean out\"\n"
         "    output_light: \"light out\"\n"
@@ -1138,6 +1140,8 @@ def test_cli_all_skipped_suite_is_unmeasured_not_zero(monkeypatch, capsys):
         "cases": [
             {
                 "id": "a",
+                "failure_mode": "labeled_target",
+                "evaluator": "reference",
                 "input": "q",
                 "expected": {"contains": ["x"]},
                 "skip": True,

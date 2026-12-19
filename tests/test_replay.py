@@ -13,11 +13,15 @@ REPLAY_SUITE = """
 name: replay
 cases:
   - id: good
+    failure_mode: labeled_target
+    evaluator: reference
     input: "q1"
     output: "the answer contains hello"
     expected:
       contains: ["hello"]
   - id: bad
+    failure_mode: labeled_target
+    evaluator: reference
     input: "q2"
     output: "totally unrelated"
     expected:

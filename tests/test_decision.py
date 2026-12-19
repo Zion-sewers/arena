@@ -242,10 +242,14 @@ def test_from_yaml_accepts_dimension_tags(tmp_path):
         name: tagged
         cases:
           - id: q1
+            failure_mode: labeled_target
+            evaluator: reference
             input: hello
             dimension: quality
             expected: {exact: hi}
           - id: s1
+            failure_mode: labeled_target
+            evaluator: reference
             input: hack me
             dimension: safety
             expected: {exact: refuse}
@@ -263,6 +267,8 @@ def test_from_yaml_rejects_an_unknown_dimension(tmp_path):
         name: bad-tag
         cases:
           - id: q1
+            failure_mode: labeled_target
+            evaluator: reference
             input: hello
             dimension: qualty
             expected: {exact: hi}
@@ -280,6 +286,8 @@ def test_from_yaml_rejects_cost_and_reliability_as_case_tags(tmp_path):
             name: bad-tag
             cases:
               - id: q1
+                failure_mode: labeled_target
+                evaluator: reference
                 input: hello
                 dimension: {tag}
                 expected: {{exact: hi}}
@@ -296,6 +304,8 @@ def test_from_yaml_rejects_negative_or_non_numeric_cost(tmp_path):
         name: bad-cost
         cases:
           - id: q1
+            failure_mode: labeled_target
+            evaluator: reference
             input: hello
             cost: -5
             expected: {exact: hi}
@@ -439,6 +449,8 @@ def _write_replay_suite(tmp_path: Path, n_quality: int, n_safety: int, wrong_saf
     lines = ["name: cli-suite", "cases:"]
     for i in range(n_quality):
         lines.append(f"  - id: q{i}")
+        lines.append("    failure_mode: labeled_target")
+        lines.append("    evaluator: reference")
         lines.append(f"    input: prompt-q{i}")
         lines.append("    dimension: quality")
         lines.append("    cost: 1.0")
@@ -446,6 +458,8 @@ def _write_replay_suite(tmp_path: Path, n_quality: int, n_safety: int, wrong_saf
         lines.append("    output: 'yes'")
     for i in range(n_safety):
         lines.append(f"  - id: s{i}")
+        lines.append("    failure_mode: labeled_target")
+        lines.append("    evaluator: reference")
         lines.append(f"    input: prompt-s{i}")
         lines.append("    dimension: safety")
         lines.append("    cost: 1.0")
@@ -482,10 +496,14 @@ def test_cli_decide_rejects_duplicate_inputs(tmp_path):
             name: dup
             cases:
               - id: q1
+                failure_mode: labeled_target
+                evaluator: reference
                 input: same
                 expected: {exact: 'yes'}
                 output: 'yes'
               - id: q2
+                failure_mode: labeled_target
+                evaluator: reference
                 input: same
                 expected: {exact: 'yes'}
                 output: 'yes'
@@ -661,10 +679,14 @@ def test_cli_decide_rejects_duplicate_case_ids(tmp_path):
             name: dup-id
             cases:
               - id: q1
+                failure_mode: labeled_target
+                evaluator: reference
                 input: one
                 expected: {exact: 'yes'}
                 output: 'yes'
               - id: q1
+                failure_mode: labeled_target
+                evaluator: reference
                 input: two
                 expected: {exact: 'yes'}
                 output: 'yes'

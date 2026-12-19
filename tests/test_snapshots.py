@@ -339,11 +339,15 @@ _CLI_SUITE = """
 name: cli-smoke
 cases:
   - id: a
+    failure_mode: labeled_target
+    evaluator: reference
     input: "ping"
     output: "pong ok"
     expected:
       contains: ["pong"]
   - id: b
+    failure_mode: labeled_target
+    evaluator: reference
     input: "ding"
     output: "dong"
     expected:
@@ -636,7 +640,7 @@ def test_promotion_record_kind_validated():
 
 def test_cli_publish_refuses_vacuous_baseline(monkeypatch, capsys, tmp_path):
     suite_path = tmp_path / "suite.yaml"
-    suite_path.write_text('name: empty\ncases:\n  - id: a\n    input: "q"\n    expected:\n      contains: ["x"]\n')
+    suite_path.write_text('name: empty\ncases:\n  - id: a\n    failure_mode: labeled_target\n    evaluator: reference\n    input: "q"\n    expected:\n      contains: ["x"]\n')
     code, _, err = _cli_run(
         ["snapshot", "publish", "--suite", str(suite_path),
          "--store", str(tmp_path / "store"), "--version", "v1",

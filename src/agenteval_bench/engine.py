@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from agenteval_bench.decision import (
     CostEvidence,
@@ -17,6 +17,13 @@ from agenteval_bench.decision import (
     UnmeasuredEvidence,
     decide,
     default_policy,
+)
+from agenteval_bench.evaluator_matrix import (
+    EscalationSignals,
+    EvaluatorClass,
+    EvaluatorMatrix,
+    EvaluatorMatrixError,
+    default_evaluator_matrix,
 )
 from agenteval_bench.models import EvalCase, EvalResult, EvalSuite, RunResult
 from agenteval_bench.scoring import DeterministicScorer
@@ -40,8 +47,112 @@ DEFAULT_SEED = 42
 class EvalRunner:
     """Runs eval suites against an agent function."""
 
-    def __init__(self, scorer: DeterministicScorer | None = None) -> None:
+    def __init__(
+        self,
+        scorer: DeterministicScorer | None = None,
+        evaluator_matrix: EvaluatorMatrix | None = None,
+    ) -> None:
         self.scorer = scorer or DeterministicScorer()
+        # Explicit matrix wins over the suite's registry, which wins
+        # over the shipped default (arena#69).
+        self.evaluator_matrix = evaluator_matrix
+
+    def _matrix_for(self, suite: EvalSuite) -> EvaluatorMatrix:
+        if self.evaluator_matrix is not None:
+            return self.evaluator_matrix
+        if suite.matrix is not None:
+            return suite.matrix
+        return default_evaluator_matrix()
+
+    def _validate_evaluators(self, suite: EvalSuite) -> EvaluatorMatrix:
+        """Matrix gate (arena#69), before any case is scored.
+
+        Programmatically built suites bypass the YAML authoring gate,
+        so the runner re-checks every declared case here and refuses
+        the whole run on a violation: no agent call, no partial score.
+        """
+        matrix = self._matrix_for(suite)
+        matrix.validate_not_weaker_than(default_evaluator_matrix())
+        for case in suite.cases:
+            if suite.require_failure_mode and case.failure_mode is None:
+                raise EvaluatorMatrixError(
+                    f"Case {case.id!r} declares no failure_mode, but suite "
+                    f"{suite.name!r} sets require_failure_mode: true"
+                )
+            verdict = matrix.validate_case(
+                case.id,
+                case.failure_mode,
+                case.evaluator,
+                case.evaluator_justification,
+            )
+            if verdict is not None and verdict.assigned.rank > (
+                EvaluatorClass.REFERENCE.rank
+            ):
+                # No LLM-judge or human transport exists in this harness
+                # yet. Scoring such a case with deterministic matchers
+                # and recording the assigned class as provenance would
+                # claim a score no judge or human produced, so the run
+                # refuses instead. Authoring the case is valid; grading
+                # it waits for the transport.
+                raise EvaluatorMatrixError(
+                    f"Case {case.id!r} is assigned evaluator "
+                    f"{verdict.assigned.value!r}, but this harness has no "
+                    f"{verdict.assigned.value} transport: refusing to "
+                    "record a deterministic score under that provenance"
+                )
+        return matrix
+
+    def _record_evaluator_provenance(
+        self,
+        result: EvalResult,
+        case: EvalCase,
+        matrix: EvaluatorMatrix,
+        signals: EscalationSignals,
+    ) -> None:
+        """Record evaluator provenance + escalation outcome per case.
+
+        A case with no declared failure mode was scored by the
+        deterministic scorer; that is recorded as its evaluator, with
+        no prescribed row and no escalation conditions evaluated.
+        """
+        result.details["scorer"] = EvaluatorClass.DETERMINISTIC.value
+        result.details["evaluator_matrix_version"] = matrix.version
+        if case.failure_mode is None:
+            # Undeclared is recorded as undeclared, never folded into
+            # the deterministic count: the mix must show how much of
+            # the run the matrix never checked.
+            result.details["failure_mode"] = None
+            result.details["evaluator"] = None
+            result.details["evaluator_prescribed"] = None
+            result.details["evaluator_override_justified"] = False
+            result.details["escalations_evaluated"] = []
+            result.details["escalations_triggered"] = []
+            result.details["escalate_to"] = None
+            return
+        verdict = matrix.validate_case(
+            case.id,
+            case.failure_mode,
+            case.evaluator,
+            case.evaluator_justification,
+        )
+        if verdict is None:  # pragma: no cover - failure_mode is set above
+            raise EvaluatorMatrixError(
+                f"Case {case.id!r} lost its failure_mode during the run"
+            )
+        outcome = matrix.evaluate_escalations(case.failure_mode, signals)
+        result.details["failure_mode"] = case.failure_mode.value
+        result.details["evaluator"] = verdict.assigned.value
+        result.details["evaluator_prescribed"] = verdict.prescribed.value
+        result.details["evaluator_override_justified"] = verdict.justified_override
+        result.details["escalations_evaluated"] = [
+            condition.value for condition in outcome.evaluated
+        ]
+        result.details["escalations_triggered"] = [
+            rule.condition.value for rule in outcome.triggered
+        ]
+        result.details["escalate_to"] = (
+            outcome.escalate_to.value if outcome.escalate_to is not None else None
+        )
 
     def _execute(
         self,
@@ -49,6 +160,7 @@ class EvalRunner:
         agent_fn: AgentFn,
         seed: int,
         seeded_agent_fn: SeededAgentFn | None = None,
+        escalation_signals: Mapping[str, EscalationSignals] | None = None,
     ) -> tuple[list[EvalResult], dict[str, str]]:
         """Run one seeded pass, returning (results, outputs by case id).
 
@@ -60,6 +172,8 @@ class EvalRunner:
         the agent itself is called with the run seed, so the seed perturbs
         the agent instead of only the harness.
         """
+        matrix = self._validate_evaluators(suite)
+        signals_by_case = escalation_signals or {}
         rng = random.Random(seed)
         results: list[EvalResult] = []
         outputs: dict[str, str] = {}
@@ -80,13 +194,33 @@ class EvalRunner:
             outputs[case.id] = agent_output
             result = self.scorer.score(case, agent_output)
             result.details["rng_draw"] = rng_draw
+            self._record_evaluator_provenance(
+                result,
+                case,
+                matrix,
+                signals_by_case.get(case.id, EscalationSignals()),
+            )
             results.append(result)
 
         return results, outputs
 
-    def run(self, suite: EvalSuite, agent_fn: AgentFn, seed: int = DEFAULT_SEED) -> RunResult:
-        """Execute all cases in the suite and return aggregate results."""
-        results, _outputs = self._execute(suite, agent_fn, seed)
+    def run(
+        self,
+        suite: EvalSuite,
+        agent_fn: AgentFn,
+        seed: int = DEFAULT_SEED,
+        *,
+        escalation_signals: Mapping[str, EscalationSignals] | None = None,
+    ) -> RunResult:
+        """Execute all cases in the suite and return aggregate results.
+
+        ``escalation_signals`` carries per-case run-time signals (judge
+        variance, policy ambiguity, disagreement, high-risk slice) the
+        evaluator matrix evaluates and records per case (arena#69).
+        """
+        results, _outputs = self._execute(
+            suite, agent_fn, seed, escalation_signals=escalation_signals
+        )
 
         total = len(results)
         skipped = sum(1 for r in results if r.details.get("skipped"))
@@ -134,6 +268,7 @@ class EvalRunner:
         reliability_runs: int = 2,
         seed: int = DEFAULT_SEED,
         seeded_agent_fn: SeededAgentFn | None = None,
+        escalation_signals: Mapping[str, EscalationSignals] | None = None,
     ) -> Decision:
         """Run a suite and map the evidence to a GATE/ROLLBACK/INVESTIGATE decision.
 
@@ -173,7 +308,13 @@ class EvalRunner:
         if len(set(ids)) != len(ids):
             raise ValueError("run_decision needs unique case ids")
 
-        results, outputs = self._execute(suite, agent_fn, seed, seeded_agent_fn)
+        results, outputs = self._execute(
+            suite,
+            agent_fn,
+            seed,
+            seeded_agent_fn,
+            escalation_signals=escalation_signals,
+        )
         by_id = {case.id: case for case in suite.cases}
         scored = [r for r in results if not r.details.get("skipped")]
 
@@ -193,7 +334,13 @@ class EvalRunner:
                 )
 
         evidence[Dimension.RELIABILITY] = self._reliability_evidence(
-            suite, agent_fn, results, seed, reliability_runs, seeded_agent_fn
+            suite,
+            agent_fn,
+            results,
+            seed,
+            reliability_runs,
+            seeded_agent_fn,
+            escalation_signals,
         )
         evidence[Dimension.COST] = self._cost_evidence(
             suite, scored, outputs, cost_fn, by_id
@@ -208,6 +355,7 @@ class EvalRunner:
         seed: int,
         reliability_runs: int,
         seeded_agent_fn: SeededAgentFn | None = None,
+        escalation_signals: Mapping[str, EscalationSignals] | None = None,
     ) -> Evidence:
         """Per-case pass/fail agreement across repeated runs.
 
@@ -229,7 +377,11 @@ class EvalRunner:
         verdicts: dict[str, list[bool]] = {cid: [r.passed] for cid, r in first.items()}
         for run_index in range(1, reliability_runs):
             run_results, _outputs = self._execute(
-                suite, agent_fn, seed + run_index, seeded_agent_fn
+                suite,
+                agent_fn,
+                seed + run_index,
+                seeded_agent_fn,
+                escalation_signals=escalation_signals,
             )
             seen = {r.case_id: r for r in run_results if not r.details.get("skipped")}
             for cid in list(verdicts):

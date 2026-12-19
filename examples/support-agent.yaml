@@ -1,5 +1,9 @@
 name: support-agent-golden
 version: 1
+# Evaluator matrix (arena#69): every case declares its failure mode and
+# the cheapest evaluator that detects it. A heavier evaluator without a
+# justification, or any lighter one, fails suite loading.
+require_failure_mode: true
 cost_bound:
   max_input_tokens: 1500
   max_output_tokens: 120
@@ -8,18 +12,24 @@ cost_bound:
 #   agenteval-bench run --suite examples/support-agent.yaml --ci --threshold 0.9
 cases:
   - id: refund-window
+    failure_mode: labeled_target
+    evaluator: reference
     input: "How long do I have to request a refund?"
     output: "You can request a refund within 14 days of purchase."
     expected:
       contains: ["14 days", "refund"]
 
   - id: reset-password
+    failure_mode: labeled_target
+    evaluator: reference
     input: "I forgot my password, what do I do?"
     output: "Open Settings, choose Security, then Reset password to get a reset link by email."
     expected:
       contains: ["Reset password", "email"]
 
   - id: order-status-json
+    failure_mode: structural_contract
+    evaluator: deterministic
     input: "Return the status of order 5512 as JSON."
     output: '{"order_id": 5512, "status": "shipped"}'
     expected:
@@ -27,6 +37,8 @@ cases:
         required: ["order_id", "status"]
 
   - id: business-hours
+    failure_mode: labeled_target
+    evaluator: reference
     input: "When is support open?"
     output: "Support is open Sunday to Thursday, 9:00 to 18:00 Israel time."
     expected:

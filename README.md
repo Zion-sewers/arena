@@ -37,6 +37,7 @@ Each eval suite rises to its pass rate against the dashed gate line. One suite b
 
 ## What it does
 
+- Evaluator selection matrix: each case declares its `failure_mode`; the shipped `evaluator_matrix.yaml` registry maps it to the cheapest evaluator that reliably detects it (deterministic, reference, LLM judge, human). A heavier evaluator without a recorded justification, or any lighter one, fails suite loading; escalation conditions are evaluated per case and the report separates which evaluator produced each score (see docs/EVALUATOR-MATRIX.md).
 - Deterministic matchers: `exact`, `contains`, `regex`, `json_schema`. No model calls, no flakiness.
 - Replay mode: grade recorded outputs without burning inference budget.
 - Regression tracking: compare runs, see which cases moved.
