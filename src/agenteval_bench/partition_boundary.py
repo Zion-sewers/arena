@@ -48,9 +48,13 @@ as the claims; they are operator-declared, not pinned separately,
 and sampling_cadence is recorded, not enforced against wall time.
 Tightening state must be carried by the operator: every report
 emits next_prior_tightening for the next window, and restoration
-keys on the derived config fingerprint, so renaming config_id
-alone cannot restore, but omitting the prior state entirely is
-only detectable by the operator's own process. Evidence level for the mechanism:
+requires a new config_id, a changed partition geometry (the
+derived config fingerprint covers kind and intervals only, so
+renaming partitions, changing cadence, or loosening thresholds
+cannot restore), thresholds no looser than the prior state, and a
+measured window at or under threshold; a prior state without a
+config fingerprint is held fail-closed. Omitting the prior state
+entirely is only detectable by the operator's own process. Evidence level for the mechanism:
 adaptation, from a document-processing source to agent/eval pipelines.
 """
 
@@ -399,11 +403,42 @@ class PriorTightening:
     config_id: str
     effective: tuple[tuple[QualityStratum, AcceptancePolicy], ...]
     config_fingerprint: str | None = None
+    stratum_thresholds: tuple[tuple[QualityStratum, float], ...] = ()
+    max_boundary_failure_rate: float | None = None
 
     def __post_init__(self) -> None:
         _require_identity("config_id", self.config_id)
         if self.config_fingerprint is not None:
             _require_identity("config_fingerprint", self.config_fingerprint)
+        if not isinstance(self.stratum_thresholds, tuple):
+            raise PartitionBoundaryError("stratum_thresholds must be a tuple")
+        seen_thresholds: set[QualityStratum] = set()
+        for pair in self.stratum_thresholds:
+            if not isinstance(pair, tuple) or len(pair) != 2:
+                raise PartitionBoundaryError(
+                    "stratum_thresholds entries must be pairs"
+                )
+            stratum, threshold = pair
+            if not isinstance(stratum, QualityStratum):
+                raise PartitionBoundaryError(
+                    "stratum_thresholds stratum must be a QualityStratum"
+                )
+            _require_rate("stratum threshold", threshold)
+            if stratum in seen_thresholds:
+                raise PartitionBoundaryError(
+                    f"duplicate threshold stratum {stratum.value}"
+                )
+            seen_thresholds.add(stratum)
+        if self.max_boundary_failure_rate is not None:
+            _require_rate(
+                "max_boundary_failure_rate", self.max_boundary_failure_rate
+            )
+
+    def threshold_for(self, stratum: QualityStratum) -> float | None:
+        for recorded_stratum, threshold in self.stratum_thresholds:
+            if recorded_stratum is stratum:
+                return threshold
+        return None
         if not isinstance(self.effective, tuple):
             raise PartitionBoundaryError("effective must be a tuple of pairs")
         seen: set[QualityStratum] = set()
@@ -516,39 +551,18 @@ class PartitionBoundaryCase:
 
 
 def config_fingerprint(case: PartitionBoundaryCase) -> str:
-    """Derived identity of the measured configuration.
+    """Derived identity of the partition geometry under measurement.
 
-    Covers partition kind, intervals, stratum policies, gate policy,
-    and sampling cadence. Renaming config_id alone does not change
-    it, so a renamed configuration cannot restore a tightened
-    stratum; only a contents change can.
+    Covers partition kind and intervals only. Partition ids, sampling
+    cadence, and thresholds are excluded on purpose: renaming a
+    partition, changing cadence, or retuning a threshold is not a
+    remediated configuration and must not restore a tightened
+    stratum. Only a geometry change can.
     """
     canonical = json.dumps(
         {
             "partition_kind": case.partition_kind.value,
-            "sampling_cadence": case.sampling_cadence.value,
-            "partitions": [
-                [p.partition_id, p.start, p.end] for p in case.partitions
-            ],
-            "stratum_policies": [
-                [
-                    sp.stratum.value,
-                    sp.base_policy.value,
-                    sp.max_failure_rate,
-                    sp.min_production_samples,
-                ]
-                for sp in sorted(
-                    case.stratum_policies, key=lambda sp: sp.stratum.value
-                )
-            ],
-            "gate_policy": [
-                case.gate_policy.max_headline_failure_rate,
-                case.gate_policy.max_boundary_failure_rate,
-                case.gate_policy.max_downstream_rejection_rate,
-                case.gate_policy.leading_delta,
-                case.gate_policy.drift_epsilon,
-                case.gate_policy.min_boundary_production_samples,
-            ],
+            "partitions": [[p.start, p.end] for p in case.partitions],
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -695,6 +709,13 @@ class PartitionBoundaryReport:
                     s.stratum.value: s.effective_policy.value
                     for s in self.strata
                 },
+                "stratum_thresholds": {
+                    sp.stratum.value: sp.max_failure_rate
+                    for sp in self.case.stratum_policies
+                },
+                "max_boundary_failure_rate": (
+                    self.case.gate_policy.max_boundary_failure_rate
+                ),
             },
             "fingerprint": self.fingerprint,
             "scope": (
@@ -794,13 +815,21 @@ def analyze_partition_boundary(
             effective = _tighter(effective, AcceptancePolicy.HUMAN_REVIEW)
         elif case.prior_tightening is not None:
             prior = case.prior_tightening.policy_for(stratum)
+            prior_state = case.prior_tightening
+            prior_threshold = prior_state.threshold_for(stratum)
+            loosened = (
+                prior_threshold is not None
+                and policy.max_failure_rate > prior_threshold
+            ) or (
+                prior_state.max_boundary_failure_rate is not None
+                and case.gate_policy.max_boundary_failure_rate
+                > prior_state.max_boundary_failure_rate
+            )
             same_config = (
-                case.prior_tightening.config_id == case.config_id
-                or (
-                    case.prior_tightening.config_fingerprint is not None
-                    and case.prior_tightening.config_fingerprint
-                    == config_fingerprint(case)
-                )
+                prior_state.config_id == case.config_id
+                or prior_state.config_fingerprint is None
+                or prior_state.config_fingerprint == config_fingerprint(case)
+                or loosened
             )
             if (
                 prior is not None
@@ -1327,7 +1356,8 @@ def partition_boundary_case_from_json(payload: object) -> PartitionBoundaryCase:
         item = _as_dict("prior_tightening", doc["prior_tightening"])
         _exact_keys(
             "prior_tightening", item, {"config_id", "effective"},
-            {"config_fingerprint"},
+            {"config_fingerprint", "stratum_thresholds",
+             "max_boundary_failure_rate"},
         )
         effective_doc = _as_dict("effective", item["effective"])
         prior_tightening = PriorTightening(
@@ -1337,6 +1367,26 @@ def partition_boundary_case_from_json(payload: object) -> PartitionBoundaryCase:
                 if item.get("config_fingerprint") is None
                 else _require_identity(
                     "config_fingerprint", item["config_fingerprint"]
+                )
+            ),
+            stratum_thresholds=tuple(
+                (
+                    _enum_value("stratum", stratum_name, QualityStratum),
+                    _require_rate("stratum threshold", threshold),
+                )
+                for stratum_name, threshold in sorted(
+                    _as_dict(
+                        "stratum_thresholds",
+                        item.get("stratum_thresholds", {}),
+                    ).items()
+                )
+            ),
+            max_boundary_failure_rate=(
+                None
+                if item.get("max_boundary_failure_rate") is None
+                else _require_rate(
+                    "max_boundary_failure_rate",
+                    item["max_boundary_failure_rate"],
                 )
             ),
             effective=tuple(
