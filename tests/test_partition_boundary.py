@@ -26,6 +26,7 @@ from agenteval_bench.partition_boundary import (
     analyze_partition_boundary,
     check_partition_boundary_gate,
     classify_drift,
+    config_fingerprint,
     intersects_boundary,
     partition_boundary_case_from_json,
     verify_partition_boundary_report,
@@ -233,7 +234,7 @@ def test_leading_regression_investigates_not_fails() -> None:
     regressed = analyze_partition_boundary(
         make_case(
             make_claims(
-                boundary_failures={QualityStratum.NOISY: 1}, confidence=0.8
+                interior_failures={QualityStratum.NOISY: 1}, confidence=0.8
             )
         )
     )
@@ -431,3 +432,88 @@ def test_missing_drift_signals_investigate_not_silent() -> None:
     assert verdict.outcome == "investigate"
     assert any("drift signals are UNMEASURED" in r
                for r in verdict.investigate_reasons)
+
+
+def test_production_headline_cannot_be_diluted() -> None:
+    production = make_claims(interior_failures={s: 4 for s in QualityStratum})
+    synthetic = tuple(
+        replace(c, claim_id=f"syn-{c.claim_id}", source=SampleSource.SYNTHETIC,
+                passed=True)
+        for c in make_claims(per_stratum=50)
+    )
+    report = analyze_partition_boundary(make_case(production + synthetic))
+    assert report.headline_production_failure_rate == pytest.approx(0.4)
+    assert check_partition_boundary_gate(report).outcome == "fail"
+
+
+def test_leading_regression_covers_production_boundary_metric() -> None:
+    baseline = analyze_partition_boundary(make_case())
+    current_claims = make_claims(
+        boundary_failures={QualityStratum.NOISY: 1}
+    ) + tuple(
+        replace(c, claim_id=f"syn-{c.claim_id}", source=SampleSource.SYNTHETIC,
+                passed=True)
+        for c in make_claims(per_stratum=25)
+    )
+    current = analyze_partition_boundary(make_case(current_claims))
+    verdict = check_partition_boundary_gate(current, baseline=baseline)
+    assert verdict.outcome in ("investigate", "fail")
+    assert any(
+        "partition_boundary_failure_rate_production" in r
+        for r in verdict.investigate_reasons
+    )
+
+
+def test_renamed_config_cannot_restore_tightening() -> None:
+    case = make_case()
+    prior = PriorTightening(
+        config_id="chunker-v3",
+        effective=((QualityStratum.CLEAN, AcceptancePolicy.HUMAN_REVIEW),),
+        config_fingerprint=config_fingerprint(case),
+    )
+    renamed = analyze_partition_boundary(
+        make_case(config_id="chunker-v3.1", prior=prior)
+    )
+    assert renamed.stratum(QualityStratum.CLEAN).held_by_prior
+    assert renamed.stratum(QualityStratum.CLEAN).effective_policy is (
+        AcceptancePolicy.HUMAN_REVIEW
+    )
+
+
+def test_report_emits_next_prior_tightening() -> None:
+    report = analyze_partition_boundary(
+        make_case(make_claims(interior_failures={QualityStratum.CLEAN: 3}))
+    )
+    state = report.to_dict()["next_prior_tightening"]
+    assert isinstance(state, dict)
+    assert state["config_fingerprint"] == config_fingerprint(report.case)
+    effective = state["effective"]
+    assert isinstance(effective, dict)
+    assert effective["clean"] == "human_review"
+
+
+def test_stratum_boundary_collapse_fails() -> None:
+    claims = make_claims(
+        per_stratum=25,
+        boundary_failures={QualityStratum.CLEAN: 2},
+    )
+    report = analyze_partition_boundary(make_case(claims))
+    assert report.stratum(QualityStratum.CLEAN).boundary_failure_rate == 1.0
+    verdict = check_partition_boundary_gate(report)
+    assert verdict.outcome == "fail"
+    assert any("clean boundary" in r for r in verdict.reasons)
+
+
+def test_thin_boundary_axis_is_unmeasured() -> None:
+    claims = make_claims(boundary_per_stratum=1)
+    report = analyze_partition_boundary(make_case(claims))
+    assert report.boundary_production_n == 4
+    assert check_partition_boundary_gate(report).outcome == "unmeasured"
+
+
+def test_tampered_scalar_fails_verification() -> None:
+    report = analyze_partition_boundary(make_case())
+    assert not verify_partition_boundary_report(
+        replace(report, downstream_rejection_rate=0.5,
+                boundary_production_failure_rate=0.5)
+    )
