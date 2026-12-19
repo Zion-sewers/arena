@@ -91,14 +91,14 @@ def main() -> None:
         kind=SensorKind.TRANSCRIPTION_CHECK,
         phenomenon="the utterance sounds right to a human listener",
         measures="transcript text equality",
-        blind_spots=("emphasis", "warmth", "breathiness"),
+        blind_spots=("clipped_final_phoneme", "cut_breath"),
     )
     mos = SensorSpec(
         name="mos-predictor",
         kind=SensorKind.MOS_PREDICTOR,
         phenomenon="human perceptual quality",
         measures="predicted mean opinion score",
-        blind_spots=("emphasis", "warmth", "breathiness"),
+        blind_spots=("clipped_final_phoneme", "cut_breath"),
     )
     suite = evaluate_suite(
         [silence, transcription],
