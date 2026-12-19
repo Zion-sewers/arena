@@ -54,10 +54,16 @@ Semantics worth knowing:
   fallback fields are not "no fallback", and absent action is not
   the tool name; each is UNMEASURED. The remaining absences are
   declared schema defaults: no ambiguous_params means none
-  recorded, no state-version pair means the stale-state signal is
-  not applicable, and loop identity is action plus state, so
-  encode arguments into the action (args_hash is recovery
-  evidence, not loop identity).
+  recorded, neither state version recorded means the stale-state
+  signal is not applicable, required params recorded with no
+  params record means none supplied (a missing-param failure),
+  expected final state recorded with no final state means not
+  reached (a task-completion failure), and loop identity is
+  action plus state, so encode arguments into the action
+  (args_hash is recovery evidence, not loop identity; a blind
+  retry is the same tool with the same recorded args_hash and
+  recorded fallback fields, so a changed-args retry is a
+  corrected retry, never a blind one).
   Partial evidence is UNMEASURED, never a pass, and a run with any
   UNMEASURED rung is UNMEASURED overall (unless another rung
   positively FAILs it) and does not count toward the success rate. The one conditional rung is recovery, which is

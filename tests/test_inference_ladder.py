@@ -609,6 +609,60 @@ class TestReviewFindings194:
         )
         assert attribution.verdict == "UNMEASURED"
 
+    def test_absent_action_does_not_manufacture_a_loop(self) -> None:
+        steps = []
+        for _ in range(3):
+            step = _step()
+            del step["action"]
+            steps.append(step)
+        attribution = _attribute(_run(steps=steps))
+        assert (
+            _status(attribution, InferenceRung.LOOP_DETECTION)
+            == "UNMEASURED"
+        )
+        assert attribution.first_failing_rung is None
+        assert attribution.verdict == "UNMEASURED"
+
+    def test_blind_retry_needs_recorded_fallback_fields(self) -> None:
+        steps = [
+            _step(status="error", error_kind="tool", args_hash="q1",
+                  fallback_available=True),
+            _step(status="error", error_kind="tool", args_hash="q1"),
+        ]
+        for step in steps:
+            del step["fallback_available"]
+            del step["is_fallback"]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        assert _status(attribution, InferenceRung.RECOVERY) == (
+            "UNMEASURED"
+        )
+        assert (
+            attribution.first_failing_rung
+            is InferenceRung.STEP_EXECUTION
+        )
+
+    def test_changed_args_retry_is_not_a_blind_retry(self) -> None:
+        steps = [
+            _step(status="error", error_kind="tool", args_hash="q1",
+                  fallback_available=True),
+            _step(status="error", error_kind="tool", args_hash="q2",
+                  action="lookup:retry"),
+        ]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        signals = [
+            f.signal for r in attribution.rungs for f in r.findings
+        ]
+        assert "blind_retry" not in signals
+        assert _status(attribution, InferenceRung.RECOVERY) == "PASS"
+        assert (
+            attribution.first_failing_rung
+            is InferenceRung.STEP_EXECUTION
+        )
+
     def test_recovery_unmeasured_without_failure_does_not_block(
         self,
     ) -> None:

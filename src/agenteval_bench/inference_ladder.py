@@ -473,23 +473,24 @@ def _fallback_attempted_after(run: RunTrace, index: int) -> bool:
 def _blind_retry_after(run: RunTrace, index: int) -> int | None:
     """Index of a blind retry of step ``index``, or None.
 
-    A blind retry is the immediately following step repeating the same
-    tool with the same recorded args or state hash: the call is
-    re-issued into an unchanged situation. Same tool alone is not
-    evidence; at least one hash must match.
+    A blind retry is the immediately following step repeating the
+    same tool with the same recorded args hash, with fallback
+    fields recorded on both steps. Same tool or same state alone
+    is not evidence: a retry with changed recorded args is a
+    corrected retry, never an unchanged-call blind retry, and
+    unrecorded fallback fields are not recorded fact.
     """
     if index + 1 >= len(run.steps):
         return None
     failed, nxt = run.steps[index], run.steps[index + 1]
+    if not (failed.recovery_recorded and nxt.recovery_recorded):
+        return None
     if nxt.tool != failed.tool or nxt.is_fallback:
         return None
     same_args = (
         failed.args_hash is not None and nxt.args_hash == failed.args_hash
     )
-    same_state = (
-        failed.state_hash is not None and nxt.state_hash == failed.state_hash
-    )
-    return index + 1 if (same_args or same_state) else None
+    return index + 1 if same_args else None
 
 
 def _recovery_failed(run: RunTrace, index: int) -> bool:
@@ -562,7 +563,8 @@ def _blind_retry(
                     "blind_retry",
                     InferenceRung.RECOVERY,
                     f"step {retry} repeats failed tool {step.tool!r} "
-                    "with unchanged args/state and the run never recovers",
+                    "with unchanged recorded args_hash and the run "
+                    "never recovers",
                     retry,
                 )
             )
@@ -575,6 +577,10 @@ def _no_fallback(
     findings: list[SignalFinding] = []
     for index, step in enumerate(run.steps):
         if not step.failed or not step.fallback_available:
+            continue
+        if not step.recovery_recorded or not all(
+            later.recovery_recorded for later in run.steps[index + 1 :]
+        ):
             continue
         if _recovered_after(run, index):
             continue
@@ -623,9 +629,11 @@ def _no_progress_loop(
             )
 
     for index, step in enumerate(run.steps):
+        # Absent action is not the tool name: it breaks the run
+        # like absent state, and the rung stays UNMEASURED.
         key = (
-            (step.state_hash, step.action_key)
-            if step.state_hash is not None
+            (step.state_hash, step.action)
+            if step.state_hash is not None and step.action is not None
             else None
         )
         if key is not None and key == run_key:
