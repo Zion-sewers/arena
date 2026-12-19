@@ -33,10 +33,14 @@ counts (like/dislike on the answer).
 
 ## Agreement alone never confirms
 
-`confirm_case` refuses without an independent signal (crowd, human
-label, or executable test) endorsing the case, refuses when the gate
-version is not `gateable` on its battery, and refuses when any
-supplied signal dissents. A measured gate is a property of a version
+`confirm_case(battery, report, case_id, evidence)` looks the case up
+inside the measured battery and refuses when the report does not match
+that battery (gate version, generator, critic, declared modes), so a
+`gateable` status cannot be borrowed across gates or applied to a case
+that was never recorded. It also refuses without an independent signal
+(crowd, human label, or executable test) endorsing the case, when the
+gate version is not `gateable`, when recorded truth refutes the case,
+and when any supplied signal dissents. A measured gate is a property of a version
 on a battery, not a per-case proof.
 
 ## Crowd labels are an eval input, not truth

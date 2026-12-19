@@ -744,25 +744,52 @@ class Confirmation:
 
 
 def confirm_case(
-    case: BatteryCase,
+    battery: AgreementBattery,
     report: AgreementFalsePassReport,
+    case_id: str,
     evidence: Sequence[IndependentEvidence] = (),
 ) -> Confirmation:
-    """Decide whether one case may be confirmed.
+    """Decide whether one battery case may be confirmed.
 
+    The case is looked up by id inside the battery the report measured,
+    and the report must match that battery (gate version, generator,
+    critic, declared modes): a case from another gate, another pair of
+    readers, or no battery at all cannot borrow a GATEABLE status.
     Agreement alone can never confirm: with no independent evidence
     the verdict is REFUSED however clean the battery measured. The
-    gate version must also be GATEABLE on its battery, the case must
-    actually pass the agreement gate, every supplied independent
-    signal must endorse (a dissenting signal refuses, it is not
-    averaged away), and a crowd endorsement must match the recorded
-    crowd counts under the report policy's quorum.
+    gate version must be GATEABLE, the case must pass the agreement
+    gate, its recorded truth must not refute it, every supplied
+    independent signal must endorse (a dissenting signal refuses, it
+    is not averaged away), and a crowd endorsement must match the
+    recorded crowd counts under the report policy's quorum.
     """
-    if not isinstance(case, BatteryCase):
-        raise TypeError(f"case must be a BatteryCase, got {case!r}")
+    if not isinstance(battery, AgreementBattery):
+        raise TypeError(f"battery must be an AgreementBattery, got {battery!r}")
     if not isinstance(report, AgreementFalsePassReport):
         raise TypeError(f"report must be an AgreementFalsePassReport, got {report!r}")
+    _require_non_empty(case_id, "case_id")
     reasons: list[str] = []
+    if (
+        report.gate_version != battery.gate_version
+        or report.generator_id != battery.generator_id
+        or report.critic_id != battery.critic_id
+        or {m.mode for m in report.modes} != set(battery.normalized_modes)
+    ):
+        reasons.append(
+            "report does not measure this battery (gate version, "
+            "generator, critic, or declared modes differ); a GATEABLE "
+            "status cannot be borrowed across gates"
+        )
+    case = next((c for c in battery.cases if c.case_id == case_id), None)
+    if case is None:
+        reasons.append(
+            f"case {case_id!r} is not in the measured battery; only "
+            "recorded battery cases can be confirmed"
+        )
+        return Confirmation(
+            case_id=case_id, verdict=ConfirmationVerdict.REFUSED,
+            reasons=tuple(reasons),
+        )
     if report.status is not GateStatus.GATEABLE:
         reasons.append(
             f"gate version {report.gate_version!r} is {report.status.value} "
@@ -776,12 +803,6 @@ def confirm_case(
             "recorded independent truth refutes this case; an agreed, "
             "accepted, truth-wrong answer is the false pass this "
             "battery exists to stop"
-        )
-    if case.normalized_mode not in {m.mode for m in report.modes}:
-        reasons.append(
-            f"case mode {case.mode!r} was not measured by gate version "
-            f"{report.gate_version!r}; GATEABLE does not extend to "
-            "unmeasured modes"
         )
     if not evidence:
         reasons.append(
@@ -811,15 +832,16 @@ def confirm_case(
 
 
 def require_confirmable(
-    case: BatteryCase,
+    battery: AgreementBattery,
     report: AgreementFalsePassReport,
+    case_id: str,
     evidence: Sequence[IndependentEvidence] = (),
 ) -> Confirmation:
     """confirm_case, raising AgreementNotGateableError on refusal."""
-    confirmation = confirm_case(case, report, evidence)
+    confirmation = confirm_case(battery, report, case_id, evidence)
     if confirmation.verdict is ConfirmationVerdict.REFUSED:
         raise AgreementNotGateableError(
-            f"case {case.case_id!r} refused: " + "; ".join(confirmation.reasons)
+            f"case {case_id!r} refused: " + "; ".join(confirmation.reasons)
         )
     return confirmation
 

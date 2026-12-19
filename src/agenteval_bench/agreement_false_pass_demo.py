@@ -85,12 +85,13 @@ def main() -> None:
 
     battery = _battery("gate-v2", critic_accepts_traps=False, traps_per_mode=40)
     good_case = next(c for c in battery.cases if c.correct_agreement)
-    alone = confirm_case(good_case, clean)
+    alone = confirm_case(battery, clean, good_case.case_id)
     print(f"agreement alone: {alone.verdict.value} ({alone.reasons[-1]})")
     assert alone.verdict is ConfirmationVerdict.REFUSED
     backed = confirm_case(
-        good_case,
+        battery,
         clean,
+        good_case.case_id,
         [IndependentEvidence(
             kind=IndependentSignalKind.CROWD,
             endorses=True,

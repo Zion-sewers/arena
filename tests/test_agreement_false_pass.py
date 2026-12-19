@@ -181,18 +181,18 @@ def test_agreement_alone_never_confirms_even_when_gateable() -> None:
     report = evaluate_battery(bat)
     assert report.status is GateStatus.GATEABLE
     good = next(c for c in bat.cases if c.correct_agreement)
-    result = confirm_case(good, report)
+    result = confirm_case(bat, report, good.case_id)
     assert result.verdict is ConfirmationVerdict.REFUSED
     assert any("agreement alone" in r for r in result.reasons)
     with pytest.raises(AgreementNotGateableError):
-        require_confirmable(good, report)
+        require_confirmable(bat, report, good.case_id)
 
 
 def test_independent_endorsement_confirms_on_gateable_gate() -> None:
     bat = battery()
     report = evaluate_battery(bat)
     good = next(c for c in bat.cases if c.correct_agreement)
-    result = confirm_case(good, report, [IndependentEvidence(
+    result = confirm_case(bat, report, good.case_id, [IndependentEvidence(
         kind=IndependentSignalKind.EXECUTABLE_TEST, endorses=True,
         detail="suite green",
     )])
@@ -203,7 +203,7 @@ def test_dissenting_independent_signal_refuses_not_averaged() -> None:
     bat = battery()
     report = evaluate_battery(bat)
     good = next(c for c in bat.cases if c.correct_agreement)
-    result = confirm_case(good, report, [
+    result = confirm_case(bat, report, good.case_id, [
         IndependentEvidence(kind=IndependentSignalKind.HUMAN_LABEL,
                             endorses=True, detail="reviewer ok"),
         IndependentEvidence(kind=IndependentSignalKind.EXECUTABLE_TEST,
@@ -216,7 +216,7 @@ def test_unmeasured_gate_confirms_nothing_even_with_evidence() -> None:
     bat = battery(traps_per_mode=5)
     report = evaluate_battery(bat)
     good = next(c for c in bat.cases if c.correct_agreement)
-    result = confirm_case(good, report, [IndependentEvidence(
+    result = confirm_case(bat, report, good.case_id, [IndependentEvidence(
         kind=IndependentSignalKind.HUMAN_LABEL, endorses=True, detail="ok",
     )])
     assert result.verdict is ConfirmationVerdict.REFUSED
@@ -242,12 +242,12 @@ def test_crowd_endorsement_is_checked_against_recorded_counts() -> None:
     bat = battery()
     report = evaluate_battery(bat)
     good = next(c for c in bat.cases if c.correct_agreement)
-    lying = confirm_case(good, report, [IndependentEvidence(
+    lying = confirm_case(bat, report, good.case_id, [IndependentEvidence(
         kind=IndependentSignalKind.CROWD, endorses=False,
         detail="crowd hated it (asserted, counts say otherwise)",
     )])
     assert lying.verdict is ConfirmationVerdict.REFUSED
-    honest = confirm_case(good, report, [IndependentEvidence(
+    honest = confirm_case(bat, report, good.case_id, [IndependentEvidence(
         kind=IndependentSignalKind.CROWD, endorses=True,
         detail="crowd majority endorses",
     )])
@@ -401,24 +401,37 @@ def test_property_counts_and_status_are_consistent(
 def test_confirm_refuses_truth_wrong_case() -> None:
     bat = battery()
     report = evaluate_battery(bat)
-    wrong = trap("foreign", accepts=True, likes=9, dislikes=0)
-    result = confirm_case(wrong, report, [IndependentEvidence(
-        kind=IndependentSignalKind.CROWD, endorses=True, detail="crowd ok",
+    trap_case = next(c for c in bat.cases if c.joint_misinterpretation)
+    result = confirm_case(bat, report, trap_case.case_id, [IndependentEvidence(
+        kind=IndependentSignalKind.HUMAN_LABEL, endorses=True, detail="ok",
     )])
     assert result.verdict is ConfirmationVerdict.REFUSED
     assert any("truth refutes" in r for r in result.reasons)
 
 
-def test_confirm_refuses_unmeasured_mode() -> None:
-    bat = battery(modes=("negation_scope",), ok_per_mode=40)
+def test_confirm_refuses_case_outside_battery() -> None:
+    bat = battery()
     report = evaluate_battery(bat)
-    assert report.status is GateStatus.GATEABLE
-    foreign = ok("foreign", mode="unit_conversion")
-    result = confirm_case(foreign, report, [IndependentEvidence(
-        kind=IndependentSignalKind.CROWD, endorses=True, detail="crowd ok",
+    result = confirm_case(bat, report, "foreign-case", [IndependentEvidence(
+        kind=IndependentSignalKind.HUMAN_LABEL, endorses=True, detail="ok",
     )])
     assert result.verdict is ConfirmationVerdict.REFUSED
-    assert any("not measured" in r for r in result.reasons)
+    assert any("not in the measured battery" in r for r in result.reasons)
+
+
+def test_confirm_refuses_borrowed_gateable_report() -> None:
+    bat = battery()
+    other = AgreementBattery(
+        gate_version="gate-v9", generator_id="gen-x", critic_id="crit-y",
+        declared_modes=bat.declared_modes, cases=bat.cases,
+    )
+    report = evaluate_battery(bat)
+    good = next(c for c in bat.cases if c.correct_agreement)
+    result = confirm_case(other, report, good.case_id, [IndependentEvidence(
+        kind=IndependentSignalKind.HUMAN_LABEL, endorses=True, detail="ok",
+    )])
+    assert result.verdict is ConfirmationVerdict.REFUSED
+    assert any("cannot be borrowed" in r for r in result.reasons)
 
 
 def _hand_report(**overrides: object) -> AgreementFalsePassReport:
