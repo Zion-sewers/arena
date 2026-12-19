@@ -257,7 +257,7 @@ class ProxyValidityPolicy:
     and per failure mode, at most 20% abstention on failures, at most
     20% false fails, at least 35 human-labeled failure cases (0 false
     passes in 35 is the smallest clean run whose upper bound clears
-    0.10), at least 20 human-labeled pass cases, and at least 10
+    0.10), at least 20 human-labeled pass cases, and at least 35
     failure cases in every observed failure mode before that mode
     counts as measured at all.
     """
