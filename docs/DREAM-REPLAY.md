@@ -31,8 +31,11 @@ changes instead of per-agent patches.
   UNMEASURED, never a vacuous close.
 - **Systemic causes land shared.** A cause key classified across at
   least `systemic_min_agents` distinct agents is systemic. Its fix
-  must be SHARED and cover every affected agent; a per-agent fix
-  naming a systemic cause is rejected as a blocking finding.
+  must be SHARED, cover every affected agent, and name a checkable
+  `reference` (the PR or artifact it lands as); a summary alone
+  cannot close a report, and a per-agent fix naming a systemic
+  cause is rejected as a blocking finding. Whether the referenced
+  artifact merged is outside this module's reach.
   Non-systemic regression and prompt-imprecision causes need a fix
   covering the affected agent. World-moved causes need evidence,
   not a patch: the original answer was right for its world.
@@ -46,11 +49,18 @@ or a caller-supplied callable through `run_dream_replay_live` (whose
 exceptions become named recompute errors, never dropped rows). This
 module ships no live agent transport and cannot prove a recorded
 recomputation came from a fresh agent; that provenance is the
-caller's attestation. Agreement is whitespace-normalized exact
-match, not semantic equivalence: a reworded correct answer counts
-as a disagreement and must be classified, which is the point of the
-taxonomy. `dream_disagreement_rate` is a HARD ledger metric: diffs
-per sampled answer, counted from recorded answers.
+caller's attestation, and classifications with their evidence are
+self-attested too: typed means shape-checked, not verified, and a
+cause split into per-agent keys can evade the systemic rule. The
+plan seed is caller-declared, so commit it before recomputing or a
+motivated caller can seed-shop for a clean sample. Agreement is
+whitespace-normalized exact match, not semantic equivalence: a
+reworded correct answer counts as a disagreement and must be
+classified, which is the point of the taxonomy.
+`dream_disagreement_rate` is a HARD ledger metric: diffs per
+successfully recomputed answer. Recompute failures are counted
+separately and never inflate the rate; a fully broken pipeline
+reports no rate at all.
 
 ## Use
 
