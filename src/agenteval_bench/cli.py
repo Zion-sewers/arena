@@ -1915,6 +1915,138 @@ def cmd_decoding(args: list[str]) -> int:
     return 2
 
 
+def cmd_partition_boundary(args: list[str]) -> int:
+    """Grade a partition-boundary window from recorded claims (arena#68).
+
+    Reads a recorded case (--case file.json: pipeline, config_id,
+    partition_kind, partitions, claims with evidence spans, stratum
+    policies), reports partition_boundary_failure_rate beside the
+    headline rate with every metric tagged leading or lagging, and
+    gates on headline, boundary, production-boundary, downstream
+    rejection, and per-stratum production thresholds. A breached
+    stratum tightens to human review. With --baseline-case, a
+    leading-signal regression fires INVESTIGATE. Exit 0 = PASS,
+    1 = FAIL, 2 = UNMEASURED or bad input, 3 = INVESTIGATE.
+    Protocol only: recorded claims; no production sampling transport.
+    """
+    from agenteval_bench.partition_boundary import (
+        PartitionBoundaryError,
+        PartitionBoundaryReport,
+        analyze_partition_boundary,
+        check_partition_boundary_gate,
+        partition_boundary_case_from_json,
+    )
+
+    if args in (["--help"], ["-h"]):
+        print("Usage: agenteval-bench partition-boundary --case <file.json>")
+        print("       [--baseline-case <file.json>] [--json] [--out report.json]")
+        print("       (exit 0 PASS, 1 FAIL, 2 UNMEASURED or bad input, 3 INVESTIGATE)")
+        return 0
+    seen_flags = [a for a in args if a.startswith("--")]
+    if len(seen_flags) != len(set(seen_flags)):
+        print("Error: duplicate partition-boundary flags are refused", file=sys.stderr)
+        return 2
+    args, case_path = _flag(args, "--case")
+    args, baseline_path = _flag(args, "--baseline-case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args:
+        print(
+            f"Error: unknown partition-boundary arguments: {' '.join(args)}",
+            file=sys.stderr,
+        )
+        return 2
+    if not case_path:
+        print("Error: --case <file> is required", file=sys.stderr)
+        return 2
+    for flag_name, flag_value in (
+        ("--case", case_path),
+        ("--baseline-case", baseline_path),
+        ("--out", out),
+    ):
+        if flag_value is not None and flag_value.startswith("--"):
+            print(f"Error: {flag_name} needs a value, got flag {flag_value}",
+                  file=sys.stderr)
+            return 2
+
+    def _load(path: str) -> PartitionBoundaryReport | None:
+        try:
+            with open(path, encoding="utf-8") as f:
+                payload = json.load(f)
+            return analyze_partition_boundary(
+                partition_boundary_case_from_json(payload)
+            )
+        except (OSError, ValueError) as exc:
+            print(f"Error: cannot load case {path}: {exc}", file=sys.stderr)
+            return None
+
+    report = _load(case_path)
+    if report is None:
+        return 2
+    baseline = None
+    if baseline_path:
+        baseline = _load(baseline_path)
+        if baseline is None:
+            return 2
+    try:
+        verdict = check_partition_boundary_gate(report, baseline=baseline)
+    except PartitionBoundaryError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured(
+        {"partition_boundary_failure_rate": report.boundary_failure_rate is not None}
+    )
+    payload = {
+        "report": report.to_dict(),
+        "baseline": baseline.to_dict() if baseline is not None else None,
+        "verdict": verdict.to_dict(),
+        "metric_ledger": ledger_audit.to_dict(),
+        "scope": (
+            "boundary rate is reported beside the headline, never folded "
+            "into it; recorded claims only, no production sampling transport"
+        ),
+    }
+    if as_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(report.summary())
+        for metric in report.metrics:
+            value = "UNMEASURED" if metric.value is None else f"{metric.value:.3f}"
+            print(
+                f"  [{metric.timing.value}] {metric.name}={value} "
+                f"({metric.numerator}/{metric.denominator})"
+            )
+        for stratum in report.strata:
+            state = "measured" if stratum.measured else "UNMEASURED"
+            print(
+                f"  stratum {stratum.stratum.value}: {state} "
+                f"production_n={stratum.production_n} "
+                f"policy {stratum.base_policy.value} -> "
+                f"{stratum.effective_policy.value}"
+            )
+        print(f"  gate: {verdict.outcome.upper()}")
+        for reason in verdict.reasons:
+            print(f"  ! {reason}")
+        for reason in verdict.investigate_reasons:
+            print(f"  ? {reason}")
+        print(ledger_audit.summary("partition-boundary"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, indent=2) + "\n")
+        except OSError as exc:
+            print(f"Error: cannot write report: {exc}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}", file=sys.stderr if as_json else sys.stdout)
+    if verdict.outcome == "pass":
+        return 0
+    if verdict.outcome == "fail":
+        return 1
+    if verdict.outcome == "investigate":
+        return 3
+    return 2
+
+
 def cmd_perturb(args: list[str]) -> int:
     """Grade a triple-regime replay suite for perturbation stability (arena#53).
 
@@ -4066,6 +4198,11 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL, 2 UNMEASURED or bad input)")
         print("                                (flip rate under policy P, never one-shot accuracy)")
+        print("       agenteval-bench partition-boundary --case <file.json>")
+        print("                                [--baseline-case <file.json>]")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL, 2 UNMEASURED or bad input,")
+        print("                                 3 INVESTIGATE on leading regression)")
         print("       agenteval-bench perturb --suite <file.yaml>")
         print("                                [--seed 42] [--clean-threshold 0.9]")
         print("                                [--light-threshold 0.9]")
@@ -4164,6 +4301,8 @@ def main() -> None:
         sys.exit(cmd_depth(rest))
     elif cmd == "decoding":
         sys.exit(cmd_decoding(rest))
+    elif cmd == "partition-boundary":
+        sys.exit(cmd_partition_boundary(rest))
     elif cmd == "perturb":
         sys.exit(cmd_perturb(rest))
     elif cmd == "trace-coherence":

@@ -508,6 +508,31 @@ def test_decoding_scans_flip_rate(monkeypatch, capsys):
     )
 
 
+def test_partition_boundary_scans_boundary_rate(monkeypatch, capsys):
+    # Arena#68: the boundary rate is a proportion over recorded
+    # boundary claims, a HARD ledger entry, reported beside the
+    # headline. Every numeric line is declared below.
+    code, out, _ = _run(
+        ["partition-boundary", "--case",
+         _examples("partition-boundary-case.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0
+    assert "Metric ledger (partition-boundary): 1/1 metrics clean" in out
+    assert "partition_boundary_failure_rate" in out
+    _assert_stdout_covered(
+        out,
+        "partition-boundary",
+        [
+            (r"^warehouse-label-extraction \(", "partition_boundary_failure_rate",
+             "summary headline and boundary rates"),
+            (r"^  \[(leading|lagging)\] ", "partition_boundary_failure_rate",
+             "tagged leading/lagging metric lines"),
+        ],
+    )
+
+
 def test_simpson_json_carries_ledger(monkeypatch, capsys, tmp_path):
     path = _write_json(STABLE_SLICES)
     report = str(tmp_path / "simpson.json")
@@ -2688,6 +2713,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("perturb", None): "test_perturb_flags_unbacked_stability",
     ("depth", None): "test_depth_flags_unbacked_breakpoint",
     ("decoding", None): "test_decoding_scans_flip_rate",
+    ("partition-boundary", None): "test_partition_boundary_scans_boundary_rate",
     ("ship", None): "test_ship_json_carries_ledger",
     ("register-design", None): "test_register_design_scans_nothing_numeric",
     ("prespec", None): "test_prespec_scans_review_gate",
