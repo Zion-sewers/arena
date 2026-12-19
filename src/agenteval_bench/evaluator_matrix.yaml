@@ -1,0 +1,43 @@
+# Evaluator-to-failure-mode selection matrix (arena#69).
+#
+# Cheapest-first ladder: deterministic < reference < llm_judge < human.
+# Each failure mode maps to the cheapest evaluator class that can
+# reliably detect it. A case may assign a heavier evaluator only with a
+# recorded `evaluator_justification:`; a lighter evaluator is refused
+# outright, because it cannot reliably detect the declared failure.
+# Escalation rules are evaluated per case at run time and recorded in
+# the per-case result. See docs/EVALUATOR-MATRIX.md.
+version: 1
+entries:
+  - failure_mode: structural_contract
+    evaluator: deterministic
+    escalations:
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: trace_action_claim
+    evaluator: deterministic
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: labeled_target
+    evaluator: reference
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: llm_judge
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: open_ended_quality
+    evaluator: llm_judge
+    escalations:
+      - condition: judge_score_variance_above_band
+        escalate_to: human
+        threshold: 0.15
+      - condition: high_risk_slice
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: policy_ambiguity
+    evaluator: human
+    escalations: []

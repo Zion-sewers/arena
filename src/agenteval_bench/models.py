@@ -3,7 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+from agenteval_bench.evaluator_matrix import (
+    EvaluatorClass,
+    EvaluatorMatrix,
+    EvaluatorMatrixError,
+    FailureMode,
+    default_evaluator_matrix,
+    load_evaluator_matrix,
+)
 
 # Dimensions a single eval case can be tagged with. Reliability is a
 # cross-run property (agreement across repeated runs), and cost comes from
@@ -75,6 +85,15 @@ class EvalCase:
     # Recorded per-case cost in the policy's cost units (e.g. dollars).
     # None means the cost of this case was not measured.
     cost: float | None = None
+    # Evaluator selection (arena#69): the failure mode this case exists
+    # to detect, the evaluator class assigned to it, and the recorded
+    # justification a heavier-than-prescribed evaluator requires. The
+    # matrix check itself runs at suite load and before a run scores
+    # anything (a suite may carry its own registry), so construction
+    # only checks the fields are individually well-formed.
+    failure_mode: FailureMode | None = None
+    evaluator: EvaluatorClass | None = None
+    evaluator_justification: str | None = None
 
     def __post_init__(self) -> None:
         if self.dimension not in CASE_DIMENSIONS:
@@ -85,6 +104,28 @@ class EvalCase:
         if self.cost is not None and self.cost < 0:
             raise ValueError(
                 f"Invalid cost {self.cost!r} for case {self.id!r}: expected >= 0"
+            )
+        if self.failure_mode is not None and not isinstance(
+            self.failure_mode, FailureMode
+        ):
+            raise TypeError(
+                f"Invalid failure_mode {self.failure_mode!r} for case "
+                f"{self.id!r}: expected a FailureMode"
+            )
+        if self.evaluator is not None and not isinstance(
+            self.evaluator, EvaluatorClass
+        ):
+            raise TypeError(
+                f"Invalid evaluator {self.evaluator!r} for case {self.id!r}: "
+                "expected an EvaluatorClass"
+            )
+        if self.evaluator_justification is not None and (
+            not isinstance(self.evaluator_justification, str)
+            or not self.evaluator_justification.strip()
+        ):
+            raise ValueError(
+                f"Invalid evaluator_justification for case {self.id!r}: "
+                "expected non-empty text"
             )
 
 
@@ -119,6 +160,52 @@ def _parse_cost(case_data: dict[str, Any]) -> float | None:
     return float(cost)
 
 
+def _parse_failure_mode(case_data: dict[str, Any]) -> FailureMode | None:
+    """Validate a case's declared failure mode at the YAML boundary."""
+    raw = case_data.get("failure_mode")
+    if raw is None:
+        return None
+    try:
+        return FailureMode(raw)
+    except ValueError:
+        raise EvaluatorMatrixError(
+            f"Invalid failure_mode {raw!r} for case {case_data.get('id')!r}: "
+            f"expected one of {[mode.value for mode in FailureMode]}"
+        ) from None
+
+
+def _parse_evaluator(case_data: dict[str, Any]) -> EvaluatorClass | None:
+    """Validate a case's assigned evaluator at the YAML boundary."""
+    raw = case_data.get("evaluator")
+    if raw is None:
+        return None
+    try:
+        return EvaluatorClass(raw)
+    except ValueError:
+        raise EvaluatorMatrixError(
+            f"Invalid evaluator {raw!r} for case {case_data.get('id')!r}: "
+            f"expected one of {[kind.value for kind in EvaluatorClass]}"
+        ) from None
+
+
+def _parse_evaluator_justification(case_data: dict[str, Any]) -> str | None:
+    """Validate a case's evaluator justification at the YAML boundary."""
+    if "justification" in case_data and "evaluator_justification" in case_data:
+        raise EvaluatorMatrixError(
+            f"Case {case_data.get('id')!r} sets both justification and "
+            "evaluator_justification: keep one"
+        )
+    raw = case_data.get("justification", case_data.get("evaluator_justification"))
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        raise EvaluatorMatrixError(
+            f"Invalid justification for case {case_data.get('id')!r}: "
+            "expected non-empty text"
+        )
+    return raw
+
+
 @dataclass
 class EvalSuite:
     """A collection of eval cases loaded from YAML."""
@@ -127,6 +214,14 @@ class EvalSuite:
     version: int = 1
     cases: list[EvalCase] = field(default_factory=list)
     cost_bound: CostBound = field(default_factory=CostBound)
+    # Evaluator matrix (arena#69): when True, every case must declare a
+    # failure_mode. ``evaluator_matrix_path`` is the registry the suite
+    # referenced (relative to the suite file); ``matrix`` is the loaded
+    # registry the runner enforces. Both None means the shipped default
+    # registry applies to any case that declares a failure mode.
+    require_failure_mode: bool = False
+    evaluator_matrix_path: str | None = None
+    matrix: EvaluatorMatrix | None = field(default=None, repr=False, compare=False)
     @classmethod
     def from_yaml(cls, path: str) -> EvalSuite:
         """Load an eval suite from a YAML file."""
@@ -169,7 +264,45 @@ class EvalSuite:
                     input_adversarial=case_data.get("input_adversarial"),
                     dimension=_parse_dimension(case_data),
                     cost=_parse_cost(case_data),
+                    failure_mode=_parse_failure_mode(case_data),
+                    evaluator=_parse_evaluator(case_data),
+                    evaluator_justification=_parse_evaluator_justification(
+                        case_data
+                    ),
                 )
+            )
+
+        require_failure_mode = data.get("require_failure_mode", False)
+        if not isinstance(require_failure_mode, bool):
+            raise TypeError(
+                f"Invalid require_failure_mode {require_failure_mode!r}: "
+                "expected true or false"
+            )
+        matrix_path = data.get("evaluator_matrix")
+        if matrix_path is not None and (
+            not isinstance(matrix_path, str) or not matrix_path.strip()
+        ):
+            raise TypeError(
+                f"Invalid evaluator_matrix {matrix_path!r}: expected a path"
+            )
+        matrix = (
+            load_evaluator_matrix(Path(path).parent / matrix_path)
+            if matrix_path is not None
+            else default_evaluator_matrix()
+        )
+        # Authoring-time gate (arena#69): a case whose evaluator
+        # violates the matrix fails here, before any run can score it.
+        for case in cases:
+            if require_failure_mode and case.failure_mode is None:
+                raise EvaluatorMatrixError(
+                    f"Case {case.id!r} declares no failure_mode, but suite "
+                    f"{data['name']!r} sets require_failure_mode: true"
+                )
+            matrix.validate_case(
+                case.id,
+                case.failure_mode,
+                case.evaluator,
+                case.evaluator_justification,
             )
 
         cost_data = data.get("cost_bound", {})
@@ -183,6 +316,9 @@ class EvalSuite:
             version=data.get("version", 1),
             cases=cases,
             cost_bound=cost_bound,
+            require_failure_mode=require_failure_mode,
+            evaluator_matrix_path=matrix_path,
+            matrix=matrix,
         )
 
 
@@ -208,11 +344,36 @@ class RunResult:
     skipped: int = 0
     pass_rate: float = 0.0
 
+    def evaluator_mix(self) -> dict[str, int]:
+        """Scored cases per evaluator class (arena#69 provenance).
+
+        Separates which evaluator produced each score, so the evaluator
+        mix of a run is visible per benchmark version. Skipped cases
+        produced no score and are not counted.
+        """
+        mix: dict[str, int] = {}
+        for result in self.results:
+            if result.details.get("skipped"):
+                continue
+            evaluator = result.details.get("evaluator")
+            if isinstance(evaluator, str):
+                mix[evaluator] = mix.get(evaluator, 0) + 1
+        return dict(sorted(mix.items()))
+
     def summary(self) -> str:
         """Return a human-readable summary."""
-        return (
-            f"Suite: {self.suite_name}\n"
-            f"Total: {self.total} | Passed: {self.passed} | "
-            f"Failed: {self.failed} | Skipped: {self.skipped}\n"
-            f"Pass rate: {self.pass_rate:.1%}"
-        )
+        lines = [
+            f"Suite: {self.suite_name}",
+            (
+                f"Total: {self.total} | Passed: {self.passed} | "
+                f"Failed: {self.failed} | Skipped: {self.skipped}"
+            ),
+            f"Pass rate: {self.pass_rate:.1%}",
+        ]
+        mix = self.evaluator_mix()
+        if mix:
+            lines.append(
+                "Evaluators: "
+                + ", ".join(f"{name}={count}" for name, count in mix.items())
+            )
+        return "\n".join(lines)
