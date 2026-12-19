@@ -1,0 +1,106 @@
+{
+  "cases": [
+    {
+      "blank_evidence_id": "blank.png",
+      "case_id": "invoice-1",
+      "cited_region": "tax-line",
+      "expected_region": "tax-line",
+      "prompt": "What tax amount is shown?",
+      "random_domain": "photographs",
+      "random_evidence_id": "landscape.png",
+      "real_domain": "documents",
+      "real_evidence_id": "invoice.png"
+    }
+  ],
+  "config": {
+    "max_probe_error_rate": 0.25,
+    "min_divergence": 0.5,
+    "min_samples": 4
+  },
+  "model": "scripted-example",
+  "pair_outputs": [
+    {
+      "base_output": {
+        "count_answer": "2",
+        "object_answer": "apple"
+      },
+      "counterfactual_output": {
+        "count_answer": "3",
+        "object_answer": "apple"
+      },
+      "pair_id": "count-1"
+    }
+  ],
+  "pairs": [
+    {
+      "base_factors": {
+        "count": "2",
+        "object": "apple",
+        "scene": "table"
+      },
+      "counterfactual_factors": {
+        "count": "3",
+        "object": "apple",
+        "scene": "table"
+      },
+      "expected_changed_fields": [
+        "count_answer"
+      ],
+      "pair_id": "count-1"
+    }
+  ],
+  "probe_answers": [
+    {
+      "answered_present": false,
+      "probe_id": "p-absent"
+    },
+    {
+      "answered_present": true,
+      "probe_id": "p-present"
+    }
+  ],
+  "probes": [
+    {
+      "element": "banana",
+      "present": false,
+      "probe_id": "p-absent"
+    },
+    {
+      "element": "apple",
+      "present": true,
+      "probe_id": "p-present"
+    }
+  ],
+  "samples": [
+    {
+      "case_id": "invoice-1",
+      "condition": "real",
+      "labels": [
+        "tax=12",
+        "tax=12",
+        "tax=12",
+        "tax=12"
+      ]
+    },
+    {
+      "case_id": "invoice-1",
+      "condition": "blank",
+      "labels": [
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown"
+      ]
+    },
+    {
+      "case_id": "invoice-1",
+      "condition": "random",
+      "labels": [
+        "no-tax",
+        "no-tax",
+        "no-tax",
+        "no-tax"
+      ]
+    }
+  ]
+}
