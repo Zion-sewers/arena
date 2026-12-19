@@ -9,6 +9,11 @@ reported as verification, e.g. a trailing-silence detector that cannot
 see a clipped final phoneme, or a transcription check that cannot
 measure emphasis, warmth, or breathiness.
 
+Precedence: when a sensor gates a verdict, this false-pass gate
+governs. validity.py agreement is a reporting grade; a sensor can be
+a validated proxy by agreement and still be refused here, and the
+refusal wins at the gate.
+
 Why this is not validity.py: agreement is symmetric and hides the
 dangerous direction. A sensor on 950 human-pass cases and 50
 human-failure cases that passes everything agrees 95% of the time and
@@ -42,10 +47,17 @@ Rules, executable form:
   human label. A perceptual proxy must also declare its blind spots
   (what it cannot measure) before it can even be evaluated;
 * the report record enforces status/evidence consistency at
-  construction, recomputing every interval from its counts, so a
-  hand-built report claiming GATEABLE without the measurement behind
-  it is refused before it can reach the gate (same discipline as
-  calibration.py).
+  construction, recomputing the status from its counts and its
+  policy, and the policy itself has a canonical floor (stricter
+  allowed, laxer refused), so GATEABLE cannot be minted by choosing
+  a lax policy or by claiming a status the counts do not earn (same
+  discipline as calibration.py). What this cannot do is verify
+  provenance: counts, labels, and sensor kind are caller-asserted
+  records. Annotator identity, dataset version, and sensor version
+  are the caller's audit responsibility; a caller who invents counts
+  gets a consistent record of invented counts, which is why the
+  serialized report carries the policy, phenomenon, measures, and
+  blind spots alongside the rates.
 
 Everything is stdlib-only and deterministic; readings are recorded
 sensor verdicts supplied by the caller. The module invents no labels
@@ -139,6 +151,10 @@ def _require_count(value: object, what: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"{what} must be a non-negative int, got {value!r}")
     return value
+
+
+def _normalize_mode(name: str) -> str:
+    return name.strip().lower().replace(" ", "_").replace("-", "_")
 
 
 @dataclass(frozen=True)
@@ -249,15 +265,17 @@ class ProxyValidityPolicy:
     max_false_pass_upper: float = 0.10
     max_abstain_on_failure_upper: float = 0.20
     max_false_fail_upper: float = 0.20
+    max_abstain_on_pass_upper: float = 0.20
     min_failure_cases: int = 35
     min_pass_cases: int = 20
-    min_cases_per_failure_mode: int = 10
+    min_cases_per_failure_mode: int = 35
 
     def __post_init__(self) -> None:
         for name in (
             "max_false_pass_upper",
             "max_abstain_on_failure_upper",
             "max_false_fail_upper",
+            "max_abstain_on_pass_upper",
         ):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -272,6 +290,37 @@ class ProxyValidityPolicy:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be an int >= 1, got {value!r}")
+        floors = (
+            ("max_false_pass_upper", self.max_false_pass_upper, 0.10, "at most"),
+            ("max_abstain_on_failure_upper",
+             self.max_abstain_on_failure_upper, 0.20, "at most"),
+            ("max_false_fail_upper", self.max_false_fail_upper, 0.20, "at most"),
+            ("max_abstain_on_pass_upper",
+             self.max_abstain_on_pass_upper, 0.20, "at most"),
+            ("min_failure_cases", self.min_failure_cases, 35, "at least"),
+            ("min_pass_cases", self.min_pass_cases, 20, "at least"),
+            ("min_cases_per_failure_mode",
+             self.min_cases_per_failure_mode, 35, "at least"),
+        )
+        for name, value, floor, direction in floors:
+            violated = value > floor if direction == "at most" else value < floor
+            if violated:
+                raise ValueError(
+                    f"{name}={value} is laxer than the canonical floor "
+                    f"({direction} {floor}); a policy may be stricter, "
+                    "never laxer"
+                )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "max_false_pass_upper": self.max_false_pass_upper,
+            "max_abstain_on_failure_upper": self.max_abstain_on_failure_upper,
+            "max_false_fail_upper": self.max_false_fail_upper,
+            "max_abstain_on_pass_upper": self.max_abstain_on_pass_upper,
+            "min_failure_cases": self.min_failure_cases,
+            "min_pass_cases": self.min_pass_cases,
+            "min_cases_per_failure_mode": self.min_cases_per_failure_mode,
+        }
 
 
 def default_proxy_validity_policy() -> ProxyValidityPolicy:
@@ -340,6 +389,9 @@ class SensorReport:
 
     sensor: str
     kind: SensorKind
+    phenomenon: str
+    measures: str
+    blind_spots: tuple[str, ...]
     status: SensorStatus
     failure_cases: int
     false_passes: int
@@ -360,6 +412,27 @@ class SensorReport:
             raise TypeError(f"sensor {self.sensor!r}: status must be a SensorStatus")
         if not isinstance(self.policy, ProxyValidityPolicy):
             raise TypeError(f"sensor {self.sensor!r}: policy must be a policy record")
+        _require_non_empty(self.phenomenon, f"sensor {self.sensor!r} phenomenon")
+        _require_non_empty(self.measures, f"sensor {self.sensor!r} measures")
+        if not isinstance(self.blind_spots, tuple) or not all(
+            isinstance(spot, str) and spot.strip() for spot in self.blind_spots
+        ):
+            raise TypeError(
+                f"sensor {self.sensor!r}: blind_spots must be a tuple of strings"
+            )
+        if self.kind.is_perceptual_proxy and not self.blind_spots:
+            raise ValueError(
+                f"sensor {self.sensor!r}: a perceptual proxy report must "
+                "carry its declared blind spots"
+            )
+        if not isinstance(self.modes, tuple) or not all(
+            isinstance(mode, FailureModeReport) for mode in self.modes
+        ):
+            raise TypeError(f"sensor {self.sensor!r}: modes must be a tuple")
+        if not isinstance(self.reasons, tuple) or not all(
+            isinstance(reason, str) and reason.strip() for reason in self.reasons
+        ):
+            raise TypeError(f"sensor {self.sensor!r}: reasons must be a tuple")
         for name in (
             "failure_cases",
             "false_passes",
@@ -402,6 +475,8 @@ class SensorReport:
             pass_cases=self.pass_cases,
             false_fails=self.false_fails,
             modes=self.modes,
+            blind_spots=self.blind_spots,
+            abstains_on_pass=self.abstains_on_pass,
             policy=self.policy,
         )
         if self.status is not expected:
@@ -452,6 +527,9 @@ class SensorReport:
         return {
             "sensor": self.sensor,
             "kind": self.kind.value,
+            "phenomenon": self.phenomenon,
+            "measures": self.measures,
+            "blind_spots": list(self.blind_spots),
             "status": self.status.value,
             "failure_cases": self.failure_cases,
             "false_passes": self.false_passes,
@@ -466,6 +544,7 @@ class SensorReport:
             "excluded_non_human_cases": self.excluded_non_human_cases,
             "modes": [mode.to_dict() for mode in self.modes],
             "reasons": list(self.reasons),
+            "policy": self.policy.to_dict(),
             "may_gate": self.may_gate,
             "may_replace_human_labels": self.may_replace_human_labels,
         }
@@ -479,6 +558,8 @@ def _status_for(
     pass_cases: int,
     false_fails: int,
     modes: tuple[FailureModeReport, ...],
+    blind_spots: tuple[str, ...],
+    abstains_on_pass: int,
     policy: ProxyValidityPolicy,
 ) -> SensorStatus:
     """The status the counts earn under the policy. One definition,
@@ -491,6 +572,11 @@ def _status_for(
             for mode in modes
         )
         or (failure_cases > 0 and not modes)
+        or any(
+            _normalize_mode(spot)
+            not in {_normalize_mode(mode.failure_mode) for mode in modes}
+            for spot in blind_spots
+        )
     ):
         return SensorStatus.UNKNOWN
     bounds = (
@@ -500,6 +586,10 @@ def _status_for(
             policy.max_abstain_on_failure_upper,
         ),
         (_upper(false_fails, pass_cases), policy.max_false_fail_upper),
+        (
+            _upper(abstains_on_pass, pass_cases),
+            policy.max_abstain_on_pass_upper,
+        ),
     )
     if any(upper is None or upper > bound for upper, bound in bounds):
         return SensorStatus.NOT_GATEABLE
@@ -519,6 +609,8 @@ def _reasons_for(
     false_fails: int,
     excluded: int,
     modes: tuple[FailureModeReport, ...],
+    blind_spots: tuple[str, ...],
+    abstains_on_pass: int,
     status: SensorStatus,
     policy: ProxyValidityPolicy,
 ) -> tuple[str, ...]:
@@ -560,6 +652,13 @@ def _reasons_for(
                     f"upper {upper:.3f} above bound "
                     f"{policy.max_false_pass_upper:.3f}"
                 )
+    measured_modes = {_normalize_mode(mode.failure_mode) for mode in modes}
+    for spot in blind_spots:
+        if _normalize_mode(spot) not in measured_modes:
+            reasons.append(
+                f"declared blind spot {spot!r} has no human-labeled "
+                "failure cases: unmeasured where the sensor is blind"
+            )
     if pass_cases < policy.min_pass_cases:
         reasons.append(
             f"false-fail rate unknown: {pass_cases} human-labeled pass "
@@ -571,6 +670,14 @@ def _reasons_for(
             reasons.append(
                 f"false-fail {false_fails}/{pass_cases}, Wilson upper "
                 f"{upper:.3f} above bound {policy.max_false_fail_upper:.3f}"
+            )
+    if pass_cases >= policy.min_pass_cases:
+        upper = _upper(abstains_on_pass, pass_cases)
+        if upper is not None and upper > policy.max_abstain_on_pass_upper:
+            reasons.append(
+                f"abstain-on-pass {abstains_on_pass}/{pass_cases}, "
+                f"Wilson upper {upper:.3f} above bound "
+                f"{policy.max_abstain_on_pass_upper:.3f}"
             )
     if failure_cases >= policy.min_failure_cases:
         upper = _upper(abstains_on_failure, failure_cases)
@@ -666,6 +773,8 @@ def evaluate_sensor(
         pass_cases=pass_cases,
         false_fails=false_fails,
         modes=modes,
+        blind_spots=spec.blind_spots,
+        abstains_on_pass=abstains_on_pass,
         policy=policy,
     )
     reasons = _reasons_for(
@@ -676,12 +785,17 @@ def evaluate_sensor(
         false_fails=false_fails,
         excluded=excluded,
         modes=modes,
+        blind_spots=spec.blind_spots,
+        abstains_on_pass=abstains_on_pass,
         status=status,
         policy=policy,
     )
     return SensorReport(
         sensor=spec.name,
         kind=spec.kind,
+        phenomenon=spec.phenomenon,
+        measures=spec.measures,
+        blind_spots=spec.blind_spots,
         status=status,
         failure_cases=failure_cases,
         false_passes=false_passes,
