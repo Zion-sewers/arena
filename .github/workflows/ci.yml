@@ -20,7 +20,8 @@ jobs:
       - name: Lint
         run: ruff check src/ tests/
       - name: Tiered pipeline (gate -> smoke -> expanded)
-        run: agenteval-bench tiered --phase expanded --strict-ledger --out tiered-expanded-report.json
+        run: |
+          agenteval-bench tiered --phase expanded --strict-ledger --out tiered-expanded-report.json || { python3 -c "import json; d=json.load(open('tiered-expanded-report.json')); print('::error::' + json.dumps([{'phase':p['phase'],'status':p['status'],'coverage':p['coverage_percent'],'notes':p['notes'],'cmds':p['commands']} for p in d['phases']])[:3500])"; exit 1; }
       - name: Upload expanded report
         if: always()
         uses: actions/upload-artifact@v7
