@@ -44,6 +44,7 @@ from agenteval_bench.partition_boundary import (
     analyze_partition_boundary,
     check_partition_boundary_gate,
     classify_drift,
+    config_fingerprint,
     partition_boundary_case_from_json,
     verify_partition_boundary_report,
 )
@@ -105,12 +106,13 @@ def _case(
     *,
     config_id: str = "chunker-v3-overlap-20",
     prior_tightening: PriorTightening | None = None,
+    partitions: tuple[Partition, ...] = PARTITIONS,
 ) -> PartitionBoundaryCase:
     return PartitionBoundaryCase(
         pipeline="warehouse-label-extraction",
         config_id=config_id,
         partition_kind=PartitionKind.CHUNK,
-        partitions=PARTITIONS,
+        partitions=partitions,
         claims=claims,
         stratum_policies=POLICIES,
         prior_tightening=prior_tightening,
@@ -156,6 +158,9 @@ def main() -> None:
     prior = PriorTightening(
         config_id="chunker-v3-overlap-20",
         effective=((QualityStratum.CLEAN, AcceptancePolicy.HUMAN_REVIEW),),
+        config_fingerprint=config_fingerprint(_case(_claims())),
+        stratum_thresholds=((QualityStratum.CLEAN, 0.2),),
+        max_boundary_failure_rate=0.2,
     )
     held = analyze_partition_boundary(_case(_claims(), prior_tightening=prior))
     _check(
@@ -168,6 +173,11 @@ def main() -> None:
             _claims(),
             config_id="chunker-v4-overlap-40",
             prior_tightening=prior,
+            partitions=(
+                Partition("chunk-0", 0, 95),
+                Partition("chunk-1", 95, 200),
+                Partition("chunk-2", 200, 300),
+            ),
         )
     )
     _check(
