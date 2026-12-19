@@ -114,6 +114,19 @@ class StepTrace:
     duration_ms: float | None = None
     cost: float | None = None
 
+    def __post_init__(self) -> None:
+        if self.status == "error" and self.error_kind is None:
+            raise LadderInputError(
+                "a step with status 'error' must declare an error_kind "
+                "(schema/tool/other); an unclassified error must not "
+                "pass every rung"
+            )
+        if self.status != "error" and self.error_kind is not None:
+            raise LadderInputError(
+                f"a step with status {self.status!r} must not carry "
+                "an error_kind"
+            )
+
     @property
     def action_key(self) -> str:
         return self.action if self.action is not None else self.tool
@@ -363,7 +376,11 @@ def _unrecovered_execution(
         for index, step in enumerate(run.steps):
             if not step.failed:
                 continue
-            kind = "timeout" if step.status == "timeout" else step.error_kind
+            kind = (
+                "timeout"
+                if step.status == "timeout"
+                else (step.error_kind or "other")
+            )
             if kind not in kinds:
                 continue
             if _recovered_after(run, index):
@@ -994,6 +1011,11 @@ def _parse_step(data: object, where: str) -> StepTrace:
     if status == "timeout" and error_kind is not None:
         raise LadderInputError(
             f"{where} is a timeout; error_kind does not apply"
+        )
+    if status == "error" and error_kind is None:
+        raise LadderInputError(
+            f"{where} has status 'error' but no error_kind; "
+            "declare schema/tool/other so the failure is classified"
         )
     allowed = data.get("allowed_tools")
     return StepTrace(
