@@ -36,6 +36,7 @@ def main() -> int:
     print(f"dream_disagreement_rate: {report.disagreement_rate:.4f}")
     audit = audit_dream(case, report)
     print(f"audit ok: {audit.ok} findings={list(audit.findings)}")
+    print("note: classifications and evidence are self-attested")
 
     # Negative control: drop one classification and the report must
     # refuse to close, naming the unclassified diff.
