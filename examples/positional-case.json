@@ -1,0 +1,4813 @@
+{
+  "claims": [
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-0",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-1",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-2",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-3",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-4",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-5",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-6",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-7",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-8",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-9",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-10",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-11",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-12",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-13",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-14",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-15",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-16",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-17",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-18",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-19",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-20",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-21",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-22",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-23",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-24",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-25",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-26",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-27",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-28",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 0,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 100,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 200,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 300,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 400,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 500,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 600,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 700,
+      "output_length_tokens": 1000,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 800,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "complex-29",
+      "slice": "complex",
+      "token_position": 900,
+      "output_length_tokens": 1000,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-0",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-1",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-2",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-3",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-4",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-5",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-6",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-7",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-8",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-9",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-10",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-11",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-12",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-13",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-14",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-15",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-16",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-17",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-18",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-19",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-20",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-21",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-22",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-23",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-24",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-25",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-26",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-27",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "unverified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-28",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 0,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 40,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 80,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 120,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 160,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 200,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 240,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 280,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 320,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    },
+    {
+      "case_id": "simple-29",
+      "slice": "simple",
+      "token_position": 360,
+      "output_length_tokens": 400,
+      "status": "verified",
+      "verification_source": "recorded-example-verifier-v1"
+    }
+  ],
+  "decisions": [
+    {
+      "decision_id": "lenpol-2026-12-19-complex",
+      "slice": "complex",
+      "action": "max-output-length-cap",
+      "max_output_length_tokens": 600,
+      "rationale": "Tail-third unverified rate exceeds head-third by more than the declared margin on the complex slice; cap output length until re-anchoring is evaluated."
+    }
+  ]
+}
