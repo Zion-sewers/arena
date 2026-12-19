@@ -78,6 +78,13 @@ src/agenteval_bench/
                   #   UNKNOWN blocks like BLOCKED
   contamination_demo.py # Seeded demo (clean / exact / template /
                   #   paraphrase / uncalibrated / holdout / low-risk)
+  error_gates.py  # Error-class gates + edge-case budgets: severity-
+                  #   tiered per-class thresholds (high capped near
+                  #   zero), per-slice budgets, regression pack
+                  #   (confusion matrix, top high-severity errors,
+                  #   reviewed examples); aggregate never decides
+  error_gates_demo.py # Seeded demo (average up but high-severity
+                  #   regression FAIL; clean PASS; unbudgeted UNKNOWN)
   expected_cost.py # Expected-cost regression gate: memoization-adjusted
                   #   expected calls per request (StepEvent log -> table,
                   #   CostBudget gate, Pareto frontier, tier-aware)
@@ -300,6 +307,7 @@ table:
 | `false-pass` | gateable | not gateable (measured and refuted) | unknown / bad input | — |
 | `call-injection` | pass (zero deviations) | fail (deviation observed) | unknown / bad input | — |
 | `contamination` | pass (no blocking overlap) | blocked (blocking overlap or holdout violation) | unknown / bad input | — |
+| `error-gates` | pass (every class and slice inside gate/budget) | fail (breach or high-severity regression) | unknown / bad input | — |
 
 > The `compare` and `report` subcommands described in earlier drafts are **`planned`**
 > (see §9) and are **not** implemented in v0.1.0; invoking an unknown command exits `1`.

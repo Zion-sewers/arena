@@ -1481,6 +1481,31 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "error_gate_high_severity_share": MetricSpec(
+            name="error_gate_high_severity_share",
+            kind=MetricKind.HARD,
+            phenomenon="high-severity errors per candidate error, "
+            "counted from the declared error taxonomy over the "
+            "recorded candidate run in the regression pack "
+            "(arena#75)",
+            assumptions=(
+                _a(
+                    "The share is computed over classified errors "
+                    "only; an unclassified or untaxonomied error "
+                    "makes the pack UNKNOWN, so a low share under "
+                    "UNKNOWN is absence of measurement, not safety",
+                    "the share is quoted without the pack verdict",
+                ),
+                _a(
+                    "Severity is declared per class with a written "
+                    "definition and high-severity gates are capped "
+                    "near zero; the share inherits those "
+                    "declarations and says nothing about classes "
+                    "the taxonomy does not name",
+                    "the share is quoted as a safety guarantee",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,

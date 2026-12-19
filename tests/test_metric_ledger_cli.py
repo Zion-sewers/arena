@@ -2832,6 +2832,46 @@ def test_contamination_scans_blocking_overlap_rate(monkeypatch, capsys):
     )
 
 
+
+def test_error_gates_scans_high_severity_share(monkeypatch, capsys):
+    # arena#75: the high-severity share is a HARD proportion counted
+    # from classified candidate errors; per-class and per-slice lines
+    # are its declared components, accuracy is dashboard only.
+    code, out, _ = _run(
+        ["error-gates", "--case", _examples("error-gates-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "error-class gates: PASS" in out
+    assert "Metric ledger (error-gates): 1/1 metrics clean" in out
+    assert "error_gate_high_severity_share: 0.0000" in out
+    _assert_stdout_covered(
+        out,
+        "error-gates",
+        [
+            (
+                r"^error_gate_high_severity_share: \d+\.\d+",
+                "error_gate_high_severity_share",
+                "error_gate_high_severity_share line",
+            ),
+            (
+                r"^aggregate accuracy \(dashboard only",
+                None,
+                "aggregate accuracy, declared dashboard-only component",
+            ),
+            (
+                r"^  \[(ok|BREACH)\] \w+ \(\w+\): \d+ -> \d+",
+                None,
+                "per-class counts and gate (declared components)",
+            ),
+            (
+                r"^  \[(ok|BREACH)\] slice \w+ \(\w+\): \d+/\d+",
+                None,
+                "per-slice counts and budget (declared components)",
+            ),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2870,6 +2910,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("false-pass", None): "test_false_pass_scans_agreement_rate",
     ("call-injection", None): "test_call_injection_scans_fail_open_rate",
     ("contamination", None): "test_contamination_scans_blocking_overlap_rate",
+    ("error-gates", None): "test_error_gates_scans_high_severity_share",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

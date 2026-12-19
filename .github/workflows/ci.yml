@@ -120,3 +120,7 @@ jobs:
         run: agenteval-bench contamination --case examples/contamination-case.json
       - name: Dream-state replay CLI (recorded case closes)
         run: agenteval-bench dream --case examples/dream-replay.json
+      - name: Error-class gates demo (average up but high-severity regression FAIL; clean PASS; unbudgeted UNKNOWN)
+        run: PYTHONPATH=src python -m agenteval_bench.error_gates_demo
+      - name: Error-class gates CLI (recorded case inside every gate and budget)
+        run: agenteval-bench error-gates --case examples/error-gates-case.json
