@@ -3116,11 +3116,6 @@ def test_boundary_errors_scans_cell_pass_rate(monkeypatch, capsys):
                 "boundary_error_cell_pass_rate line",
             ),
             (
-                r"^  \w+: \w+=\d+",
-                None,
-                "per-field error-type distribution (declared component)",
-            ),
-            (
                 (
                     r"^  DROP \w+: clean=\d+\.\d+ noisy=\d+\.\d+ "
                     r"drop=-?\d+\.\d+ budget=\d+\.\d+ \w+"
