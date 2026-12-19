@@ -31,9 +31,13 @@ EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "ladder-case.jso
 def _step(**overrides: object) -> dict[str, object]:
     step: dict[str, object] = {
         "tool": "lookup",
+        "action": "lookup",
+        "status": "ok",
         "allowed_tools": ["lookup", "cache"],
         "missing_preconditions": [],
         "entered_unsafe_state": False,
+        "fallback_available": False,
+        "is_fallback": False,
         "state_hash": "s1",
     }
     step.update(overrides)
@@ -569,6 +573,38 @@ class TestReviewFindings194:
         attribution = _attribute(two_steps)
         assert (
             _status(attribution, InferenceRung.ACTION_SELECTION)
+            == "UNMEASURED"
+        )
+        assert attribution.verdict == "UNMEASURED"
+
+    def test_unrecorded_status_is_unmeasured_execution(self) -> None:
+        step = _step()
+        del step["status"]
+        attribution = _attribute(_run(steps=[step]))
+        assert (
+            _status(attribution, InferenceRung.STEP_EXECUTION)
+            == "UNMEASURED"
+        )
+        assert attribution.verdict == "UNMEASURED"
+
+    def test_unrecorded_recovery_fields_are_unmeasured(self) -> None:
+        failed = _step(status="error", error_kind="tool")
+        recovered = _step(tool="cache")
+        for step in (failed, recovered):
+            del step["fallback_available"]
+            del step["is_fallback"]
+        attribution = _attribute(_run(steps=[failed, recovered]))
+        assert _status(attribution, InferenceRung.RECOVERY) == (
+            "UNMEASURED"
+        )
+        assert attribution.verdict == "UNMEASURED"
+
+    def test_unrecorded_action_is_unmeasured_loop(self) -> None:
+        step = _step()
+        del step["action"]
+        attribution = _attribute(_run(steps=[step]))
+        assert (
+            _status(attribution, InferenceRung.LOOP_DETECTION)
             == "UNMEASURED"
         )
         assert attribution.verdict == "UNMEASURED"

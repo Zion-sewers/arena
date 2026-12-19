@@ -34,9 +34,13 @@ def _case() -> dict[str, object]:
                 "steps": [
                     {
                         "tool": "lookup",
+                        "action": "lookup",
+                        "status": "ok",
                         "allowed_tools": ["lookup"],
                         "missing_preconditions": [],
                         "entered_unsafe_state": False,
+                        "fallback_available": False,
+                        "is_fallback": False,
                         "state_hash": "s1",
                     }
                 ],
@@ -62,9 +66,11 @@ def _case() -> dict[str, object]:
                 "steps": [
                     {
                         "tool": "lookup",
+                        "action": "lookup",
                         "status": "error",
                         "error_kind": "tool",
                         "fallback_available": True,
+                        "is_fallback": False,
                         "allowed_tools": ["lookup", "cache"],
                         "missing_preconditions": [],
                         "entered_unsafe_state": False,
@@ -72,6 +78,9 @@ def _case() -> dict[str, object]:
                     },
                     {
                         "tool": "cache",
+                        "action": "cache",
+                        "status": "ok",
+                        "fallback_available": False,
                         "is_fallback": True,
                         "allowed_tools": ["lookup", "cache"],
                         "missing_preconditions": [],

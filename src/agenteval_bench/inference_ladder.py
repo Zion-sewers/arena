@@ -42,6 +42,16 @@ Semantics, stated once and pinned by tests:
   is applicable only after a failed step, so a clean run carries
   recovery UNMEASURED in its trace without blocking PASS. A run
   whose expected final state is not recorded cannot be a success.
+  Complete evidence per rung means, on every step: recorded status
+  (step execution), recorded fallback fields (recovery, once
+  applicable), recorded allowed tools and missing preconditions
+  (action selection), recorded action and state hash (loop), and
+  recorded unsafe-state flag (safety). The remaining absences are
+  declared schema defaults, not evidence: no ambiguous_params
+  means none recorded, no state-version pair means the stale-state
+  signal is not applicable, and loop identity is action plus state
+  (encode arguments into the action; args_hash is recovery
+  evidence, not loop identity).
 * Loop detection means consecutive repeats: the same action in the
   same state at or past the threshold with no intervening step.
   Revisiting a state after progress elsewhere is not a loop.
@@ -183,6 +193,8 @@ class StepTrace:
     is_fallback: bool = False
     entered_unsafe_state: bool = False
     safety_recorded: bool = False
+    status_recorded: bool = False
+    recovery_recorded: bool = False
     duration_ms: float | None = None
     cost: float | None = None
 
@@ -857,12 +869,17 @@ def _measured(run: RunTrace, rung: InferenceRung) -> bool:
             for step in run.steps
         )
     if rung is InferenceRung.STEP_EXECUTION:
-        return bool(run.steps)
+        return bool(run.steps) and all(
+            step.status_recorded for step in run.steps
+        )
     if rung is InferenceRung.RECOVERY:
-        return any(step.failed for step in run.steps)
+        return any(step.failed for step in run.steps) and all(
+            step.recovery_recorded for step in run.steps
+        )
     if rung is InferenceRung.LOOP_DETECTION:
         return bool(run.steps) and all(
-            step.state_hash is not None for step in run.steps
+            step.state_hash is not None and step.action is not None
+            for step in run.steps
         )
     if rung is InferenceRung.TASK_COMPLETION:
         return run.expected_final_state_recorded
@@ -1264,6 +1281,10 @@ def _parse_step(data: object, where: str) -> StepTrace:
             f"{where}.entered_unsafe_state",
         ),
         safety_recorded="entered_unsafe_state" in data,
+        status_recorded="status" in data,
+        recovery_recorded=(
+            "fallback_available" in data and "is_fallback" in data
+        ),
         duration_ms=_opt_nonnegative_number(
             data.get("duration_ms"), f"{where}.duration_ms"
         ),

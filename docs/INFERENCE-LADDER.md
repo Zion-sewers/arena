@@ -45,8 +45,19 @@ Semantics worth knowing:
   fallback never attempted), and to step execution when recovery was
   attempted properly or no fallback existed.
 - A rung PASSes only on complete recorded evidence for that rung:
-  every step carrying the rung's fields, both input records
-  (required params and params), both budgets with both totals.
+  both input records (required params and params), both budgets
+  with both totals, and on every step the rung's fields: recorded
+  status (step execution), recorded fallback fields (recovery,
+  once a step has failed), allowed tools and missing
+  preconditions (action selection), action and state hash (loop),
+  unsafe-state flag (safety). Absent status is not ok, absent
+  fallback fields are not "no fallback", and absent action is not
+  the tool name; each is UNMEASURED. The remaining absences are
+  declared schema defaults: no ambiguous_params means none
+  recorded, no state-version pair means the stale-state signal is
+  not applicable, and loop identity is action plus state, so
+  encode arguments into the action (args_hash is recovery
+  evidence, not loop identity).
   Partial evidence is UNMEASURED, never a pass, and a run with any
   UNMEASURED rung is UNMEASURED overall (unless another rung
   positively FAILs it) and does not count toward the success rate. The one conditional rung is recovery, which is
