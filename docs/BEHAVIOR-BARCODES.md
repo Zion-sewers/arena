@@ -86,3 +86,27 @@ print(current.summary())  # every declared scale, full barcode
 assessment = assess_regime_change(baselines, current)
 print(assessment.summary())
 ```
+
+## Structural guards added under critique
+
+- Adjacent declared scales must differ by a factor of at least 1.5,
+  so a dense grid cluster around one transition cannot manufacture
+  corroboration. Corroboration reads the significant-bar Betti
+  profile, so a bar at or below `noise_lifetime` cannot corroborate.
+- The policy refuses `bottleneck_threshold < noise_lifetime / 2`:
+  a bar crossing the noise boundary under an epsilon perturbation
+  would otherwise cost about `noise_lifetime / 2` in filtered
+  bottleneck distance and manufacture a corroborated alert.
+- Baseline windows must be distinct point sets, windows must carry
+  matched point counts, and duplicate points inside a window are
+  refused, because sampling density and multiplicity move beta0 and
+  H0 death times without any regime change.
+- Baseline dispersion is computed and reported. Dispersion above
+  the alert threshold abstains as `INCOHERENT_BASELINES` instead of
+  letting nearest-baseline matching silently suppress alerts.
+  Dispersion within the noise lifetime is flagged
+  `baselines_effectively_single_sample`, because near-identical
+  baselines are one regime sample, not two.
+- Step order carries no information in a point cloud: a purely
+  sequential regime change with the same state occupancy is
+  invisible here.
