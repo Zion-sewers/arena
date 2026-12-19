@@ -1449,6 +1449,38 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "agreement_false_pass_rate": MetricSpec(
+            name="agreement_false_pass_rate",
+            kind=MetricKind.HARD,
+            phenomenon="false passes per agreement-gate pass in the "
+            "verifier false-pass battery, counted from recorded "
+            "generator/critic interpretations, critic acceptance, and "
+            "independent truth labels; a false pass is an agreed, "
+            "accepted answer the truth label refutes (arena#72)",
+            assumptions=(
+                _a(
+                    "Agreement is normalized exact match of caller-"
+                    "assigned interpretation labels; semantically equal "
+                    "readings under different labels count as "
+                    "disagreement, never as agreement",
+                    "the rate is quoted as a semantic agreement rate",
+                ),
+                _a(
+                    "The denominator is gate passes on the recorded "
+                    "battery for one gate version, with joint-"
+                    "misinterpretation cases reported per declared "
+                    "mode; it measures that battery, not production "
+                    "traffic",
+                    "the rate is quoted without its gate version, "
+                    "battery, or per-mode breakdown",
+                ),
+                _a(
+                    "Crowd reactions are an eval signal measured "
+                    "against independent truth, never a truth source",
+                    "crowd endorsement is quoted as ground truth",
+                ),
+            ),
+        ),
         "dream_disagreement_rate": MetricSpec(
             name="dream_disagreement_rate",
             kind=MetricKind.HARD,

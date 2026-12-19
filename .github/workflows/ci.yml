@@ -108,5 +108,7 @@ jobs:
         run: agenteval-bench signals --conversations examples/conversations.json
       - name: Dream-state replay demo (systematic sample, taxonomy, systemic shared fix; unclassified stays open)
         run: PYTHONPATH=src python -m agenteval_bench.dream_replay_demo
+      - name: Verifier false-pass demo (clean gateable, trapped not gateable, thin unknown; agreement alone refused)
+        run: PYTHONPATH=src python -m agenteval_bench.agreement_false_pass_demo
       - name: Dream-state replay CLI (recorded case closes)
         run: agenteval-bench dream --case examples/dream-replay.json

@@ -2732,6 +2732,99 @@ def cmd_symmetry(args: list[str]) -> int:
     return 0 if not failed else 1
 
 
+def cmd_false_pass(args: list[str]) -> int:
+    """Verifier false-pass battery over a recorded case file (arena#72).
+
+    Reads a battery JSON (gate version, generator/critic ids, declared
+    misinterpretation modes, recorded cases with independent truth and
+    crowd reaction counts) and reports the agreement gate's measured
+    false-pass rate per gate version. Exit 0 = GATEABLE, 1 =
+    NOT_GATEABLE (measured and refuted), 2 = UNKNOWN or bad input.
+    Agreement alone never confirms a case; this command measures the
+    gate, it does not confirm answers.
+    """
+    from agenteval_bench.agreement_false_pass import (
+        GateStatus,
+        battery_from_json,
+        evaluate_battery,
+        render_report_summary,
+    )
+
+    args, battery_path = _flag(args, "--battery")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not battery_path:
+        print(
+            "Error: false-pass needs --battery <file.json> [--json] "
+            "[--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(battery_path, encoding="utf-8") as f:
+            battery = battery_from_json(f.read())
+        report = evaluate_battery(battery)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Error: cannot evaluate battery {battery_path}: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured(
+        {"agreement_false_pass_rate": report.false_pass_rate is not None}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "false-pass",
+        "agreement_false_pass_rate": report.false_pass_rate,
+        **report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_report_summary(report))
+        if report.false_pass_rate is not None:
+            print(
+                f"agreement_false_pass_rate: {report.false_pass_rate:.4f} "
+                f"(false passes {report.false_passes}, "
+                f"gate passes {report.gate_passes}, "
+                f"joint cases {report.joint_cases})"
+            )
+        for mode in report.modes:
+            rate = mode.joint_pass_rate
+            rate_s = "unmeasured" if rate is None else f"{rate:.4f}"
+            print(
+                f"  mode {mode.mode}: joint_pass_rate={rate_s} "
+                f"({mode.false_passes}/{mode.joint_cases} joint cases)"
+            )
+        print(
+            f"crowd: quorum cases {report.crowd_quorum_cases}, "
+            f"catches {report.crowd_catches_false_pass} false passes, "
+            f"veto false passes {report.crowd_veto_false_passes}"
+        )
+        for reason in report.reasons:
+            print(f"reason: {reason}")
+        print(
+            "note: agreement alone never confirms a case; confirmation "
+            "needs an independent signal"
+        )
+        print(ledger_audit.summary("false-pass"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.status is GateStatus.GATEABLE:
+        return 0
+    if report.status is GateStatus.NOT_GATEABLE:
+        return 1
+    return 2
+
 
 def cmd_cost(args: list[str]) -> int:
     """Expected-cost table + budget gate over a logged run (arena#59).
@@ -4382,6 +4475,11 @@ def main() -> None:
         print("       agenteval-bench signals --conversations <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 audit ok + segmented, 1 flagged, 2 bad input)")
+        print("       agenteval-bench false-pass --battery <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 GATEABLE, 1 NOT_GATEABLE,")
+        print("                                 2 UNKNOWN or bad input)")
+        print("                                (agreement alone never confirms)")
         print("       agenteval-bench dream --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                [--strict-ledger]")
@@ -4462,6 +4560,8 @@ def main() -> None:
         sys.exit(cmd_retrieval(rest))
     elif cmd == "signals":
         sys.exit(cmd_signals(rest))
+    elif cmd == "false-pass":
+        sys.exit(cmd_false_pass(rest))
     elif cmd == "dream":
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":
