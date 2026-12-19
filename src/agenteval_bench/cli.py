@@ -3158,6 +3158,24 @@ def cmd_dream(args: list[str]) -> int:
             for d in report.diffs
         ],
         "findings": list(report.findings),
+        "caveats": (
+            "classifications, evidence, fix references, and recorded "
+            "recomputation provenance are self-attested; typed means "
+            "shape-checked, not verified; audit recounts from the "
+            "same case inputs"
+        ),
+        "fixes": [
+            {
+                "fix_id": f.fix_id,
+                "cause_key": f.cause_key,
+                "scope": f.scope.value,
+                "target_agents": list(f.target_agents),
+                "reference": f.reference,
+            }
+            for f in case.fixes
+        ],
+        "run_date": case.run_date,
+        "last_run_date": case.last_run_date,
         "audit": {"ok": audit.ok, "findings": list(audit.findings)},
         "metric_ledger": {
             "all_ok": ledger_audit.all_ok,
