@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 
 import pytest
 
@@ -485,3 +486,23 @@ class TestRecordedRouting:
         )
         assert report.stale_required_doc_ids == ()
         assert report.attribution is Attribution.GENERATION
+
+
+class TestFiniteInputs:
+    def test_nan_age_refused_never_fresh(self) -> None:
+        # NaN comparisons are false, so a NaN age would read as
+        # not stale and let a fast-slice failure route to prompt
+        # editing. Refuse at construction and at the JSON boundary.
+        with pytest.raises(ValueError):
+            SourceDoc("a", "travel", UpdateFrequency.FAST, math.nan)
+        with pytest.raises(ValueError):
+            SourceDoc("a", "travel", UpdateFrequency.FAST, math.inf)
+        with pytest.raises(ValueError):
+            sources_from_json(
+                '[{"doc_id": "a", "slice": "s",'
+                ' "update_frequency": "fast", "age_days": NaN}]'
+            )
+
+    def test_nan_threshold_refused(self) -> None:
+        with pytest.raises(ValueError):
+            GroundednessPolicy(coverage_threshold=math.nan)

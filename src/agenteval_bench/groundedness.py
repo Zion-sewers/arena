@@ -65,6 +65,7 @@ voids an all-axes pass.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -165,8 +166,8 @@ class SourceDoc:
             self.age_days, (int, float)
         ):
             raise TypeError("age_days must be a number")
-        if self.age_days < 0:
-            raise ValueError("age_days must be >= 0")
+        if not math.isfinite(self.age_days) or self.age_days < 0:
+            raise ValueError("age_days must be finite and >= 0")
 
     @property
     def is_stale(self) -> bool:
@@ -267,7 +268,7 @@ class GroundednessPolicy:
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be a number")
-            if not 0.0 < value <= 1.0:
+            if not math.isfinite(value) or not 0.0 < value <= 1.0:
                 raise ValueError(f"{name} must be in (0, 1]")
 
     def threshold_for(self, axis: Axis) -> float:
