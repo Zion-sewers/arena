@@ -3138,6 +3138,7 @@ def cmd_dream(args: list[str]) -> int:
         "sampled_ids": list(report.sampled_ids),
         "census": report.census,
         "disagreements": report.disagreements,
+        "recompute_failures": report.recompute_failures,
         "dream_disagreement_rate": report.disagreement_rate,
         "systemic_causes": list(report.systemic_causes),
         "unclassified_ids": list(report.unclassified_ids),
@@ -3181,11 +3182,16 @@ def cmd_dream(args: list[str]) -> int:
             print(
                 f"dream_disagreement_rate: {report.disagreement_rate:.4f} "
                 f"(disagreements {report.disagreements}, "
-                f"sampled {report.sampled})"
+                f"recomputed {report.sampled - report.recompute_failures}, "
+                f"recompute failures {report.recompute_failures})"
             )
         for finding in report.findings:
             print(f"finding: {finding}")
         print(f"audit ok: {audit.ok} findings={list(audit.findings)}")
+        print(
+            "note: classifications and evidence are self-attested; "
+            "typed means shape-checked, not verified"
+        )
         print(ledger_audit.summary("dream"))
     if out:
         try:
