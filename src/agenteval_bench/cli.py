@@ -208,8 +208,9 @@ def _suite_to_yaml_dict(suite: EvalSuite) -> dict[str, Any]:
         },
         "cases": cases,
     }
-    if not suite.require_failure_mode:
-        suite_data["require_failure_mode"] = False
+    # No require_failure_mode opt-out is emitted: YAML suites always
+    # require the declaration, so an emitted suite whose cases do not
+    # declare one fails the authoring gate until they do.
     if suite.evaluator_matrix_path is not None:
         suite_data["evaluator_matrix"] = suite.evaluator_matrix_path
     return suite_data
