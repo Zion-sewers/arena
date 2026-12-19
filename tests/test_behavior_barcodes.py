@@ -91,7 +91,7 @@ def test_multi_scale_reporting_is_mandatory() -> None:
     assert [row.scale for row in result.scale_rows] == list(POLICY.scales)
     summary = result.summary()
     for scale in POLICY.scales:
-        assert f"{scale:.3f}" in summary
+        assert f"{scale:.3g}" in summary
     assert "no single scale is the result" in summary
     with pytest.raises(BehaviorBarcodeError, match="at least three scales"):
         replace(POLICY, scales=(0.5, 1.0))
@@ -126,7 +126,7 @@ def test_regime_change_alerts_on_bottleneck_with_corroboration() -> None:
     assert len(assessment.corroborating_scales) >= 2
     summary = assessment.summary()
     for scale in POLICY.scales:
-        assert f"{scale:.3f}" in summary
+        assert f"{scale:.3g}" in summary
 
 
 def test_large_bottleneck_at_one_scale_is_suspect_not_alert() -> None:
@@ -153,7 +153,9 @@ def test_jitter_within_stability_bound_does_not_alert() -> None:
 def test_current_matching_one_baseline_regime_does_not_alert() -> None:
     baselines = [report("base_a", SQUARE), report("base_b", BIG_SQUARE)]
     assessment = assess_regime_change(baselines, report("current", BIG_SQUARE))
-    assert assessment.verdict is RegimeVerdict.NO_ALERT
+    # Baselines spanning two regimes abstain rather than suppress.
+    assert assessment.verdict is RegimeVerdict.INCOHERENT_BASELINES
+    assert not assessment.alerted
     assert assessment.nearest_baseline_window_id == "base_b"
     assert assessment.bottleneck == pytest.approx(0.0)
 
@@ -261,6 +263,7 @@ def test_factory_only_results_and_replace_forgery_refused() -> None:
             bottleneck_h1=9.0,
             bottleneck=9.0,
             baseline_dispersion=0.0,
+            baselines_effectively_single_sample=False,
             corroborating_scales=(1.0, 2.0),
             current_scale_rows=assessment.current_scale_rows,
             baseline_scale_rows=assessment.baseline_scale_rows,
@@ -304,6 +307,7 @@ def test_default_policy_is_multi_scale() -> None:
         ),
         min_size=4,
         max_size=7,
+        unique=True,
     ),
     points_b=st.lists(
         st.tuples(
@@ -312,6 +316,7 @@ def test_default_policy_is_multi_scale() -> None:
         ),
         min_size=4,
         max_size=7,
+        unique=True,
     ),
 )
 def test_property_bottleneck_is_a_metric_on_reports(points_a, points_b) -> None:
@@ -421,3 +426,27 @@ def test_huge_coordinates_do_not_crash_unguarded() -> None:
                 "points": [[10**400, 0]] * 4,
             }
         )
+
+
+def test_incoherent_noise_policy_refused() -> None:
+    with pytest.raises(BehaviorBarcodeError, match="incoherent policy"):
+        replace(POLICY, noise_lifetime=1.0, bottleneck_threshold=0.1)
+
+
+def test_duplicate_points_in_window_refused() -> None:
+    with pytest.raises(BehaviorBarcodeError, match="duplicate points"):
+        trace("dup", (*SQUARE, SQUARE[0]))
+
+
+def test_incoherent_baselines_abstain_and_single_sample_flagged() -> None:
+    incoherent = assess_regime_change(
+        [report("base_a", SQUARE), report("base_b", BIG_SQUARE)],
+        report("current", SQUARE_B),
+    )
+    assert incoherent.verdict is RegimeVerdict.INCOHERENT_BASELINES
+    single = assess_regime_change(
+        [report("base_a", SQUARE), report("base_b", SQUARE_B)],
+        report("current", BIG_SQUARE),
+    )
+    assert single.baselines_effectively_single_sample
+    assert "SINGLE-SAMPLE BASELINES" in single.summary()
