@@ -46,14 +46,14 @@ TRANSCRIPTION = SensorSpec(
     kind=SensorKind.TRANSCRIPTION_CHECK,
     phenomenon="the utterance sounds right to a human listener",
     measures="transcript text equality",
-    blind_spots=("emphasis", "warmth", "breathiness"),
+    blind_spots=("clipped_final_phoneme", "cut_breath"),
 )
 MOS = SensorSpec(
     name="mos-predictor",
     kind=SensorKind.MOS_PREDICTOR,
     phenomenon="human perceptual quality",
     measures="predicted mean opinion score",
-    blind_spots=("emphasis", "warmth", "breathiness"),
+    blind_spots=("clipped_final_phoneme", "cut_breath"),
 )
 
 
@@ -229,7 +229,13 @@ def test_one_collapsed_mode_hides_behind_clean_aggregate() -> None:
     # mode false-passes half its cases. Per-mode reporting refuses it.
     cases = _cases({"clean_mode": 400, "collapsed_mode": 40}, passes=40)
     readings = _readings(cases, false_pass_modes={"collapsed_mode": 20})
-    report = evaluate_sensor(SILENCE, cases, readings)
+    spec = SensorSpec(
+        name="aggregate-hider",
+        kind=SensorKind.GENERIC_PROXY,
+        phenomenon="p",
+        measures="m",
+    )
+    report = evaluate_sensor(spec, cases, readings)
     assert report.false_pass_interval is not None
     assert report.false_pass_interval[1] <= 0.10
     assert report.status is SensorStatus.NOT_GATEABLE
@@ -340,6 +346,9 @@ def test_forged_gateable_report_is_refused_at_construction() -> None:
         SensorReport(
             sensor="forged",
             kind=SensorKind.GENERIC_PROXY,
+            phenomenon="p",
+            measures="m",
+            blind_spots=(),
             status=SensorStatus.GATEABLE,
             failure_cases=5,
             false_passes=0,
@@ -359,6 +368,9 @@ def test_report_mode_counts_must_sum_to_totals() -> None:
         SensorReport(
             sensor="forged",
             kind=SensorKind.GENERIC_PROXY,
+            phenomenon="p",
+            measures="m",
+            blind_spots=(),
             status=SensorStatus.UNKNOWN,
             failure_cases=80,
             false_passes=0,
@@ -451,7 +463,76 @@ def test_more_false_passes_never_earns_the_gate(extra_false_passes: int) -> None
     )
     assert base.may_gate is True
     assert worse.false_passes == extra_false_passes
+    if extra_false_passes >= 10:
+        assert worse.may_gate is False
     if extra_false_passes > 0:
         assert worse.false_pass_rate is not None
         assert base.false_pass_rate is not None
         assert worse.false_pass_rate > base.false_pass_rate
+
+
+def test_lax_policy_is_refused_at_construction() -> None:
+    # The gate cannot be laundered through a caller-chosen policy:
+    # stricter is allowed, laxer than the canonical floor is not.
+    with pytest.raises(ValueError, match="canonical floor"):
+        ProxyValidityPolicy(max_false_pass_upper=1.0)
+    with pytest.raises(ValueError, match="canonical floor"):
+        ProxyValidityPolicy(min_failure_cases=1)
+    with pytest.raises(ValueError, match="canonical floor"):
+        ProxyValidityPolicy(min_cases_per_failure_mode=10)
+    ProxyValidityPolicy(max_false_pass_upper=0.01, min_failure_cases=200)
+
+
+def test_abstain_on_every_pass_case_never_passes_anything() -> None:
+    cases = _cases({"clipped_final_phoneme": 80}, passes=40)
+    readings = _readings(cases, default_pass=SensorVerdict.ABSTAIN)
+    report = evaluate_sensor(SILENCE, cases, readings)
+    assert report.false_pass_rate == 0.0
+    assert report.status is SensorStatus.NOT_GATEABLE
+    assert sensor_may_gate(report) is False
+
+
+def test_declared_blind_spot_without_failure_cases_is_unknown() -> None:
+    # A sensor measured everywhere except where it declares blindness
+    # is unmeasured exactly where it matters.
+    spec = SensorSpec(
+        name="warmth-blind",
+        kind=SensorKind.TRANSCRIPTION_CHECK,
+        phenomenon="the utterance sounds right",
+        measures="transcript text equality",
+        blind_spots=("emphasis", "warmth", "breathiness"),
+    )
+    cases = _cases({"clipped_final_phoneme": 80}, passes=40)
+    report = evaluate_sensor(spec, cases, _readings(cases))
+    assert report.status is SensorStatus.UNKNOWN
+    assert any("blind spot" in reason for reason in report.reasons)
+
+
+def test_serialized_report_carries_policy_and_spec() -> None:
+    payload = _clean_report().to_dict()
+    assert payload["policy"]["max_false_pass_upper"] == 0.10
+    assert payload["phenomenon"]
+    assert payload["measures"]
+    assert payload["blind_spots"] == ["clipped final phoneme"]
+
+
+def test_mixed_human_and_model_labels_count_human_only() -> None:
+    human = _cases({"clipped_final_phoneme": 80}, passes=40)
+    model = _cases(
+        {"clipped_final_phoneme": 10}, passes=0, origin=LabelOrigin.MODEL
+    )
+    model = [
+        LabeledCase(
+            case_id=f"model-{case.case_id}",
+            human_label=case.human_label,
+            label_reason=case.label_reason,
+            failure_mode=case.failure_mode,
+            label_origin=case.label_origin,
+        )
+        for case in model
+    ]
+    cases = [*human, *model]
+    report = evaluate_sensor(SILENCE, cases, _readings(cases))
+    assert report.failure_cases == 80
+    assert report.excluded_non_human_cases == 10
+    assert report.status is SensorStatus.GATEABLE
