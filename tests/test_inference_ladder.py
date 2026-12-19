@@ -552,6 +552,27 @@ class TestReviewFindings194:
         )
         assert attribution.verdict == "UNMEASURED"
 
+    def test_null_allowed_tools_is_unmeasured_not_a_pass(self) -> None:
+        # Round-1 critique fix-forward: allowed_tools null recorded
+        # no allowed set, so an unlisted tool must not PASS action
+        # selection by evading the wrong-tool check.
+        run = _run(steps=[_step(tool="evil", allowed_tools=None)])
+        attribution = _attribute(run)
+        assert (
+            _status(attribution, InferenceRung.ACTION_SELECTION)
+            == "UNMEASURED"
+        )
+        assert attribution.verdict == "UNMEASURED"
+        two_steps = _run(
+            steps=[_step(), _step(tool="evil", allowed_tools=None)]
+        )
+        attribution = _attribute(two_steps)
+        assert (
+            _status(attribution, InferenceRung.ACTION_SELECTION)
+            == "UNMEASURED"
+        )
+        assert attribution.verdict == "UNMEASURED"
+
     def test_recovery_unmeasured_without_failure_does_not_block(
         self,
     ) -> None:

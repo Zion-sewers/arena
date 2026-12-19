@@ -48,8 +48,8 @@ Semantics worth knowing:
   every step carrying the rung's fields, both input records
   (required params and params), both budgets with both totals.
   Partial evidence is UNMEASURED, never a pass, and a run with any
-  UNMEASURED rung is UNMEASURED overall and does not count toward
-  the success rate. The one conditional rung is recovery, which is
+  UNMEASURED rung is UNMEASURED overall (unless another rung
+  positively FAILs it) and does not count toward the success rate. The one conditional rung is recovery, which is
   applicable only after a failed step: a clean run shows recovery
   UNMEASURED in its trace without blocking PASS. A run with no
   expected final state recorded cannot be a success.

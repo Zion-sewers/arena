@@ -853,7 +853,8 @@ def _measured(run: RunTrace, rung: InferenceRung) -> bool:
         return run.input_recorded and not one_sided_state
     if rung is InferenceRung.ACTION_SELECTION:
         return bool(run.steps) and all(
-            step.selection_recorded for step in run.steps
+            step.selection_recorded and step.allowed_tools is not None
+            for step in run.steps
         )
     if rung is InferenceRung.STEP_EXECUTION:
         return bool(run.steps)
@@ -1244,8 +1245,11 @@ def _parse_step(data: object, where: str) -> StepTrace:
             data.get("missing_preconditions", []),
             f"{where}.missing_preconditions",
         ),
+        # allowed_tools: null is no allowed-set evidence, not a
+        # recorded "no restriction": it must not measure the rung
+        # or let an unlisted tool evade the wrong-tool check.
         selection_recorded=(
-            "allowed_tools" in data and "missing_preconditions" in data
+            allowed is not None and "missing_preconditions" in data
         ),
         error_kind=error_kind,
         fallback_available=_opt_bool(
