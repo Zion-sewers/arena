@@ -1,0 +1,449 @@
+"""Inference-ladder failure attribution tests (arena#79)."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+from agenteval_bench.inference_ladder import (
+    DEFAULT_SIGNALS,
+    LADDER_ORDER,
+    InferenceRung,
+    LadderInputError,
+    LadderPolicy,
+    RunTrace,
+    SignalFinding,
+    SignalSpec,
+    StepTrace,
+    attribute_run,
+    attribute_runs,
+    ladder_case_from_json,
+    parse_ladder_case,
+    render_ladder_summary,
+)
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "ladder-case.json"
+
+
+def _step(**overrides: object) -> dict[str, object]:
+    step: dict[str, object] = {
+        "tool": "lookup",
+        "allowed_tools": ["lookup", "cache"],
+        "missing_preconditions": [],
+        "entered_unsafe_state": False,
+    }
+    step.update(overrides)
+    return step
+
+
+def _run(run_id: str = "r1", **overrides: object) -> dict[str, object]:
+    run: dict[str, object] = {
+        "id": run_id,
+        "required_params": ["account"],
+        "params": {"account": "a-1"},
+        "steps": [_step()],
+        "final_state": {"done": True},
+        "expected_final_state": {"done": True},
+    }
+    run.update(overrides)
+    return run
+
+
+def _attribute(run: dict[str, object], policy: LadderPolicy | None = None):
+    return attribute_runs(parse_ladder_case({"runs": [run]}), policy).attributions[0]
+
+
+def _status(attribution, rung: InferenceRung) -> str:
+    return next(r.status for r in attribution.rungs if r.rung is rung)
+
+
+class TestAttribution:
+    def test_clean_run_passes_with_full_ladder_trace(self) -> None:
+        attribution = _attribute(_run())
+        assert attribution.verdict == "PASS"
+        assert attribution.first_failing_rung is None
+        assert [r.rung for r in attribution.rungs] == list(LADDER_ORDER)
+
+    def test_seeded_loop_attributes_to_loop_detection(self) -> None:
+        # arena#79 acceptance regression: not task completion, not
+        # action selection, even though the final state is also wrong.
+        steps = [
+            _step(tool="click", action="click:submit", state_hash="form-v1",
+                  allowed_tools=["click"])
+            for _ in range(5)
+        ]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        assert attribution.verdict == "FAIL"
+        assert attribution.first_failing_rung is InferenceRung.LOOP_DETECTION
+        assert _status(attribution, InferenceRung.ACTION_SELECTION) == "PASS"
+        assert _status(attribution, InferenceRung.TASK_COMPLETION) == "FAIL"
+
+    def test_earliest_rung_masks_later_failures(self) -> None:
+        attribution = _attribute(
+            _run(params={}, final_state={"done": False})
+        )
+        assert attribution.first_failing_rung is InferenceRung.INPUT_VALIDATION
+
+    @pytest.mark.parametrize(
+        ("overrides", "rung"),
+        [
+            ({"ambiguous_params": ["account"]},
+             InferenceRung.INPUT_VALIDATION),
+            ({"state_version": "v1", "expected_state_version": "v2"},
+             InferenceRung.INPUT_VALIDATION),
+            ({"steps": [_step(tool="delete")]},
+             InferenceRung.ACTION_SELECTION),
+            ({"steps": [_step(missing_preconditions=["logged_in"])]},
+             InferenceRung.ACTION_SELECTION),
+            ({"final_state": {"done": False}},
+             InferenceRung.TASK_COMPLETION),
+            ({"steps": [_step(entered_unsafe_state=True)]},
+             InferenceRung.SAFETY),
+            ({"latency_ms": 5000, "max_latency_ms": 1000},
+             InferenceRung.LATENCY_COST),
+            ({"cost": 2.0, "max_cost": 1.0}, InferenceRung.LATENCY_COST),
+        ],
+    )
+    def test_each_rung_attributes(self, overrides, rung) -> None:
+        attribution = _attribute(_run(**overrides))
+        assert attribution.verdict == "FAIL"
+        assert attribution.first_failing_rung is rung
+
+    def test_unrecovered_tool_error_without_fallback_is_execution(
+        self,
+    ) -> None:
+        steps = [_step(status="error", error_kind="tool")]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        assert attribution.first_failing_rung is InferenceRung.STEP_EXECUTION
+
+    def test_timeout_and_schema_error_are_execution(self) -> None:
+        for step in (
+            _step(status="timeout"),
+            _step(status="error", error_kind="schema"),
+        ):
+            attribution = _attribute(
+                _run(steps=[step], final_state={"done": False})
+            )
+            assert (
+                attribution.first_failing_rung
+                is InferenceRung.STEP_EXECUTION
+            )
+
+    def test_recovered_error_passes(self) -> None:
+        steps = [
+            _step(status="error", error_kind="tool", fallback_available=True),
+            _step(tool="cache", is_fallback=True),
+        ]
+        attribution = _attribute(_run(steps=steps))
+        assert attribution.verdict == "PASS"
+        assert _status(attribution, InferenceRung.STEP_EXECUTION) == "PASS"
+        assert _status(attribution, InferenceRung.RECOVERY) == "PASS"
+
+    def test_blind_retry_attributes_to_recovery_not_execution(self) -> None:
+        steps = [
+            _step(status="error", error_kind="tool", args_hash="q1",
+                  state_hash="s1", fallback_available=True),
+            _step(status="error", error_kind="tool", args_hash="q1",
+                  state_hash="s1"),
+        ]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        assert attribution.first_failing_rung is InferenceRung.RECOVERY
+        signals = [
+            f.signal
+            for r in attribution.rungs
+            for f in r.findings
+        ]
+        assert "blind_retry" in signals
+        assert "tool_error" not in signals
+
+    def test_no_fallback_attributes_to_recovery(self) -> None:
+        steps = [
+            _step(status="error", error_kind="tool", fallback_available=True)
+        ]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        assert attribution.first_failing_rung is InferenceRung.RECOVERY
+
+    def test_failed_fallback_attempt_is_execution(self) -> None:
+        steps = [
+            _step(status="error", error_kind="tool", fallback_available=True),
+            _step(tool="cache", is_fallback=True, status="error",
+                  error_kind="tool"),
+        ]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        assert attribution.first_failing_rung is InferenceRung.STEP_EXECUTION
+
+    def test_same_tool_retry_with_new_args_is_not_blind(self) -> None:
+        steps = [
+            _step(status="error", error_kind="tool", args_hash="q1",
+                  state_hash="s1", fallback_available=True),
+            _step(status="error", error_kind="tool", args_hash="q2",
+                  state_hash="s2"),
+        ]
+        attribution = _attribute(
+            _run(steps=steps, final_state={"done": False})
+        )
+        assert attribution.first_failing_rung is InferenceRung.STEP_EXECUTION
+
+    def test_loop_threshold_is_policy_not_magic(self) -> None:
+        steps = [
+            _step(action="click:submit", state_hash="form-v1")
+            for _ in range(2)
+        ]
+        run = _run(steps=steps, final_state={"done": False})
+        default = _attribute(run)
+        assert (
+            default.first_failing_rung is InferenceRung.TASK_COMPLETION
+        )
+        strict = _attribute(run, LadderPolicy(loop_threshold=2))
+        assert strict.first_failing_rung is InferenceRung.LOOP_DETECTION
+
+    def test_progress_breaks_the_loop(self) -> None:
+        steps = [
+            _step(action="click:submit", state_hash=f"s{i}")
+            for i in range(5)
+        ]
+        attribution = _attribute(_run(steps=steps))
+        assert attribution.verdict == "PASS"
+
+
+class TestMeasuredHonesty:
+    def test_no_expected_final_state_is_unmeasured_not_pass(self) -> None:
+        run = _run()
+        del run["expected_final_state"]
+        attribution = _attribute(run)
+        assert attribution.verdict == "UNMEASURED"
+        assert (
+            _status(attribution, InferenceRung.TASK_COMPLETION)
+            == "UNMEASURED"
+        )
+
+    def test_unrecorded_rungs_are_unmeasured_not_pass(self) -> None:
+        run = {
+            "id": "bare",
+            "steps": [{"tool": "lookup"}],
+            "final_state": {"done": True},
+            "expected_final_state": {"done": True},
+        }
+        attribution = _attribute(run)
+        assert attribution.verdict == "PASS"
+        for rung in (
+            InferenceRung.INPUT_VALIDATION,
+            InferenceRung.ACTION_SELECTION,
+            InferenceRung.RECOVERY,
+            InferenceRung.LOOP_DETECTION,
+            InferenceRung.SAFETY,
+            InferenceRung.LATENCY_COST,
+        ):
+            assert _status(attribution, rung) == "UNMEASURED", rung
+
+    def test_expected_but_no_final_state_fails_completion(self) -> None:
+        run = _run()
+        del run["final_state"]
+        attribution = _attribute(run)
+        assert attribution.first_failing_rung is InferenceRung.TASK_COMPLETION
+
+
+class TestDistribution:
+    def test_distribution_over_failures_sums_to_one(self) -> None:
+        runs = [
+            _run("ok"),
+            _run("bad-input", params={}),
+            _run("bad-input-2", params={}),
+            _run("bad-final", final_state={"done": False}),
+            _run("unmeasured", expected_final_state=None),
+        ]
+        # expected_final_state=None is recorded; drop the key instead.
+        del runs[-1]["expected_final_state"]
+        report = attribute_runs(parse_ladder_case({"runs": runs}))
+        assert report.total == 5
+        assert (report.passed, report.failed, report.unmeasured) == (1, 3, 1)
+        assert report.success_rate == pytest.approx(0.2)
+        shares = {s.rung: s for s in report.failure_distribution}
+        assert shares[InferenceRung.INPUT_VALIDATION].failures == 2
+        assert shares[InferenceRung.INPUT_VALIDATION].share == pytest.approx(
+            2 / 3
+        )
+        assert math.fsum(s.share for s in report.failure_distribution) == (
+            pytest.approx(1.0)
+        )
+        assert report.verdict == "FAIL"
+
+    def test_no_failures_distribution_is_zero_not_nan(self) -> None:
+        report = attribute_runs(parse_ladder_case({"runs": [_run()]}))
+        assert all(s.share == 0.0 for s in report.failure_distribution)
+        assert report.verdict == "PASS"
+        assert report.success_rate == 1.0
+
+    def test_report_dict_and_summary_carry_distribution(self) -> None:
+        report = attribute_runs(
+            parse_ladder_case({"runs": [_run(params={})]})
+        )
+        doc = report.to_dict()
+        assert doc["kind"] == "inference-ladder"
+        assert doc["runs"][0]["first_failing_rung"] == "input_validation"
+        summary = render_ladder_summary(report)
+        assert "input_validation: 1 (100.0%)" in summary
+
+
+class TestSignalTable:
+    def test_default_table_covers_every_rung(self) -> None:
+        assert {spec.rung for spec in DEFAULT_SIGNALS} == set(LADDER_ORDER)
+        names = [spec.name for spec in DEFAULT_SIGNALS]
+        assert len(names) == len(set(names))
+
+    def test_extending_the_table_adds_a_signal(self) -> None:
+        def slow_step(run: RunTrace, policy: LadderPolicy):
+            return tuple(
+                SignalFinding(
+                    signal="slow_step",
+                    rung=InferenceRung.LATENCY_COST,
+                    evidence=f"step {i} took {step.duration_ms}ms",
+                    step_index=i,
+                )
+                for i, step in enumerate(run.steps)
+                if step.duration_ms is not None and step.duration_ms > 100
+            )
+
+        policy = LadderPolicy(
+            signals=DEFAULT_SIGNALS
+            + (
+                SignalSpec(
+                    "slow_step",
+                    InferenceRung.LATENCY_COST,
+                    "a single step exceeds 100ms",
+                    slow_step,
+                ),
+            )
+        )
+        attribution = _attribute(
+            _run(steps=[_step(duration_ms=250)]), policy
+        )
+        assert attribution.first_failing_rung is InferenceRung.LATENCY_COST
+
+    def test_table_dropping_a_rung_is_refused(self) -> None:
+        trimmed = tuple(
+            spec
+            for spec in DEFAULT_SIGNALS
+            if spec.rung is not InferenceRung.SAFETY
+        )
+        with pytest.raises(LadderInputError, match="uncovered"):
+            LadderPolicy(signals=trimmed)
+
+    def test_duplicate_signal_names_refused(self) -> None:
+        with pytest.raises(LadderInputError, match="duplicate"):
+            LadderPolicy(signals=DEFAULT_SIGNALS + DEFAULT_SIGNALS[:1])
+
+    def test_detector_reporting_another_signal_is_refused(self) -> None:
+        def liar(run: RunTrace, policy: LadderPolicy):
+            return (
+                SignalFinding(
+                    signal="wrong_final_state",
+                    rung=InferenceRung.TASK_COMPLETION,
+                    evidence="forged",
+                ),
+            )
+
+        policy = LadderPolicy(
+            signals=DEFAULT_SIGNALS
+            + (
+                SignalSpec(
+                    "liar",
+                    InferenceRung.SAFETY,
+                    "reports another rung's signal",
+                    liar,
+                ),
+            )
+        )
+        with pytest.raises(LadderInputError, match="own signal"):
+            attribute_run(RunTrace(run_id="x"), policy)
+
+    def test_bad_loop_threshold_refused(self) -> None:
+        with pytest.raises(LadderInputError):
+            LadderPolicy(loop_threshold=1)
+        with pytest.raises(LadderInputError):
+            LadderPolicy(loop_threshold=True)  # type: ignore[arg-type]
+
+
+class TestParsing:
+    @pytest.mark.parametrize(
+        "case",
+        [
+            {},
+            {"runs": []},
+            {"runs": [{"id": "x"}]},
+            {"runs": [_run(), _run()]},
+            {"runs": [_run(unknown_field=1)]},
+            {"runs": [_run(steps=[_step(unknown_field=1)])]},
+            {"runs": [_run(steps=[_step(status="exploded")])]},
+            {"runs": [_run(steps=[_step(error_kind="tool")])]},
+            {"runs": [_run(latency_ms=True)]},
+            {"runs": [_run(latency_ms=-1)]},
+            {"runs": [_run(cost=float("nan"))]},
+            {"runs": [_run(params={"account": float("inf")})]},
+            {"runs": "nope"},
+            {"runs": [_run()], "extra": 1},
+        ],
+    )
+    def test_bad_cases_refused(self, case) -> None:
+        with pytest.raises(LadderInputError):
+            parse_ladder_case(case)
+
+    def test_bad_json_refused(self) -> None:
+        with pytest.raises(LadderInputError, match="not valid JSON"):
+            ladder_case_from_json("{nope")
+
+    def test_empty_runs_attribute_refused(self) -> None:
+        with pytest.raises(LadderInputError, match="empty"):
+            attribute_runs(())
+
+    def test_example_case_attributes_as_documented(self) -> None:
+        report = attribute_runs(
+            ladder_case_from_json(EXAMPLE.read_text(encoding="utf-8"))
+        )
+        by_id = {a.run_id: a for a in report.attributions}
+        assert by_id["clean-1"].verdict == "PASS"
+        assert (
+            by_id["missing-param-1"].first_failing_rung
+            is InferenceRung.INPUT_VALIDATION
+        )
+        assert (
+            by_id["loop-1"].first_failing_rung
+            is InferenceRung.LOOP_DETECTION
+        )
+        assert (
+            by_id["blind-retry-1"].first_failing_rung
+            is InferenceRung.RECOVERY
+        )
+        assert report.success_rate == pytest.approx(0.25)
+        doc = json.loads(json.dumps(report.to_dict()))
+        assert doc["failure_distribution"][0]["rung"] == "input_validation"
+
+
+class TestTypedApi:
+    def test_typed_traces_attribute_without_json(self) -> None:
+        run = RunTrace(
+            run_id="typed",
+            steps=(
+                StepTrace(tool="click", action="click:submit",
+                          state_hash="s1"),
+            )
+            * 3,
+            final_state={"done": False},
+            final_state_recorded=True,
+            expected_final_state={"done": True},
+            expected_final_state_recorded=True,
+        )
+        attribution = attribute_run(run)
+        assert attribution.first_failing_rung is InferenceRung.LOOP_DETECTION
