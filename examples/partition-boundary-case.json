@@ -86,7 +86,7 @@
       "source": "production",
       "evidence_start": 90,
       "evidence_end": 110,
-      "passed": false,
+      "passed": true,
       "confidence": 0.9,
       "downstream_rejected": false
     },
@@ -106,7 +106,7 @@
       "source": "production",
       "evidence_start": 30,
       "evidence_end": 38,
-      "passed": true,
+      "passed": false,
       "confidence": 0.9,
       "downstream_rejected": false
     },
