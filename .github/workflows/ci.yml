@@ -52,6 +52,8 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.decision_demo
       - name: Measurement-validity demo (every metric carries a reliability column)
         run: PYTHONPATH=src python -m agenteval_bench.validity_demo
+      - name: Proxy-validity demo (false-pass per sensor; unknown cannot gate; MOS never replaces human labels)
+        run: PYTHONPATH=src python -m agenteval_bench.proxy_validity_demo
       - name: Judge-decorrelation demo (HOST != FAMILY; holes reported, never dropped)
         run: PYTHONPATH=src python -m agenteval_bench.judges_demo
       - name: Judge-calibration demo (confidence is not evidence; only CALIBRATED gates)
