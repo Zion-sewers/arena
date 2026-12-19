@@ -500,3 +500,20 @@ def test_dict_returning_runner_and_non_json_fingerprint():
     )
     assert report.ablation_outcome == "unmeasured"
     assert not verify_report_fingerprint({"fingerprint": "x", "bad": {1, 2}})
+
+
+def test_duplicate_keys_after_normalization_refused():
+    with pytest.raises(CausalGroundingError, match="duplicate key"):
+        CounterfactualOutput(
+            "count-1",
+            {"count_answer": "2", "object_answer": "apple", " object_answer": "pear"},
+            {"count_answer": "3", "object_answer": "pear"},
+        )
+    with pytest.raises(CausalGroundingError, match="duplicate key"):
+        CounterfactualPair(
+            pair_id="dup",
+            base_factors={"count": "2", " count": "3"},
+            counterfactual_factors={"count": "3"},
+            expected_changed_fields=("count_answer",),
+        )
+    assert total_variation_distance(["tax=12"], [" tax=12"]) == 0.0

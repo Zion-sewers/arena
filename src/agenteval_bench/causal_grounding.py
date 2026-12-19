@@ -207,9 +207,15 @@ def _normalize_factors(name: str, value: object) -> tuple[tuple[str, str], ...]:
     if not isinstance(value, Mapping) or not value:
         raise CausalGroundingError(f"{name} must be a non-empty mapping")
     items: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for key, item in value.items():
-        items.append((_require_identity(f"{name} key", key),
-                      _require_identity(f"{name}[{key!r}]", item)))
+        normalized = _require_identity(f"{name} key", key)
+        if normalized in seen:
+            raise CausalGroundingError(
+                f"{name} has duplicate key {normalized!r} after normalization"
+            )
+        seen.add(normalized)
+        items.append((normalized, _require_identity(f"{name}[{key!r}]", item)))
     return tuple(sorted(items))
 
 
@@ -351,13 +357,14 @@ def total_variation_distance(left: Sequence[str], right: Sequence[str]) -> float
     0 for identical distributions, 1 for disjoint supports. Empty
     input is refused: an empty distribution has no divergence.
     """
+    normalized: dict[str, list[str]] = {}
     for name, labels in (("left", left), ("right", right)):
         if isinstance(labels, str) or not labels:
             raise CausalGroundingError(f"{name} labels must be a non-empty sequence")
-        for label in labels:
-            _require_identity("label", label)
-    left_counts = Counter(left)
-    right_counts = Counter(right)
+        normalized[name] = [_require_identity("label", label) for label in labels]
+    left_counts = Counter(normalized["left"])
+    right_counts = Counter(normalized["right"])
+    left, right = normalized["left"], normalized["right"]
     keys = set(left_counts) | set(right_counts)
     return 0.5 * sum(
         abs(left_counts[key] / len(left) - right_counts[key] / len(right)) for key in keys
@@ -735,7 +742,7 @@ def evaluate_recorded(
     probe_answers: Sequence[ProbeAnswer] = (),
 ) -> GroundingReport:
     """Grade recorded outputs. Unknown or duplicate ids are refused."""
-    _require_identity("model", model)
+    model = _require_identity("model", model)
     if not cases:
         raise CausalGroundingError("at least one ablation case is required")
     _check_unique("case", [case.case_id for case in cases])
@@ -798,7 +805,7 @@ def run_battery(
     returns malformed output makes that unit UNMEASURED with the
     failure recorded, never a pass and never silently dropped.
     """
-    _require_identity("model", model)
+    model = _require_identity("model", model)
     if not cases:
         raise CausalGroundingError("at least one ablation case is required")
     _check_unique("case", [case.case_id for case in cases])
@@ -919,10 +926,15 @@ def _sequence(name: str, value: object) -> Sequence[object]:
 
 def _str_map(name: str, value: object) -> dict[str, str]:
     mapping = _mapping(name, value, set(value) if isinstance(value, Mapping) else set())
-    return {
-        _require_identity(f"{name} key", key): _require_identity(f"{name}[{key!r}]", item)
-        for key, item in mapping.items()
-    }
+    result: dict[str, str] = {}
+    for key, item in mapping.items():
+        normalized = _require_identity(f"{name} key", key)
+        if normalized in result:
+            raise CausalGroundingError(
+                f"{name} has duplicate key {normalized!r} after normalization"
+            )
+        result[normalized] = _require_identity(f"{name}[{key!r}]", item)
+    return result
 
 
 def battery_from_json(payload: object) -> BatteryInput:
