@@ -180,7 +180,7 @@ def main() -> None:
     regressed = analyze_partition_boundary(
         _case(
             _claims(
-                boundary_failures={QualityStratum.NOISY: 1},
+                interior_failures={QualityStratum.NOISY: 1},
                 confidence=0.8,
             )
         )
@@ -232,7 +232,7 @@ def main() -> None:
             check_partition_boundary_gate(report).outcome == "pass",
             "example case must pass",
         )
-        tampered = replace(report, boundary_failure_rate=0.0)
+        tampered = replace(report, boundary_failure_rate=0.5)
         _check(
             not verify_partition_boundary_report(tampered),
             "tampered report must not verify",
