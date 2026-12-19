@@ -71,7 +71,7 @@ report: false-pass Wilson upper bound at most 0.10 overall and per
 failure mode, abstain-on-failure upper bound at most 0.20, false-fail
 upper bound at most 0.20, at least 35 human-labeled failure cases (the
 smallest clean run whose upper bound clears 0.10), at least 20
-human-labeled pass cases, and at least 10 failure cases in every
+human-labeled pass cases, and at least 35 failure cases in every
 observed failure mode before that mode counts as measured.
 
 ## Use
