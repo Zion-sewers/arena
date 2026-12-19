@@ -194,18 +194,26 @@ class DreamClassification:
 
 @dataclass(frozen=True)
 class DreamFixProposal:
-    """A proposed fix for one cause key, shared or per-agent."""
+    """A fix for one cause key, shared or per-agent.
+
+    ``reference`` names the artifact the fix lands as (a PR or issue
+    reference). A summary alone cannot close a report: the reference
+    is what a reader checks. This module cannot verify the artifact
+    merged; it refuses a fix record that names nothing checkable.
+    """
 
     fix_id: str
     cause_key: str
     scope: DreamFixScope
     target_agents: tuple[str, ...]
     summary: str
+    reference: str
 
     def __post_init__(self) -> None:
         _non_empty(self.fix_id, "fix_id")
         _non_empty(self.cause_key, "cause_key")
         _non_empty(self.summary, "summary")
+        _non_empty(self.reference, "reference")
         if not isinstance(self.scope, DreamFixScope):
             raise TypeError(f"scope must be a DreamFixScope, got {self.scope!r}")
         targets = tuple(self.target_agents)
@@ -248,15 +256,34 @@ class DreamReport:
         return len(self.sampled_ids)
 
     @property
+    def recompute_failures(self) -> int:
+        """Sampled answers with no usable recomputation (missing/error)."""
+        return sum(1 for d in self.diffs if d.recompute_error is not None)
+
+    @property
     def disagreements(self) -> int:
-        return sum(1 for d in self.diffs if not d.agreed)
+        """Recomputed answers that differ from the original.
+
+        Recompute failures are not disagreements: counting them would
+        conflate agent drift with a broken recompute pipeline.
+        """
+        return sum(
+            1
+            for d in self.diffs
+            if not d.agreed and d.recompute_error is None
+        )
 
     @property
     def disagreement_rate(self) -> float | None:
-        """Diffs per sampled answer; None when nothing was sampled."""
-        if not self.sampled_ids:
+        """Diffs per successfully recomputed answer.
+
+        None when nothing was successfully recomputed, so a fully
+        broken pipeline reports no rate instead of a fake 1.0.
+        """
+        recomputed = len(self.sampled_ids) - self.recompute_failures
+        if recomputed <= 0:
             return None
-        return self.disagreements / len(self.sampled_ids)
+        return self.disagreements / recomputed
 
     @property
     def unclassified_ids(self) -> tuple[str, ...]:
@@ -596,9 +623,19 @@ def run_dream_replay_live(
                 )
             )
         else:
-            recomputations.append(
-                DreamRecomputation(answer_id=record.answer_id, recomputed_answer=answer)
-            )
+            if not isinstance(answer, str) or not answer.strip():
+                recomputations.append(
+                    DreamRecomputation(
+                        answer_id=record.answer_id,
+                        error="empty or non-string recomputed answer",
+                    )
+                )
+            else:
+                recomputations.append(
+                    DreamRecomputation(
+                        answer_id=record.answer_id, recomputed_answer=answer
+                    )
+                )
     return run_dream_replay(
         population, plan, recomputations, classifications, fixes
     )
@@ -773,7 +810,7 @@ def dream_case_from_json(text: str) -> DreamCase:
         obj = _as_obj(entry, f"fixes[{i}]")
         _exact_keys(
             obj,
-            {"fix_id", "cause_key", "scope", "target_agents", "summary"},
+            {"fix_id", "cause_key", "scope", "target_agents", "summary", "reference"},
             f"fixes[{i}]",
         )
         try:
@@ -792,6 +829,7 @@ def dream_case_from_json(text: str) -> DreamCase:
                     )
                 ),
                 summary=_as_str(obj["summary"], f"fixes[{i}].summary"),
+                reference=_as_str(obj["reference"], f"fixes[{i}].reference"),
             )
         )
     return DreamCase(
