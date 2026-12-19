@@ -35,6 +35,12 @@ release gate at the error-class level instead (arena#75).
   improves averages but regresses any high-severity error class
   fails the gate. This is pinned by an adversarial test and by the
   demo.
+- **Coverage is comparable or it is UNKNOWN.** Baseline and
+  candidate must cover the same example ids with the same slice and
+  expected label per example, and every budgeted slice must be
+  present in both runs. Dropping the dangerous slice, shrinking the
+  candidate to easy examples, or relabeling an example into a
+  looser budget cannot produce a pass.
 - **Taxonomy drift is visible.** An observed error class absent
   from the taxonomy is `UNKNOWN`, never silently dropped. Empty
   runs are `UNKNOWN`. Every wrong observation must name its error
@@ -45,13 +51,26 @@ release gate at the error-class level instead (arena#75).
 
 ```bash
 agenteval-bench error-gates --case examples/error-gates-case.json
+agenteval-bench error-gates --case examples/error-gates-case.json --json
+agenteval-bench error-gates --case examples/error-gates-case.json --out pack.json
 PYTHONPATH=src python -m agenteval_bench.error_gates_demo
 ```
 
 Exit codes: 0 `PASS`, 1 `FAIL`, 2 `UNKNOWN` or bad input. `UNKNOWN`
 blocks progression exactly like `FAIL`; it is a distinct exit
 because the remedy is measurement (declare the budget, review the
-examples, extend the taxonomy), not a model fix.
+examples, extend the taxonomy), not a model fix. When both fire,
+the verdict is `FAIL` and the `UNKNOWN` reasons stay listed in the
+pack. The summary print is a view; `--json` / `--out` emit the full
+pack (confusion matrix, findings with severity definitions,
+reviewed examples).
+
+Limits, stated plainly: with no high-severity errors the reviewed
+set may be empty, so review is only enforced where high-severity
+errors exist. A harmful output carrying the expected label cannot
+carry an error class and is unrepresentable here. Rates are over
+the recorded observations with counts beside them; a zero count on
+a thin run is measured-zero, not a population guarantee.
 
 ## Evidence level
 

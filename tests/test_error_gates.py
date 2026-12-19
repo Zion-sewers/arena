@@ -173,14 +173,17 @@ def test_case_from_json_round_trip_and_malformed() -> None:
         ],
         "baseline": {"run_id": "b", "observations": [
             {"example_id": "g0", "slice": "general",
-             "expected_label": "a", "predicted_label": "a"}]},
+             "expected_label": "a", "predicted_label": "a"},
+            {"example_id": "a0", "slice": "account_actions",
+             "expected_label": "c", "predicted_label": "c"}]},
         "candidate": {"run_id": "c", "observations": [
             {"example_id": "g0", "slice": "general",
-             "expected_label": "a", "predicted_label": "a"}]},
+             "expected_label": "a", "predicted_label": "a"},
+            {"example_id": "a0", "slice": "account_actions",
+             "expected_label": "c", "predicted_label": "c"}]},
         "reviewed_example_ids": [],
     }
     pack = case_from_json(json.dumps(case)).run()
-    # account_actions slice absent from candidate: no budget needed.
     assert pack.verdict is Verdict.PASS
     with pytest.raises(ErrorGateError):
         case_from_json("{not json")
@@ -197,3 +200,30 @@ def test_any_new_critical_error_never_passes(routing: int,
                  make_run("cand", routing, critical), reviewed)
     if critical > 0:
         assert pack.verdict is Verdict.FAIL
+
+
+def test_dropped_budgeted_slice_is_unknown_not_pass() -> None:
+    base = make_run("base", 0, 0)
+    cand = RunRecord("cand", tuple(
+        o for o in make_run("cand", 0, 0).observations
+        if o.slice_name == "general"))
+    pack = judge(base, cand)
+    assert pack.verdict is Verdict.UNKNOWN
+    assert any("account_actions" in r for r in pack.reasons)
+
+
+def test_relabelled_slice_is_unknown() -> None:
+    base = make_run("base", 0, 0)
+    moved = tuple(
+        Observation(o.example_id, "general", o.expected_label,
+                    o.predicted_label, o.error_class)
+        if o.slice_name == "account_actions" else o
+        for o in make_run("cand", 0, 0).observations)
+    pack = judge(base, RunRecord("cand", moved))
+    assert pack.verdict is Verdict.UNKNOWN
+
+
+def test_missing_example_is_unknown() -> None:
+    base = make_run("base", 0, 0)
+    cand = RunRecord("cand", make_run("cand", 0, 0).observations[:-1])
+    assert judge(base, cand).verdict is Verdict.UNKNOWN

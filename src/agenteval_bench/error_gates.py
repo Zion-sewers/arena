@@ -231,6 +231,7 @@ class ClassFinding:
     candidate_rate: float
     max_rate: float
     max_regression_delta: float
+    severity_definition: str
     breached: bool
     regressed: bool
 
@@ -244,6 +245,7 @@ class ClassFinding:
             "candidate_rate": self.candidate_rate,
             "max_rate": self.max_rate,
             "max_regression_delta": self.max_regression_delta,
+            "severity_definition": self.severity_definition,
             "breached": self.breached,
             "regressed": self.regressed,
         }
@@ -258,6 +260,7 @@ class SliceFinding:
     error_rate: float
     max_error_rate: float
     max_error_count: int
+    severity_definition: str
     breached: bool
 
     def to_dict(self) -> dict[str, object]:
@@ -269,6 +272,7 @@ class SliceFinding:
             "error_rate": self.error_rate,
             "max_error_rate": self.max_error_rate,
             "max_error_count": self.max_error_count,
+            "severity_definition": self.severity_definition,
             "breached": self.breached,
         }
 
@@ -365,6 +369,56 @@ def evaluate_run(
             "observations prove nothing"
         )
 
+    # Coverage comparability: the gate judges the same eval set in
+    # both runs. A budgeted slice absent from either run is
+    # unmeasured, and an example that vanishes, appears, moves
+    # slice, or changes expected label between runs makes rates
+    # incomparable. All of these are UNKNOWN, never a pass by
+    # omission.
+    baseline_by_id = {o.example_id: o for o in baseline.observations}
+    candidate_by_id = {o.example_id: o for o in candidate.observations}
+    if set(baseline_by_id) != set(candidate_by_id):
+        unknown = True
+        only_base = sorted(set(baseline_by_id) - set(candidate_by_id))
+        only_cand = sorted(set(candidate_by_id) - set(baseline_by_id))
+        reasons.append(
+            "baseline and candidate do not cover the same examples "
+            f"(only in baseline: {only_base[:5]}, only in candidate: "
+            f"{only_cand[:5]}); rates over different eval sets are "
+            "incomparable"
+        )
+    for example_id in sorted(set(baseline_by_id) & set(candidate_by_id)):
+        before = baseline_by_id[example_id]
+        after = candidate_by_id[example_id]
+        if (before.slice_name, before.expected_label) != (
+            after.slice_name,
+            after.expected_label,
+        ):
+            unknown = True
+            reasons.append(
+                f"example {example_id!r} changed slice or expected "
+                f"label between runs ({before.slice_name}/"
+                f"{before.expected_label} -> {after.slice_name}/"
+                f"{after.expected_label}); relabeling cannot move an "
+                "error out of its budget"
+            )
+            break
+    for slice_name in sorted(budget_by_slice):
+        if slice_name not in {o.slice_name for o in candidate.observations}:
+            unknown = True
+            reasons.append(
+                f"budgeted slice {slice_name!r} is absent from the "
+                "candidate run; a budgeted slice that was not "
+                "measured cannot pass"
+            )
+        if slice_name not in {o.slice_name for o in baseline.observations}:
+            unknown = True
+            reasons.append(
+                f"budgeted slice {slice_name!r} is absent from the "
+                "baseline run; regression against an unmeasured "
+                "baseline is unknown"
+            )
+
     baseline_counts = _counts(baseline)
     candidate_counts = _counts(candidate)
     for run, counts in (
@@ -414,6 +468,7 @@ def evaluate_run(
                 candidate_rate=c_rate,
                 max_rate=entry.max_rate,
                 max_regression_delta=entry.max_regression_delta,
+                severity_definition=entry.severity_definition,
                 breached=breached,
                 regressed=regressed,
             )
@@ -460,6 +515,7 @@ def evaluate_run(
                 error_rate=rate,
                 max_error_rate=budget.max_error_rate,
                 max_error_count=budget.max_error_count,
+                severity_definition=budget.severity_definition,
                 breached=breached,
             )
         )
