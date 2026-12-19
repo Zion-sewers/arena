@@ -1929,6 +1929,101 @@ def cmd_decoding(args: list[str]) -> int:
     return 2
 
 
+def cmd_causal_grounding(args: list[str]) -> int:
+    """Grade a causal-grounding ablation battery (arena#77).
+
+    Reads a recorded battery (--case file.json: model, config with
+    the three declared thresholds, cases, samples per evidence
+    condition, counterfactual pairs and outputs, probes and
+    answers) and gates perceptual and causal axes separately: a
+    case that localizes correctly but answers identically with
+    blank and random evidence fails closed as evidence-ignored.
+    Exit 0 = PASS, 1 = FAIL, 2 = UNMEASURED or bad input.
+    Protocol only: recorded outputs; live runs go through the
+    Python run_battery runner API.
+    """
+    from agenteval_bench.causal_grounding import (
+        CausalGroundingError,
+        battery_from_json,
+    )
+
+    if args in (["--help"], ["-h"]):
+        print("Usage: agenteval-bench causal-grounding --case <file.json>")
+        print("       [--json] [--out report.json]")
+        return 0
+    seen_flags = [a for a in args if a.startswith("--")]
+    if len(seen_flags) != len(set(seen_flags)):
+        print("Error: duplicate causal-grounding flags are refused", file=sys.stderr)
+        return 2
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args:
+        print(f"Error: unknown causal-grounding arguments: {' '.join(args)}", file=sys.stderr)
+        return 2
+    if not case_path:
+        print("Error: --case <file> is required", file=sys.stderr)
+        return 2
+    for flag_name, flag_value in (("--case", case_path), ("--out", out)):
+        if flag_value is not None and flag_value.startswith("--"):
+            print(f"Error: {flag_name} needs a value, got flag {flag_value}", file=sys.stderr)
+            return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            payload = json.load(f)
+        report = battery_from_json(payload).evaluate()
+    except (OSError, ValueError) as exc:
+        print(f"Error: cannot grade causal-grounding case {case_path}: {exc}", file=sys.stderr)
+        return 2
+    except CausalGroundingError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    result = {
+        "report": report.to_dict(),
+        "scope": (
+            "perceptual and causal axes reported separately, never collapsed; "
+            "recorded outputs only, live runs use the run_battery runner API"
+        ),
+    }
+    if as_json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(report.summary())
+        for case in report.cases:
+            print(
+                f"  {case.case_id}: perceptual={case.perceptual_outcome} "
+                f"ablation={case.ablation_outcome} "
+                f"divergence_blank={case.divergence_blank} "
+                f"divergence_random={case.divergence_random}"
+            )
+            for reason in case.reasons:
+                print(f"  ! {reason}")
+        for pair in report.pairs:
+            print(f"  pair {pair.pair_id} ({pair.changed_factor}): {pair.outcome}")
+            for reason in pair.reasons:
+                print(f"  ! {reason}")
+        print(
+            f"  probes: {report.probes.outcome} "
+            f"false_alarm_rate={report.probes.false_alarm_rate} "
+            f"miss_rate={report.probes.miss_rate}"
+        )
+        for reason in report.probes.reasons:
+            print(f"  ! {reason}")
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(result, indent=2) + "\n")
+        except OSError as exc:
+            print(f"Error: cannot write report: {exc}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}", file=sys.stderr if as_json else sys.stdout)
+    if report.overall_outcome == "pass":
+        return 0
+    if report.overall_outcome == "fail":
+        return 1
+    return 2
+
+
 def cmd_partition_boundary(args: list[str]) -> int:
     """Grade a partition-boundary window from recorded claims (arena#68).
 
@@ -4807,6 +4902,10 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL, 2 UNMEASURED or bad input)")
         print("                                (flip rate under policy P, never one-shot accuracy)")
+        print("       agenteval-bench causal-grounding --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL, 2 UNMEASURED or bad input)")
+        print("                                (perceptual vs causal axes, never collapsed)")
         print("       agenteval-bench partition-boundary --case <file.json>")
         print("                                [--baseline-case <file.json>]")
         print("                                [--json] [--out report.json]")
@@ -4943,6 +5042,8 @@ def main() -> None:
         sys.exit(cmd_depth(rest))
     elif cmd == "decoding":
         sys.exit(cmd_decoding(rest))
+    elif cmd == "causal-grounding":
+        sys.exit(cmd_causal_grounding(rest))
     elif cmd == "partition-boundary":
         sys.exit(cmd_partition_boundary(rest))
     elif cmd == "perturb":
