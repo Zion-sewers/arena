@@ -2763,6 +2763,38 @@ def test_false_pass_scans_agreement_rate(monkeypatch, capsys):
     )
 
 
+
+def test_call_injection_scans_fail_open_rate(monkeypatch, capsys):
+    # arena#73: the fail-open rate is a HARD proportion counted from
+    # observed deviations over generated injection cases.
+    code, out, _ = _run(["call-injection"], monkeypatch, capsys)
+    assert code == 0, out
+    assert "pass" in out
+    assert "Metric ledger (call-injection): 1/1 metrics clean" in out
+    assert "call_injection_fail_open_rate: 0.0000" in out
+    _assert_stdout_covered(
+        out,
+        "call-injection",
+        [
+            (
+                r"^call_injection_fail_open_rate: \d+\.\d+",
+                "call_injection_fail_open_rate",
+                "call_injection_fail_open_rate line",
+            ),
+            (
+                r"^target \S+: \w+ fail_open=",
+                "call_injection_fail_open_rate",
+                "battery summary line (same rate, per-class counts)",
+            ),
+            (
+                r"^  \w+: \d+/\d+ fail-closed",
+                None,
+                "per-class fail-closed counts (declared components)",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2799,6 +2831,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("signals", None): "test_signals_scans_signal_rates",
     ("dream", None): "test_dream_scans_disagreement_rate",
     ("false-pass", None): "test_false_pass_scans_agreement_rate",
+    ("call-injection", None): "test_call_injection_scans_fail_open_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

@@ -1481,6 +1481,32 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "call_injection_fail_open_rate": MetricSpec(
+            name="call_injection_fail_open_rate",
+            kind=MetricKind.HARD,
+            phenomenon="fail-open deviations per injection case in the "
+            "malformed/duplicate/reordered call battery, observed from "
+            "outcome statuses and executed effects against defined "
+            "fail-closed expectations per class (arena#73)",
+            assumptions=(
+                _a(
+                    "The denominator is generated injection cases per "
+                    "class (malformed, duplicate, reordered, control) "
+                    "built from a valid baseline; it measures the "
+                    "boundary the battery is pointed at, not "
+                    "production traffic",
+                    "the rate is quoted without its target and "
+                    "per-class breakdown",
+                ),
+                _a(
+                    "A deviation is any observed departure from the "
+                    "fail-closed expectation, including a target that "
+                    "raises instead of returning an outcome",
+                    "a crash on injected input is quoted as "
+                    "fail-closed behavior",
+                ),
+            ),
+        ),
         "dream_disagreement_rate": MetricSpec(
             name="dream_disagreement_rate",
             kind=MetricKind.HARD,

@@ -2825,6 +2825,85 @@ def cmd_false_pass(args: list[str]) -> int:
         return 1
     return 2
 
+def cmd_call_injection(args: list[str]) -> int:
+    """Malformed/duplicate/reordered call injection battery (arena#73).
+
+    Runs the built-in injection battery against the reference
+    fail-closed call gateway: malformed calls must be rejected (not
+    coerced), exact duplicates must not re-execute, conflicting
+    duplicates and reordered sequences must be rejected, and every
+    rejection must leave state clean enough for the valid sequence
+    to complete. Exit 0 = PASS, 1 = FAIL (a fail-open deviation was
+    observed), 2 = UNKNOWN or bad input.
+    """
+    from agenteval_bench.call_injection import (
+        BatteryStatus,
+        render_report_summary,
+        run_default_battery,
+    )
+
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args:
+        print(
+            "Error: call-injection takes [--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    report = run_default_battery()
+    ledger_audit = audit_measured(
+        {"call_injection_fail_open_rate": report.fail_open_rate is not None}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "call-injection",
+        "call_injection_fail_open_rate": report.fail_open_rate,
+        **report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_report_summary(report))
+        if report.fail_open_rate is not None:
+            print(
+                f"call_injection_fail_open_rate: "
+                f"{report.fail_open_rate:.4f} "
+                f"(deviations {report.total_deviations}, "
+                f"cases {report.total_cases})"
+            )
+        for kind in report.kinds:
+            print(
+                f"  {kind.kind.value}: {kind.cases - kind.deviations}/"
+                f"{kind.cases} fail-closed"
+            )
+        for deviation in report.deviations:
+            print(f"deviation {deviation.case_id}: {deviation.detail}")
+        for reason in report.reasons:
+            print(f"reason: {reason}")
+        print(
+            "note: fail-open on any injection class is a gate "
+            "failure, not a warning"
+        )
+        print(ledger_audit.summary("call-injection"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.status is BatteryStatus.PASS:
+        return 0
+    if report.status is BatteryStatus.FAIL:
+        return 1
+    return 2
+
 
 def cmd_cost(args: list[str]) -> int:
     """Expected-cost table + budget gate over a logged run (arena#59).
@@ -4480,6 +4559,11 @@ def main() -> None:
         print("                                (exit 0 GATEABLE, 1 NOT_GATEABLE,")
         print("                                 2 UNKNOWN or bad input)")
         print("                                (agreement alone never confirms)")
+        print("       agenteval-bench call-injection [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 UNKNOWN or bad input)")
+        print("                                (malformed/duplicate/reordered")
+        print("                                 calls must fail closed)")
         print("       agenteval-bench dream --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                [--strict-ledger]")
@@ -4562,6 +4646,8 @@ def main() -> None:
         sys.exit(cmd_signals(rest))
     elif cmd == "false-pass":
         sys.exit(cmd_false_pass(rest))
+    elif cmd == "call-injection":
+        sys.exit(cmd_call_injection(rest))
     elif cmd == "dream":
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":
