@@ -9,9 +9,7 @@ check rather than advice:
 4. ``human``: human review, for high-risk or policy-nuance cases only.
 
 Every benchmark case declares its ``failure_mode``: YAML suites require
-the declaration by default, and opting out takes an explicit
-``require_failure_mode: false`` in the suite file, visible in review
-and recorded as undeclared provenance in every result. The
+the declaration, with no opt-out. The
 registry (``evaluator_matrix.yaml``, shipped beside this module; a suite
 may point at its own registry with ``evaluator_matrix: <path>``) maps
 each failure mode to the cheapest evaluator class that can reliably
@@ -224,25 +222,58 @@ class EvaluatorMatrix:
         return self.entries[failure_mode]
 
     def validate_not_weaker_than(self, floor: EvaluatorMatrix) -> None:
-        """Refuse a registry that prescribes a lighter evaluator than
-        the shipped floor for any failure mode.
+        """Refuse a registry that weakens the shipped matrix in any way.
 
-        A suite may carry its own registry to be stricter than the
-        shipped matrix, never weaker: otherwise the author who wants
-        the wrong evaluator just ships a matrix that prescribes it,
-        and the gate checks the case against the author's own rule.
+        A suite may carry its own registry only to be stricter:
+        prescribed evaluators must match the shipped matrix exactly
+        (a heavier prescription would legitimize a heavier evaluator
+        without the justification the gate exists to demand, and a
+        lighter one cannot reliably detect the failure), every shipped
+        escalation condition must still be present, escalating to at
+        least as heavy an evaluator, with a variance band no wider
+        than shipped. Added conditions and heavier targets are
+        allowed; removed or softened ones are not.
         """
         for mode in FailureMode:
-            mine = self.entry_for(mode).evaluator
-            shipped = floor.entry_for(mode).evaluator
-            if mine.rank < shipped.rank:
+            mine = self.entry_for(mode)
+            shipped = floor.entry_for(mode)
+            if mine.evaluator is not shipped.evaluator:
                 raise EvaluatorMatrixError(
-                    f"Evaluator matrix prescribes {mine.value!r} for "
-                    f"failure mode {mode.value!r}, lighter than the "
-                    f"shipped matrix floor {shipped.value!r}: a local "
-                    "registry may be stricter than the shipped matrix, "
-                    "never weaker"
+                    f"Evaluator matrix prescribes {mine.evaluator.value!r} "
+                    f"for failure mode {mode.value!r}, but the shipped "
+                    f"matrix prescribes {shipped.evaluator.value!r}: a "
+                    "local registry may not redefine the cheapest "
+                    "reliable evaluator"
                 )
+            my_rules = {rule.condition: rule for rule in mine.escalations}
+            for shipped_rule in shipped.escalations:
+                my_rule = my_rules.get(shipped_rule.condition)
+                if my_rule is None:
+                    raise EvaluatorMatrixError(
+                        f"Evaluator matrix drops the shipped escalation "
+                        f"{shipped_rule.condition.value!r} for failure "
+                        f"mode {mode.value!r}: a local registry may add "
+                        "escalations, never remove them"
+                    )
+                if my_rule.escalate_to.rank < shipped_rule.escalate_to.rank:
+                    raise EvaluatorMatrixError(
+                        f"Evaluator matrix escalates {mode.value!r} on "
+                        f"{shipped_rule.condition.value!r} to "
+                        f"{my_rule.escalate_to.value!r}, lighter than "
+                        f"the shipped {shipped_rule.escalate_to.value!r}"
+                    )
+                if (
+                    shipped_rule.threshold is not None
+                    and my_rule.threshold is not None
+                    and my_rule.threshold > shipped_rule.threshold
+                ):
+                    raise EvaluatorMatrixError(
+                        f"Evaluator matrix widens the "
+                        f"{shipped_rule.condition.value!r} band for "
+                        f"{mode.value!r} to {my_rule.threshold}, above "
+                        f"the shipped {shipped_rule.threshold}: a wider "
+                        "band escalates less often"
+                    )
 
     def validate_case(
         self,

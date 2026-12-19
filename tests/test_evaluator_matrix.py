@@ -318,7 +318,7 @@ cases:
         EvalSuite.from_yaml(path)
 
 
-def test_explicit_opt_out_loads_and_is_visible(tmp_path: Path) -> None:
+def test_explicit_opt_out_is_refused(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
         """
@@ -327,14 +327,15 @@ version: 1
 require_failure_mode: false
 cases:
   - id: case-1
+    failure_mode: labeled_target
+    evaluator: reference
     input: "q"
     expected:
       contains: ["a"]
 """,
     )
-    suite = EvalSuite.from_yaml(path)
-    assert suite.require_failure_mode is False
-    assert suite.cases[0].failure_mode is None
+    with pytest.raises(EvaluatorMatrixError, match="refused"):
+        EvalSuite.from_yaml(path)
 
 
 def test_weaker_local_registry_is_refused(tmp_path: Path) -> None:
@@ -348,14 +349,31 @@ version: 1
 entries:
   - failure_mode: structural_contract
     evaluator: deterministic
+    escalations:
+      - condition: policy_ambiguity_detected
+        escalate_to: human
   - failure_mode: trace_action_claim
     evaluator: deterministic
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
   - failure_mode: labeled_target
     evaluator: reference
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
   - failure_mode: open_ended_quality
     evaluator: deterministic
+    escalations:
+      - condition: high_risk_slice
+        escalate_to: human
   - failure_mode: policy_ambiguity
     evaluator: human
+    escalations: []
 """,
         name="weak-matrix.yaml",
     )
@@ -374,7 +392,7 @@ cases:
       contains: ["thanks"]
 """,
     )
-    with pytest.raises(EvaluatorMatrixError, match="never weaker"):
+    with pytest.raises(EvaluatorMatrixError, match="may not redefine"):
         EvalSuite.from_yaml(path)
 
 
@@ -413,11 +431,137 @@ cases:
 """,
     )
     # The custom registry prescribes reference for structural_contract,
-    # so the deterministic assignment the default registry would accept
-    # is now a lighter-evaluator violation.
-    with pytest.raises(EvaluatorMatrixError, match="lighter"):
+    # heavier than the shipped deterministic: redefining the cheapest
+    # reliable evaluator would legitimize the heavier class without a
+    # justification, so the registry itself is refused.
+    with pytest.raises(EvaluatorMatrixError, match="may not redefine"):
         EvalSuite.from_yaml(path)
     assert load_evaluator_matrix(tmp_path / "my-matrix.yaml").version == 7
+
+
+def test_stricter_local_registry_is_accepted(tmp_path: Path) -> None:
+    # Same prescriptions as shipped, plus an added escalation and a
+    # narrower variance band: stricter is allowed.
+    _write(
+        tmp_path,
+        """
+version: 2
+entries:
+  - failure_mode: structural_contract
+    evaluator: deterministic
+    escalations:
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+      - condition: high_risk_slice
+        escalate_to: human
+  - failure_mode: trace_action_claim
+    evaluator: deterministic
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: labeled_target
+    evaluator: reference
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: open_ended_quality
+    evaluator: llm_judge
+    escalations:
+      - condition: judge_score_variance_above_band
+        escalate_to: human
+        threshold: 0.05
+      - condition: high_risk_slice
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: policy_ambiguity
+    evaluator: human
+    escalations: []
+""",
+        name="strict-matrix.yaml",
+    )
+    path = _write(
+        tmp_path,
+        """
+name: strict-matrix-suite
+version: 1
+evaluator_matrix: strict-matrix.yaml
+cases:
+  - id: schema-case
+    failure_mode: structural_contract
+    evaluator: deterministic
+    input: "return json"
+    expected:
+      contains: ["status"]
+""",
+    )
+    suite = EvalSuite.from_yaml(path)
+    assert suite.matrix is not None
+    assert suite.matrix.version == 2
+
+
+def test_local_registry_dropping_an_escalation_is_refused(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path,
+        """
+version: 1
+entries:
+  - failure_mode: structural_contract
+    evaluator: deterministic
+    escalations: []
+  - failure_mode: trace_action_claim
+    evaluator: deterministic
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: labeled_target
+    evaluator: reference
+    escalations:
+      - condition: judge_validator_disagreement
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: open_ended_quality
+    evaluator: llm_judge
+    escalations:
+      - condition: judge_score_variance_above_band
+        escalate_to: human
+        threshold: 0.15
+      - condition: high_risk_slice
+        escalate_to: human
+      - condition: policy_ambiguity_detected
+        escalate_to: human
+  - failure_mode: policy_ambiguity
+    evaluator: human
+    escalations: []
+""",
+        name="dropped-matrix.yaml",
+    )
+    path = _write(
+        tmp_path,
+        """
+name: dropped-matrix-suite
+version: 1
+evaluator_matrix: dropped-matrix.yaml
+cases:
+  - id: schema-case
+    failure_mode: structural_contract
+    evaluator: deterministic
+    input: "return json"
+    expected:
+      contains: ["status"]
+""",
+    )
+    with pytest.raises(EvaluatorMatrixError, match="drops the shipped"):
+        EvalSuite.from_yaml(path)
 
 
 def test_golden_example_suite_declares_every_case() -> None:

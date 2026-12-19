@@ -215,8 +215,8 @@ class EvalSuite:
     cases: list[EvalCase] = field(default_factory=list)
     cost_bound: CostBound = field(default_factory=CostBound)
     # Evaluator matrix (arena#69): when True, every case must declare a
-    # failure_mode. YAML suites default to True; only an explicit
-    # ``require_failure_mode: false`` opts out. Programmatic suites
+    # failure_mode. YAML suites always require it; a suite file that
+    # sets ``require_failure_mode: false`` is refused. Programmatic suites
     # default to False (the author is code, and declared cases are
     # still checked). ``evaluator_matrix_path`` is the registry the suite
     # referenced (relative to the suite file); ``matrix`` is the loaded
@@ -280,6 +280,11 @@ class EvalSuite:
             raise TypeError(
                 f"Invalid require_failure_mode {require_failure_mode!r}: "
                 "expected true or false"
+            )
+        if not require_failure_mode:
+            raise EvaluatorMatrixError(
+                "require_failure_mode: false is refused: every benchmark "
+                "case must declare its failure_mode"
             )
         matrix_path = data.get("evaluator_matrix")
         if matrix_path is not None and (

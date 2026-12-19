@@ -56,17 +56,18 @@ programmatically built suites get the same gate:
 - Unknown failure mode or evaluator names: refused at the YAML
   boundary, never silently defaulted.
 
-YAML suites require the declaration by default: omitting it is not a
-bypass. Opting out takes an explicit `require_failure_mode: false` in
-the suite file, visible in review, and undeclared cases are recorded
-as `undeclared` in the evaluator mix, never folded into the
-deterministic count. A suite may reference its own registry with
-`evaluator_matrix: <path>` (relative to the suite file); the registry
-must cover every failure mode exactly once, escalations must go to a
-heavier class, the variance condition must carry a threshold band, and
-no row may prescribe a lighter evaluator than the shipped matrix: a
-local registry may be stricter than the shipped floor, never weaker,
-or the author could legalize the wrong evaluator by redefining it.
+YAML suites require the declaration, with no opt-out:
+`require_failure_mode: false` in a suite file is refused. A suite may
+reference its own registry with `evaluator_matrix: <path>` (relative
+to the suite file); the registry must cover every failure mode
+exactly once, escalations must go to a heavier class, and the variance
+condition must carry a threshold band. A local registry may only be
+stricter than the shipped matrix: prescribed evaluators must match it
+exactly (a heavier prescription would legitimize a heavier evaluator
+without justification; a lighter one cannot detect the failure), and
+every shipped escalation must survive, to at least as heavy a target,
+with a variance band no wider than shipped. Added escalations are
+allowed; removed or softened ones are refused.
 
 ## Run time
 
