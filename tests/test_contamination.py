@@ -90,7 +90,9 @@ def clean_eval():
 
 def registry(eval_docs):
     reg = HoldoutRegistry()
-    reg.register("release-gate", 1, list(eval_docs), "initial holdout")
+    gate = [d for d in eval_docs if d.gate_driving]
+    if gate:
+        reg.register(gate[0].suite, 1, gate, "initial holdout")
     return reg
 
 
@@ -497,3 +499,112 @@ def test_property_exact_leak_always_blocks(text):
     )
     assert report.status is ReportStatus.BLOCKED
     assert any(f.tier is OverlapTier.EXACT for f in report.findings)
+
+
+# --- critique round 1 regressions ---
+
+
+def test_forged_calibration_refused():
+    from agenteval_bench.contamination import ThresholdCalibration
+
+    for kwargs in [
+        {"threshold": 2.0, "sample_size": 0, "positives": 0, "negatives": 0},
+        {"threshold": 0.9, "sample_size": 4, "positives": 4, "negatives": 0},
+        {"threshold": 0.9, "sample_size": 5, "positives": 2, "negatives": 2},
+        {"threshold": float("nan"), "sample_size": 2, "positives": 1,
+         "negatives": 1},
+    ]:
+        with pytest.raises(ContaminationError):
+            ThresholdCalibration(dataset_id=DATASET, f1=1.0, **kwargs)
+
+
+def test_calibration_threshold_is_data_driven_not_constant():
+    # Duplicate pairs at similarity 0.5: a constant-0.8 mutant fails here.
+    cal = calibrate_threshold(
+        [
+            ReviewedPair("alpha beta gamma delta", "alpha beta epsilon zeta",
+                         True),
+            ReviewedPair("alpha beta gamma delta", "one two three four",
+                         False),
+        ],
+        DATASET,
+    )
+    assert cal.threshold == pytest.approx(1 / 3)
+    assert calibration().threshold == pytest.approx(0.8)
+
+
+def test_calibration_boilerplate_mismatch_is_unknown():
+    report = run(
+        clean_train(), clean_eval(),
+        boilerplate=("thank you for contacting support",),
+    )
+    assert report.status is ReportStatus.UNKNOWN
+    assert any("boilerplate" in r for r in report.unknown_reasons)
+
+
+def test_holdout_items_must_belong_to_gate_suite():
+    reg = HoldoutRegistry()
+    wrong = [
+        EvalDoc("ev-x", "exploratory text", "general", SliceRisk.LOW,
+                "exploratory")
+    ]
+    with pytest.raises(ContaminationError, match="does not belong"):
+        reg.register("release-gate", 1, wrong, "token holdout")
+
+
+def test_holdout_audit_covers_old_versions():
+    reg = registry(clean_eval())
+    reg.register("release-gate", 2, clean_eval()[1:],
+                 "new behavioral requirement")
+    # ev-1 was dropped from v2; training on it is still a violation.
+    report = run(
+        clean_train() + [TrainDoc("ev-1", "unrelated words entirely")],
+        clean_eval(), holdouts=reg,
+    )
+    assert report.status is ReportStatus.BLOCKED
+    assert any("v1" in v for v in report.holdout_violations)
+    assert [h.version for h in report.holdouts] == [1, 2]
+
+
+def test_unknown_report_has_no_measured_rate():
+    report = run(clean_train(), clean_eval(), calibration=None)
+    assert report.status is ReportStatus.UNKNOWN
+    assert report.blocking_overlap_rate is None
+
+
+def test_blocked_takes_precedence_over_unknown():
+    train = clean_train() + [TrainDoc("tr-x", clean_eval()[0].text)]
+    report = run(train, clean_eval(), calibration=None)
+    assert report.status is ReportStatus.BLOCKED
+    assert report.unknown_reasons  # missing measurement still visible
+
+
+def test_digest_binds_measurement_config_and_risk_labels():
+    base = run(clean_train(), clean_eval())
+    other_threshold = run(
+        clean_train(), clean_eval(),
+        embedder=embedder_for(
+            [d.text for d in clean_train() + clean_eval()]),
+        paraphrase_threshold=0.5,
+    )
+    assert base.digest != other_threshold.digest
+    relabeled = [
+        EvalDoc(d.doc_id, d.text, d.slice_name, SliceRisk.LOW, d.suite,
+                d.gate_driving)
+        for d in clean_eval()
+    ]
+    assert run(clean_train(), relabeled).digest != base.digest
+
+
+def test_non_ascii_near_duplicate_detected():
+    eval_docs = [
+        EvalDoc("ev-h", "איפוס סיסמה עבור חשבון אלפא באמצעות קישור דואל מאובטח היום",
+                "account-recovery", SliceRisk.HIGH, "release-gate",
+                gate_driving=True)
+    ]
+    train = [TrainDoc("tr-h", "איפוס סיסמה עבור חשבון ביתא באמצעות קישור דואל מאובטח היום")]
+    report = run(train, eval_docs)
+    assert report.status is ReportStatus.BLOCKED
+    assert any(f.tier is OverlapTier.NEAR_DUPLICATE for f in report.findings)
+    # Unrelated non-ASCII docs do not collapse to similarity 1.0.
+    assert normalized_similarity("שלום עולם", "מזג אוויר נעים") == 0.0

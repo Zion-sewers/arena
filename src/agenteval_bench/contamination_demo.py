@@ -108,10 +108,12 @@ def base_eval() -> list[EvalDoc]:
 
 def registry_with_holdout(eval_docs: Sequence[EvalDoc]) -> HoldoutRegistry:
     registry = HoldoutRegistry()
-    registry.register(
-        "release-gate", 1, list(eval_docs),
-        "initial holdout for the release gate suite",
-    )
+    gate_items = [d for d in eval_docs if d.gate_driving]
+    if gate_items:
+        registry.register(
+            gate_items[0].suite, 1, gate_items,
+            "initial holdout for the release gate suite",
+        )
     return registry
 
 

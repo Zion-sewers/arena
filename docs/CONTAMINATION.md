@@ -31,7 +31,11 @@ in high-risk slices is release-blocking.
    embedder means UNKNOWN, not PASS.
 
 UNKNOWN always blocks progression, exactly like a blocking finding.
-Absence of measurement is not evidence of absence of leakage.
+Absence of measurement is not evidence of absence of leakage, and an
+UNKNOWN report carries no blocking-overlap rate: there is no
+measured-looking zero for a tier that never ran. A proven blocking
+overlap reports BLOCKED even if another tier did not run, with the
+unknown reasons riding along.
 
 ## Versioned holdouts
 
@@ -40,17 +44,24 @@ Gate-driving suites are protected by versioned holdout splits
 refresh requires a recorded justification (new behavioral
 requirements) and a strictly increasing version; every version stays
 auditable. Training material that intersects a current holdout, by
-item id or content hash, is a blocking violation. A gate-driving
+item id or content hash, is a blocking violation. The audit covers
+every registered version, not only the latest: refreshing a holdout
+does not make the previous version's items trainable. Holdout items
+must belong to the gate-driving suite they protect. A gate-driving
 suite with no registered holdout is UNKNOWN.
 
 ## The report artifact
 
 The output is a versioned contamination report (schema version,
 dataset id, corpus digests, the calibration used, per-slice
-summaries, findings with tier/severity/mandatory response, holdout
-manifest, deterministic report digest). Two runs over the same
-inputs produce the same artifact identity, so the report can gate a
-release and be diffed across reruns after deduplication or refresh.
+summaries, findings with tier/severity/mandatory response, full
+holdout version history, the measurement configuration that produced
+it (calibration including its boilerplate, paraphrase threshold,
+embedder identity), deterministic report digest). The eval digest
+binds slice, risk, suite, and gate-driving flags, so relabeling an
+item changes the artifact identity. Two runs over the same inputs
+produce the same artifact identity, so the report can gate a release
+and be diffed across reruns after deduplication or refresh.
 
 ## CLI
 

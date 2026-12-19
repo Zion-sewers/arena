@@ -133,6 +133,28 @@ class ThresholdCalibration:
     positives: int
     negatives: int
     f1: float
+    boilerplate: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # A calibration object is evidence, not a bare number: refuse
+        # shapes no reviewed sample could have produced, so a forged
+        # threshold (out of range, empty sample, one class) cannot
+        # mint a clean verdict through the library boundary.
+        if not self.dataset_id.strip():
+            raise ContaminationError("calibration dataset_id must be non-empty")
+        if not (math.isfinite(self.threshold) and 0.0 <= self.threshold <= 1.0):
+            raise ContaminationError("calibration threshold must be in [0, 1]")
+        if self.positives < 1 or self.negatives < 1:
+            raise ContaminationError(
+                "calibration must rest on both duplicate and "
+                "non-duplicate reviewed pairs"
+            )
+        if self.sample_size != self.positives + self.negatives:
+            raise ContaminationError(
+                "calibration sample_size must equal positives + negatives"
+            )
+        if not (math.isfinite(self.f1) and 0.0 <= self.f1 <= 1.0):
+            raise ContaminationError("calibration f1 must be in [0, 1]")
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -142,6 +164,7 @@ class ThresholdCalibration:
             "positives": self.positives,
             "negatives": self.negatives,
             "f1": self.f1,
+            "boilerplate": list(self.boilerplate),
         }
 
 
@@ -257,6 +280,13 @@ class HoldoutRegistry:
                 "holdout registration requires a justification; "
                 "refresh only when new behavioral requirements justify it"
             )
+        for item in items:
+            if item.suite != suite or not item.gate_driving:
+                raise ContaminationError(
+                    f"holdout item {item.doc_id!r} does not belong to "
+                    f"gate-driving suite {suite!r}; a holdout protects "
+                    "the suite its items actually gate"
+                )
         ids = [item.doc_id for item in items]
         if len(set(ids)) != len(ids):
             raise ContaminationError("holdout item ids must be unique")
@@ -287,27 +317,34 @@ class HoldoutRegistry:
 
     def audit_training_use(self, train: Sequence[TrainDoc]) -> tuple[str, ...]:
         """Return violations where training material touches a holdout."""
+        # Every version, not only the latest: refreshing a holdout
+        # must not make the previous version's items trainable.
+        # "Never used for training decisions" has no expiry.
         violations: list[str] = []
         for suite in sorted(self._splits):
-            split = self._splits[suite][-1]
-            holdout_ids = set(split.item_ids)
-            holdout_hashes = set(split.content_hashes)
-            for doc in train:
-                if doc.doc_id in holdout_ids:
-                    violations.append(
-                        f"train doc {doc.doc_id!r} is a holdout item of "
-                        f"suite {suite!r} v{split.version} used for training"
-                    )
-                elif content_hash(doc.text) in holdout_hashes:
-                    violations.append(
-                        f"train doc {doc.doc_id!r} content matches a holdout "
-                        f"item of suite {suite!r} v{split.version}"
-                    )
+            for split in self._splits[suite]:
+                holdout_ids = set(split.item_ids)
+                holdout_hashes = set(split.content_hashes)
+                for doc in train:
+                    if doc.doc_id in holdout_ids:
+                        violations.append(
+                            f"train doc {doc.doc_id!r} is a holdout item of "
+                            f"suite {suite!r} v{split.version} used for training"
+                        )
+                    elif content_hash(doc.text) in holdout_hashes:
+                        violations.append(
+                            f"train doc {doc.doc_id!r} content matches a "
+                            f"holdout item of suite {suite!r} v{split.version}"
+                        )
         return tuple(violations)
 
     def manifest(self) -> tuple[HoldoutSplit, ...]:
+        """Full version history, so the report artifact shows every
+        holdout version that training was audited against."""
         return tuple(
-            self._splits[suite][-1] for suite in sorted(self._splits)
+            split
+            for suite in sorted(self._splits)
+            for split in self._splits[suite]
         )
 
 
@@ -325,6 +362,9 @@ class ContaminationReport:
     eval_docs: int
     train_digest: str
     eval_digest: str
+    paraphrase_threshold: float | None = None
+    embedder_id: str | None = None
+    boilerplate: tuple[str, ...] = ()
     schema_version: str = SCHEMA_VERSION
 
     @property
@@ -338,7 +378,8 @@ class ContaminationReport:
     @property
     def blocking_overlap_rate(self) -> float | None:
         """Eval docs with a blocking finding, per eval doc."""
-        if self.eval_docs == 0:
+        if self.eval_docs == 0 or self.status is ReportStatus.UNKNOWN:
+            # No measured-looking zero for a tier that never ran.
             return None
         blocked_ids = {f.eval_id for f in self.blocking_findings}
         return len(blocked_ids) / self.eval_docs
@@ -369,6 +410,10 @@ class ContaminationReport:
             ],
             "holdout_violations": list(self.holdout_violations),
             "unknown_reasons": list(self.unknown_reasons),
+            "paraphrase_threshold": self.paraphrase_threshold,
+            "embedder_id": self.embedder_id,
+            "boilerplate": list(self.boilerplate),
+            "slices": [s.to_dict() for s in self.slices],
         }
 
     def to_dict(self) -> dict[str, object]:
@@ -390,6 +435,9 @@ class ContaminationReport:
             "holdouts": [h.to_dict() for h in self.holdouts],
             "holdout_violations": list(self.holdout_violations),
             "unknown_reasons": list(self.unknown_reasons),
+            "paraphrase_threshold": self.paraphrase_threshold,
+            "embedder_id": self.embedder_id,
+            "boilerplate": list(self.boilerplate),
         }
 
 
@@ -403,7 +451,8 @@ def content_hash(text: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+# Unicode letters/digits: non-Latin corpora tokenize too.
+_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 def normalize_tokens(text: str, boilerplate: Iterable[str] = ()) -> tuple[str, ...]:
@@ -438,7 +487,9 @@ def normalized_similarity(
     left_set = set(normalize_tokens(left, boilerplate))
     right_set = set(normalize_tokens(right, boilerplate))
     if not left_set and not right_set:
-        return 1.0
+        # No tokens on either side is no evidence of duplication;
+        # identical texts are the exact tier's job.
+        return 0.0
     if not left_set or not right_set:
         return 0.0
     return len(left_set & right_set) / len(left_set | right_set)
@@ -498,6 +549,7 @@ def calibrate_threshold(
         positives=positives,
         negatives=negatives,
         f1=best_f1,
+        boilerplate=boiler,
     )
 
 
@@ -529,7 +581,7 @@ def _validate_corpus(
             )
 
 
-def _corpus_digest(entries: Iterable[tuple[str, str]]) -> str:
+def _corpus_digest(entries: Iterable[tuple[str, ...]]) -> str:
     payload = json.dumps(sorted(entries), sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -561,6 +613,7 @@ def run_contamination_pipeline(
     boilerplate: Iterable[str] = (),
     embedder: Embedder | None = None,
     paraphrase_threshold: float | None = None,
+    embedder_id: str | None = None,
     holdouts: HoldoutRegistry | None = None,
 ) -> ContaminationReport:
     """Run the 3-tier pipeline and emit the versioned report.
@@ -595,6 +648,12 @@ def run_contamination_pipeline(
         unknown_reasons.append(
             f"calibration was made for dataset {calibration.dataset_id!r}, "
             f"not {dataset_id!r}; thresholds do not transfer silently"
+        )
+        calibration = None
+    elif tuple(calibration.boilerplate) != boiler:
+        unknown_reasons.append(
+            "calibration was made under different boilerplate stripping "
+            "than this run; similarities are not comparable"
         )
         calibration = None
 
@@ -635,12 +694,18 @@ def run_contamination_pipeline(
             )
 
     if calibration is not None:
+        train_tokens = {
+            d.doc_id: set(normalize_tokens(d.text, boiler)) for d in train
+        }
         for eval_doc in eval_docs:
+            eval_tokens = set(normalize_tokens(eval_doc.text, boiler))
             for train_doc in train:
                 if (train_doc.doc_id, eval_doc.doc_id) in exact_pairs:
                     continue
-                similarity = normalized_similarity(
-                    train_doc.text, eval_doc.text, boiler
+                left = train_tokens[train_doc.doc_id]
+                union = left | eval_tokens
+                similarity = (
+                    len(left & eval_tokens) / len(union) if union else 0.0
                 )
                 if similarity >= calibration.threshold:
                     blocking = (
@@ -682,10 +747,14 @@ def run_contamination_pipeline(
     findings.sort(key=lambda f: (f.tier.value, f.eval_id, f.train_id))
     slices = _slice_summaries(eval_docs, findings)
 
-    if unknown_reasons:
-        status = ReportStatus.UNKNOWN
-    elif holdout_violations or any(f.blocking for f in findings):
+    # A proven blocking overlap is BLOCKED even if another tier did
+    # not run; unknown_reasons still ride along so the missing
+    # measurement is visible. UNKNOWN is for "nothing proven, but
+    # not everything measured".
+    if holdout_violations or any(f.blocking for f in findings):
         status = ReportStatus.BLOCKED
+    elif unknown_reasons:
+        status = ReportStatus.UNKNOWN
     else:
         status = ReportStatus.PASS
 
@@ -704,8 +773,19 @@ def run_contamination_pipeline(
             (d.doc_id, content_hash(d.text)) for d in train
         ),
         eval_digest=_corpus_digest(
-            (d.doc_id, content_hash(d.text)) for d in eval_docs
+            (
+                d.doc_id,
+                content_hash(d.text),
+                d.slice_name,
+                d.risk.value,
+                d.suite,
+                str(d.gate_driving),
+            )
+            for d in eval_docs
         ),
+        paraphrase_threshold=paraphrase_threshold,
+        embedder_id=embedder_id,
+        boilerplate=boiler,
     )
 
 
@@ -781,6 +861,7 @@ class ContaminationCase:
             boilerplate=self.boilerplate,
             embedder=self.embedder,
             paraphrase_threshold=self.paraphrase_threshold,
+            embedder_id="case-file-embeddings" if self.embedder else None,
             holdouts=self.holdouts,
         )
 
