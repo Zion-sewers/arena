@@ -437,6 +437,16 @@ class TestUnclassifiedError:
         with pytest.raises(LadderInputError, match="error_kind"):
             StepTrace(tool="lookup", status="error")
 
+    def test_typed_unknown_error_kind_refused(self) -> None:
+        with pytest.raises(LadderInputError, match="error_kind"):
+            StepTrace(tool="lookup", status="error",
+                      error_kind="bogus")  # type: ignore[arg-type]
+
+    def test_typed_unknown_status_refused(self) -> None:
+        with pytest.raises(LadderInputError, match="status"):
+            StepTrace(tool="lookup",
+                      status="exploded")  # type: ignore[arg-type]
+
     def test_unclassified_error_cannot_pass(self) -> None:
         # The critique counterexample: status error, no error_kind,
         # final state matching. Refused at parse, never a PASS.
