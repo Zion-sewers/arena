@@ -32,7 +32,7 @@ from agenteval_bench.behavior_barcodes import (
 
 POLICY = BarcodePolicy(
     version="1.0.0",
-    scales=(0.5, 1.0, 1.5, 2.0),
+    scales=(0.5, 1.0, 2.0, 4.0),
     bottleneck_threshold=0.35,
     min_corroborating_scales=2,
     min_points=4,
@@ -74,7 +74,7 @@ def main() -> int:
 
     sparse = replace(POLICY, scales=(0.5, 1.5, 10.0), bottleneck_threshold=0.2)
     suspect = assess_regime_change(
-        [_report("base_a", SQUARE, sparse), _report("base_b", SQUARE, sparse)],
+        [_report("base_a", SQUARE, sparse), _report("base_b", tuple((x + 0.01, y) for x, y in SQUARE), sparse)],
         _report("current", BIG_SQUARE, sparse),
     )
     print(suspect.summary())
