@@ -388,6 +388,7 @@ class TestParsing:
             {"runs": [_run(steps=[_step(unknown_field=1)])]},
             {"runs": [_run(steps=[_step(status="exploded")])]},
             {"runs": [_run(steps=[_step(error_kind="tool")])]},
+            {"runs": [_run(steps=[_step(status="error")])]},
             {"runs": [_run(latency_ms=True)]},
             {"runs": [_run(latency_ms=-1)]},
             {"runs": [_run(cost=float("nan"))]},
@@ -429,6 +430,20 @@ class TestParsing:
         assert report.success_rate == pytest.approx(0.25)
         doc = json.loads(json.dumps(report.to_dict()))
         assert doc["failure_distribution"][0]["rung"] == "input_validation"
+
+
+class TestUnclassifiedError:
+    def test_typed_error_step_without_kind_refused(self) -> None:
+        with pytest.raises(LadderInputError, match="error_kind"):
+            StepTrace(tool="lookup", status="error")
+
+    def test_unclassified_error_cannot_pass(self) -> None:
+        # The critique counterexample: status error, no error_kind,
+        # final state matching. Refused at parse, never a PASS.
+        with pytest.raises(LadderInputError, match="error_kind"):
+            parse_ladder_case(
+                {"runs": [_run(steps=[_step(status="error")])]}
+            )
 
 
 class TestTypedApi:
