@@ -2729,6 +2729,79 @@ def cmd_memory(args: list[str]) -> int:
     return 1 if report.verdict is MemoryVerdict.FAIL else 2
 
 
+def cmd_retrieval(args: list[str]) -> int:
+    """Run the hard-negative retrieval / embedding eval (arena#67).
+
+    The case JSON records corpus and query embeddings with declared
+    relevant and hard-negative ids. Exit 0 = PASS, 1 = FAIL,
+    2 = UNMEASURED or unusable input. --require-all makes an absent
+    signal (no hard negatives, no baseline, one modality)
+    UNMEASURED instead of merely named.
+    """
+    from agenteval_bench.retrieval_eval import (
+        CheckKind,
+        RetrievalVerdict,
+        evaluate_retrieval,
+        retrieval_case_from_json,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, require_all = _has(args, "--require-all")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: retrieval needs --case <file.json> "
+            "[--require-all] [--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = retrieval_case_from_json(f.read())
+    except (OSError, TypeError, ValueError) as e:
+        print(f"Error: cannot load retrieval case {case_path}: {e}", file=sys.stderr)
+        return 2
+    report = evaluate_retrieval(case, require_all=require_all)
+    measured_kinds = {entry.kind for entry in report.checks}
+    ledger_audit = audit_measured(
+        {
+            "recall_at_k": CheckKind.RANKING in measured_kinds
+            and bool(report.queries),
+            "mrr": CheckKind.RANKING in measured_kinds and bool(report.queries),
+            "hard_negative_intrusion_rate": CheckKind.HARD_NEGATIVE
+            in measured_kinds,
+            "embedding_drift": CheckKind.DRIFT in measured_kinds,
+        }
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "retrieval",
+        **report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(report.summary())
+        print(ledger_audit.summary("retrieval"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is RetrievalVerdict.PASS:
+        return 0
+    return 1 if report.verdict is RetrievalVerdict.FAIL else 2
+
+
 def cmd_signals(args: list[str]) -> int:
     """Mine conversational failure signals into eval gate inputs (arena#60).
 
@@ -4017,6 +4090,10 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
         print("                                 2 UNMEASURED or bad input)")
+        print("       agenteval-bench retrieval --case <file.json> [--require-all]")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 UNMEASURED or bad input)")
         print("       agenteval-bench signals --conversations <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 audit ok + segmented, 1 flagged, 2 bad input)")
@@ -4089,6 +4166,8 @@ def main() -> None:
         sys.exit(cmd_cost(rest))
     elif cmd == "memory":
         sys.exit(cmd_memory(rest))
+    elif cmd == "retrieval":
+        sys.exit(cmd_retrieval(rest))
     elif cmd == "signals":
         sys.exit(cmd_signals(rest))
     elif cmd == "bugsmith":
