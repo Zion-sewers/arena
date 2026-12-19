@@ -2979,6 +2979,41 @@ def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
     )
 
 
+def test_ladder_scans_task_success_rate(monkeypatch, capsys):
+    # arena#79: the headline success rate is a HARD proportion over
+    # recorded runs; per-rung failure shares and run counts are its
+    # declared components. The shipped example contains failures, so
+    # the command exits 1 with the distribution attributed.
+    code, out, _ = _run(
+        ["ladder", "--case", _examples("ladder-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 1, out
+    assert "verdict: FAIL" in out
+    assert "Metric ledger (ladder): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "ladder",
+        [
+            (
+                r"^ladder_task_success_rate: \d+\.\d+",
+                "ladder_task_success_rate",
+                "ladder_task_success_rate line",
+            ),
+            (
+                r"^inference ladder: \d+ runs, success rate \d+\.\d+%",
+                "ladder_task_success_rate",
+                "success-rate headline rendering",
+            ),
+            (
+                r"^  \w+: \d+ \(\d+\.\d+%\)$",
+                None,
+                "per-rung failure distribution (declared components)",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3021,6 +3056,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("contamination", None): "test_contamination_scans_blocking_overlap_rate",
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
+    ("ladder", None): "test_ladder_scans_task_success_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
