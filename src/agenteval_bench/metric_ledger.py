@@ -1464,7 +1464,7 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                     "the rate is quoted as a semantic error rate",
                 ),
                 _a(
-                    "The denominator is the systematic sample drawn "
+                    "The denominator is the successfully recomputed subset of the systematic sample drawn "
                     "under the declared plan, stratified by agent; it "
                     "measures drift in the sample, not the population",
                     "the rate is quoted as population drift without "
