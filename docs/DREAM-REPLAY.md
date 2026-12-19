@@ -16,7 +16,11 @@ changes instead of per-agent patches.
   every k-th taken from a seeded start), so the draw covers the
   whole time range. There is no API accepting caller-chosen answer
   ids, input order cannot change the sample, and `audit_dream`
-  recounts the selection from the plan. A sample at least as large
+  recounts the whole report (verdict, diffs, findings, systemic
+  causes, digests) from the case inputs, so a forged CLOSED report
+  fails audit. The report carries population and plan digests
+  binding it to the declared universe and plan; population
+  completeness itself remains the caller's attestation. A sample at least as large
   as the population is a census and is flagged as one.
 - **The drift taxonomy is closed.** Every disagreement is exactly
   one of `world_moved`, `prompt_imprecision`, or
@@ -39,8 +43,18 @@ changes instead of per-agent patches.
   Non-systemic regression and prompt-imprecision causes need a fix
   covering the affected agent. World-moved causes need evidence,
   not a patch: the original answer was right for its world.
-- **Cadence is declared.** `next_due` / `is_due` compute the next
-  owed dream run from the last run date and `cadence_days`.
+- **Cadence is declared and checked.** `dream_next_due` /
+  `dream_is_due` compute the next owed dream run; a case carrying
+  `run_date` and `last_run_date` that runs before the due date
+  stays OPEN with an off-cadence finding.
+- **Cause identity is committed in the plan.** The plan declares a
+  cause registry; classifications and fixes may only name declared
+  causes, canonicalized (case, spacing, and separators normalized),
+  so splitting a systemic cause into per-agent keys requires
+  declaring the split in the plan where a reader can see it.
+- **The fresh agent never sees the original.** The live seam hands
+  the recompute callable a `DreamPromptView` (id, agent, prompt)
+  with no original answer field to copy.
 
 ## Honest limits
 
