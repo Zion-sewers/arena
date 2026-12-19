@@ -44,8 +44,11 @@ What this module is NOT. It does not run an embedding model or a
 vector store: recorded vectors in, verdict out, reproducible in CI.
 It cannot judge whether the declared relevant/hard-negative labels
 are the right labels. An absent signal (no hard negatives declared,
-no baseline, one modality) is named as absent and, under
-``require_all``, is UNMEASURED, never a vacuous PASS.
+no baseline, one modality) is named as absent and is UNMEASURED,
+never a vacuous PASS, with or without ``require_all`` (the flag is
+accepted for compatibility; strictness is unconditional). Partial
+signals are coverage-gated the same way: a check measured on fewer
+than ``policy.min_signal_coverage`` of the queries cannot PASS.
 """
 
 from __future__ import annotations
@@ -88,6 +91,13 @@ class Balance(Enum):
     BOTH = "both"
 
 
+def _as_float(value: float, what: str) -> float:
+    try:
+        return float(value)
+    except OverflowError:
+        raise ValueError(f"{what} is out of range") from None
+
+
 def _require_text(value: object, what: str) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{what} must be a string")
@@ -103,7 +113,7 @@ def _require_vector(value: object, what: str) -> tuple[float, ...]:
     for component in value:
         if isinstance(component, bool) or not isinstance(component, (int, float)):
             raise TypeError(f"{what} components must be numbers")
-        number = float(component)
+        number = _as_float(component, what)
         if not math.isfinite(number):
             raise ValueError(f"{what} components must be finite")
         out.append(number)
@@ -128,7 +138,7 @@ def _require_id_tuple(value: object, what: str) -> tuple[str, ...]:
 def _require_unit(value: object, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{what} must be a number")
-    number = float(value)
+    number = _as_float(value, what)
     if not math.isfinite(number) or not 0.0 <= number <= 1.0:
         raise ValueError(f"{what} must be in [0, 1]")
     return number
@@ -201,6 +211,9 @@ class RetrievalPolicy:
     max_item_drift: float = 0.5
     min_cross_modal_recall: float = 0.5
     min_grounding_delta: float = 0.0
+    min_signal_coverage: float = 0.5
+    max_raw_under_retrieval_rate: float = 1.0
+    max_raw_over_retrieval_rate: float = 1.0
     min_queries: int = 1
     collapse_max_items: int = 512
 
@@ -224,20 +237,25 @@ class RetrievalPolicy:
             "max_mined_displacement_rate",
             "max_item_drift",
             "min_cross_modal_recall",
+            "min_signal_coverage",
+            "max_raw_under_retrieval_rate",
+            "max_raw_over_retrieval_rate",
         ):
             object.__setattr__(self, name, _require_unit(getattr(self, name), name))
         margin = self.min_hard_negative_margin
         if isinstance(margin, bool) or not isinstance(margin, (int, float)):
             raise TypeError("min_hard_negative_margin must be a number")
-        if not math.isfinite(float(margin)) or not -2.0 <= float(margin) <= 2.0:
+        margin_value = _as_float(margin, "min_hard_negative_margin")
+        if not math.isfinite(margin_value) or not -2.0 <= margin_value <= 2.0:
             raise ValueError("min_hard_negative_margin must be in [-2, 2]")
-        object.__setattr__(self, "min_hard_negative_margin", float(margin))
+        object.__setattr__(self, "min_hard_negative_margin", margin_value)
         delta = self.min_grounding_delta
         if isinstance(delta, bool) or not isinstance(delta, (int, float)):
             raise TypeError("min_grounding_delta must be a number")
-        if not math.isfinite(float(delta)) or not -1.0 <= float(delta) <= 1.0:
+        delta_value = _as_float(delta, "min_grounding_delta")
+        if not math.isfinite(delta_value) or not -1.0 <= delta_value <= 1.0:
             raise ValueError("min_grounding_delta must be in [-1, 1]")
-        object.__setattr__(self, "min_grounding_delta", float(delta))
+        object.__setattr__(self, "min_grounding_delta", delta_value)
         for name in ("min_queries", "collapse_max_items"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int):
@@ -372,6 +390,18 @@ class RetrievalCheck:
     detail: str
     metrics: tuple[tuple[str, float], ...] = ()
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, CheckKind):
+            raise TypeError("check kind must be a CheckKind")
+        if not isinstance(self.verdict, RetrievalVerdict):
+            raise TypeError("check verdict must be a RetrievalVerdict")
+        names = [name for name, _ in self.metrics]
+        if len(set(names)) != len(names):
+            raise ValueError(f"duplicate metric names in check: {names}")
+        for name, value in self.metrics:
+            if not math.isfinite(_as_float(value, name)):
+                raise ValueError(f"metric {name} must be finite")
+
     def to_dict(self) -> dict[str, object]:
         return {
             "kind": self.kind.value,
@@ -420,7 +450,11 @@ class RetrievalReport:
 
 
 def cosine(a: tuple[float, ...], b: tuple[float, ...]) -> float:
-    """Cosine similarity; both vectors are validated non-zero upstream."""
+    """Cosine similarity. Public boundary: both vectors are validated
+    here (non-empty, finite numeric components, non-zero), so a NaN
+    component can never clamp into a perfect similarity."""
+    a = _require_vector(a, "cosine vector")
+    b = _require_vector(b, "cosine vector")
     if len(a) != len(b):
         raise ValueError(f"dimension mismatch: {len(a)} vs {len(b)}")
     scale_a = max(abs(x) for x in a)
@@ -445,6 +479,7 @@ def rank_items(
     The declared tie-break means corpus input order can never change
     a score; equal-similarity items rank by id, deterministically.
     """
+    query_vector = _require_vector(query_vector, "query vector")
     scored = [(cosine(query_vector, item.vector), item.item_id) for item in corpus]
     scored.sort(key=lambda pair: (-pair[0], pair[1]))
     return tuple(item_id for _, item_id in scored)
@@ -469,8 +504,11 @@ def _query_results(case: RetrievalEvalCase) -> tuple[QueryResult, ...]:
         # have ceilings below 1 that say nothing about embedding
         # quality. Normalized scores divide by the achievable ceiling.
         achievable_recall = min(1.0, policy.k / len(relevant))
+        # Denominator is the actual top-K length: when K exceeds the
+        # corpus, precision is computed over fewer than K slots, and
+        # normalizing by K would push normalized precision above 1.
         achievable_precision = (
-            min(1.0, len(relevant) / policy.k) if top_k else 0.0
+            min(1.0, len(relevant) / len(top_k)) if top_k else 0.0
         )
         normalized_recall = recall / achievable_recall
         normalized_precision = (
@@ -545,11 +583,26 @@ def evaluate_retrieval(
     checks: list[RetrievalCheck] = []
     absent: list[CheckKind] = []
 
+    # require_all is accepted for compatibility; absent signals are
+    # UNMEASURED unconditionally, so no call path can PASS on a
+    # signal that was never recorded.
+    _ = require_all
+
     def record_absent(kind: CheckKind, detail: str) -> None:
-        if require_all:
-            checks.append(RetrievalCheck(kind, RetrievalVerdict.UNMEASURED, detail))
-        else:
-            absent.append(kind)
+        absent.append(kind)
+        checks.append(RetrievalCheck(kind, RetrievalVerdict.UNMEASURED, detail))
+
+    def coverage(covered: int) -> float:
+        return covered / len(case.queries) if case.queries else 0.0
+
+    def coverage_verdict(measured_ok: bool, covered: int) -> RetrievalVerdict:
+        # A measured failure stays FAIL; a measured pass on partial
+        # coverage is UNMEASURED, never a cherry-picked PASS.
+        if not measured_ok:
+            return RetrievalVerdict.FAIL
+        if coverage(covered) < policy.min_signal_coverage:
+            return RetrievalVerdict.UNMEASURED
+        return RetrievalVerdict.PASS
 
     results = _query_results(case) if case.corpus and case.queries else ()
     by_id = {item.item_id: item for item in case.corpus}
@@ -562,6 +615,13 @@ def evaluate_retrieval(
                 f"{len(results)} queries recorded, policy requires "
                 f"at least {policy.min_queries}; means over fewer "
                 "queries are not a gate",
+            )
+        )
+        checks.append(
+            RetrievalCheck(
+                CheckKind.RETRIEVAL_BALANCE,
+                RetrievalVerdict.UNMEASURED,
+                "balance needs the same minimum query sample as ranking",
             )
         )
     else:
@@ -592,9 +652,18 @@ def evaluate_retrieval(
         over_rate = _mean(
             [1.0 - r.normalized_precision_at_k for r in results]
         )
+        # Raw rates judge the retrieved set itself (context starved
+        # or flooded at the chosen K); normalized rates judge ranking
+        # quality given |relevant| vs K. Both print; raw ceilings are
+        # opt-in policy (default 1.0) because a raw gate is a K-choice
+        # gate, not an embedding-quality gate.
+        raw_under_rate = _mean([1.0 - r.recall_at_k for r in results])
+        raw_over_rate = _mean([1.0 - r.precision_at_k for r in results])
         balance_ok = (
             under_rate <= policy.max_under_retrieval_rate
             and over_rate <= policy.max_over_retrieval_rate
+            and raw_under_rate <= policy.max_raw_under_retrieval_rate
+            and raw_over_rate <= policy.max_raw_over_retrieval_rate
         )
         counts = {balance: 0 for balance in Balance}
         for result in results:
@@ -605,11 +674,16 @@ def evaluate_retrieval(
                 RetrievalVerdict.PASS if balance_ok else RetrievalVerdict.FAIL,
                 "per-query balance "
                 + " ".join(f"{b.value}={counts[b]}" for b in Balance)
-                + f"; ceilings under<={policy.max_under_retrieval_rate} "
-                f"over<={policy.max_over_retrieval_rate}",
+                + f"; normalized ceilings under<={policy.max_under_retrieval_rate} "
+                f"over<={policy.max_over_retrieval_rate}; raw rates are "
+                "against the actual retrieved set at this K "
+                f"(raw ceilings under<={policy.max_raw_under_retrieval_rate} "
+                f"over<={policy.max_raw_over_retrieval_rate})",
                 (
                     ("under_retrieval_rate", under_rate),
                     ("over_retrieval_rate", over_rate),
+                    ("raw_under_retrieval_rate", raw_under_rate),
+                    ("raw_over_retrieval_rate", raw_over_rate),
                 ),
             )
         )
@@ -622,56 +696,75 @@ def evaluate_retrieval(
             "no declared hard negative and no non-relevant item to mine",
         )
     else:
-        margins = [
-            r.hard_negative_margin
-            for r in results
-            if r.hard_negative_margin is not None
-        ]
-        violations = 0
-        pairs = 0
-        for query in hard_queries:
-            for relevant_id in query.relevant_ids:
-                for negative_id in query.hard_negative_ids:
-                    pairs += 1
-                    if cosine(
-                        query.vector, by_id[relevant_id].vector
-                    ) <= cosine(query.vector, by_id[negative_id].vector):
-                        violations += 1
-        intruding = sum(1 for r in results if r.hard_negative_intrusions)
-        intrusion_rate = intruding / len(hard_queries) if hard_queries else 0.0
-        min_margin = min(margins) if margins else 0.0
         displacing = sum(1 for r in mined_results if r.mined_displacements)
         displacement_rate = (
             displacing / len(mined_results) if mined_results else 0.0
         )
-        declared_ok = (
-            not hard_queries
-            or (
+        mined_ok = displacement_rate <= policy.max_mined_displacement_rate
+        if not hard_queries:
+            # Mined displacement is measured, declared separation is
+            # not: no fabricated zero margin/intrusion metrics, and a
+            # mined failure still FAILs instead of hiding as absent.
+            checks.append(
+                RetrievalCheck(
+                    CheckKind.HARD_NEGATIVE,
+                    RetrievalVerdict.FAIL if not mined_ok else RetrievalVerdict.UNMEASURED,
+                    "no declared hard negative on any query, so declared "
+                    "margin, triplet violation, and intrusion are "
+                    "unmeasured (not zero); mined nearest-non-relevant "
+                    f"displacement ceiling <={policy.max_mined_displacement_rate} "
+                    f"over {len(mined_results)} queries",
+                    (
+                        ("mined_displacement_rate", displacement_rate),
+                        ("hard_negative_coverage", 0.0),
+                    ),
+                )
+            )
+        else:
+            margins = [
+                r.hard_negative_margin
+                for r in results
+                if r.hard_negative_margin is not None
+            ]
+            violations = 0
+            pairs = 0
+            for query in hard_queries:
+                for relevant_id in query.relevant_ids:
+                    for negative_id in query.hard_negative_ids:
+                        pairs += 1
+                        if cosine(
+                            query.vector, by_id[relevant_id].vector
+                        ) <= cosine(query.vector, by_id[negative_id].vector):
+                            violations += 1
+            intruding_ids = [r.query_id for r in results if r.hard_negative_intrusions]
+            intrusion_rate = len(intruding_ids) / len(hard_queries)
+            min_margin = min(margins)
+            declared_ok = (
                 min_margin > policy.min_hard_negative_margin
                 and intrusion_rate <= policy.max_hard_negative_intrusion_rate
             )
-        )
-        ok = declared_ok and (
-            displacement_rate <= policy.max_mined_displacement_rate
-        )
-        checks.append(
-            RetrievalCheck(
-                CheckKind.HARD_NEGATIVE,
-                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
-                f"declared margin floor >{policy.min_hard_negative_margin}, "
-                f"intrusion ceiling <={policy.max_hard_negative_intrusion_rate} "
-                f"over {len(hard_queries)} declared queries; mined "
-                f"nearest-non-relevant displacement ceiling "
-                f"<={policy.max_mined_displacement_rate} over "
-                f"{len(mined_results)} queries",
-                (
-                    ("hard_negative_margin", min_margin),
-                    ("triplet_violation_rate", violations / pairs if pairs else 0.0),
-                    ("hard_negative_intrusion_rate", intrusion_rate),
-                    ("mined_displacement_rate", displacement_rate),
-                ),
+            checks.append(
+                RetrievalCheck(
+                    CheckKind.HARD_NEGATIVE,
+                    coverage_verdict(declared_ok and mined_ok, len(hard_queries)),
+                    f"declared margin floor >{policy.min_hard_negative_margin}, "
+                    f"intrusion ceiling <={policy.max_hard_negative_intrusion_rate} "
+                    f"over {len(hard_queries)} declared queries "
+                    f"(coverage {coverage(len(hard_queries)):.2f}, floor "
+                    f"{policy.min_signal_coverage}); intruding queries: "
+                    f"{intruding_ids or 'none'}; mined "
+                    f"nearest-non-relevant displacement ceiling "
+                    f"<={policy.max_mined_displacement_rate} over "
+                    f"{len(mined_results)} queries",
+                    (
+                        ("hard_negative_margin", min_margin),
+                        ("triplet_violation_rate", violations / pairs if pairs else 0.0),
+                        ("hard_negative_intrusion_rate", intrusion_rate),
+                        ("mined_displacement_rate", displacement_rate),
+                        ("hard_negative_coverage", coverage(len(hard_queries))),
+                    ),
+                )
             )
-        )
 
     paraphrase_queries = [q for q in case.queries if q.paraphrases]
     if not paraphrase_queries or not case.corpus:
@@ -681,10 +774,16 @@ def evaluate_retrieval(
     else:
         cosines: list[float] = []
         overlaps: list[float] = []
+        worst_query = ""
+        worst_cosine = math.inf
         for query in paraphrase_queries:
             base_top = set(rank_items(query.vector, case.corpus)[: policy.k])
             for paraphrase in query.paraphrases:
-                cosines.append(cosine(query.vector, paraphrase))
+                value = cosine(query.vector, paraphrase)
+                cosines.append(value)
+                if value < worst_cosine:
+                    worst_cosine = value
+                    worst_query = query.query_id
                 para_top = set(rank_items(paraphrase, case.corpus)[: policy.k])
                 union = base_top | para_top
                 overlaps.append(len(base_top & para_top) / len(union) if union else 1.0)
@@ -697,13 +796,17 @@ def evaluate_retrieval(
         checks.append(
             RetrievalCheck(
                 CheckKind.PARAPHRASE_STABILITY,
-                RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                coverage_verdict(ok, len(paraphrase_queries)),
                 f"floors cosine>={policy.min_paraphrase_cosine} "
                 f"top-K Jaccard>={policy.min_paraphrase_overlap} over "
-                f"{len(cosines)} paraphrases",
+                f"{len(cosines)} paraphrases on {len(paraphrase_queries)} "
+                f"queries (coverage {coverage(len(paraphrase_queries)):.2f}, "
+                f"floor {policy.min_signal_coverage}); worst query "
+                f"{worst_query!r} cosine {worst_cosine:.4f}",
                 (
                     ("paraphrase_cosine", mean_cosine),
                     ("paraphrase_jaccard_at_k", mean_overlap),
+                    ("paraphrase_coverage", coverage(len(paraphrase_queries))),
                 ),
             )
         )
@@ -712,12 +815,19 @@ def evaluate_retrieval(
         record_absent(CheckKind.DRIFT, "no baseline snapshot recorded")
     else:
         baseline_by_id = {item.item_id: item for item in case.baseline_corpus}
-        displacements = [
-            1.0 - cosine(baseline_by_id[item.item_id].vector, item.vector)
+        displacement_by_id = {
+            item.item_id: 1.0
+            - cosine(baseline_by_id[item.item_id].vector, item.vector)
             for item in case.corpus
-        ]
+        }
+        displacements = list(displacement_by_id.values())
         mean_drift = _mean(displacements)
         max_drift = max(displacements) if displacements else 0.0
+        worst_item = (
+            max(displacement_by_id, key=lambda item_id: displacement_by_id[item_id])
+            if displacement_by_id
+            else "none"
+        )
         baseline_case = RetrievalEvalCase(
             name=case.name,
             corpus=case.baseline_corpus,
@@ -740,7 +850,8 @@ def evaluate_retrieval(
                 RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
                 f"ceilings mean_drift<={policy.max_mean_drift} "
                 f"max_item_drift<={policy.max_item_drift} "
-                f"recall_drop<={policy.max_recall_drop}; snapshots must "
+                f"recall_drop<={policy.max_recall_drop}; worst item "
+                f"{worst_item!r}; snapshots must "
                 "share one aligned embedding space, displacement "
                 "across different spaces is meaningless",
                 (
@@ -757,10 +868,36 @@ def evaluate_retrieval(
         for item_id in query.relevant_ids
         if item_id in by_id
     }
+    # Attainability: when K < |relevant| for a query, some relevant
+    # modality must miss the top K even under a perfect ranking, so
+    # that query cannot judge modality balance. Only queries where
+    # full relevant retrieval is arithmetically possible are gated;
+    # the rest count against coverage, never as a false FAIL.
+    eligible_queries = [
+        query for query in case.queries if len(query.relevant_ids) <= policy.k
+    ]
+    eligible_modalities = {
+        by_id[item_id].modality
+        for query in eligible_queries
+        for item_id in query.relevant_ids
+        if item_id in by_id
+    }
     if len(relevant_modalities) < 2 or not results:
         record_absent(
             CheckKind.MODALITY,
             "relevant items span fewer than two modalities",
+        )
+    elif len(eligible_modalities) < 2:
+        checks.append(
+            RetrievalCheck(
+                CheckKind.MODALITY,
+                RetrievalVerdict.UNMEASURED,
+                "no query with K >= |relevant| spans two relevant "
+                "modalities, so modality balance is not attainable to "
+                f"judge at K={policy.k} (eligible coverage "
+                f"{coverage(len(eligible_queries)):.2f})",
+                (("modality_coverage", coverage(len(eligible_queries))),),
+            )
         )
     else:
         totals: dict[Modality, int] = {}
@@ -768,7 +905,7 @@ def evaluate_retrieval(
         cross_total = 0
         cross_retrieved = 0
         result_by_query = {r.query_id: r for r in results}
-        for query in case.queries:
+        for query in eligible_queries:
             top = set(result_by_query[query.query_id].top_k_ids)
             for item_id in query.relevant_ids:
                 modality = by_id[item_id].modality
@@ -790,32 +927,30 @@ def evaluate_retrieval(
                 per_modality.items(), key=lambda kv: kv[0].value
             )
         )
+        detail += (
+            f"; over {len(eligible_queries)} attainable queries "
+            f"(K >= |relevant|, coverage "
+            f"{coverage(len(eligible_queries)):.2f}, floor "
+            f"{policy.min_signal_coverage})"
+        )
         if cross_total == 0:
-            if require_all:
-                checks.append(
-                    RetrievalCheck(
-                        CheckKind.MODALITY,
-                        RetrievalVerdict.UNMEASURED,
-                        f"{detail}; no query has a cross-modal relevant "
-                        "item, so cross-modal recall is unmeasured, "
-                        "not perfect",
-                        (("modality_recall_gap", gap),),
-                    )
+            # A measured failing gap stays FAIL; only the cross-modal
+            # sub-signal is unmeasured.
+            gap_ok = gap <= policy.max_modality_recall_gap
+            checks.append(
+                RetrievalCheck(
+                    CheckKind.MODALITY,
+                    RetrievalVerdict.UNMEASURED if gap_ok else RetrievalVerdict.FAIL,
+                    f"{detail}; gap ceiling "
+                    f"<={policy.max_modality_recall_gap}; no query has a "
+                    "cross-modal relevant item, so cross-modal recall "
+                    "is unmeasured, not perfect",
+                    (
+                        ("modality_recall_gap", gap),
+                        ("modality_coverage", coverage(len(eligible_queries))),
+                    ),
                 )
-            else:
-                absent.append(CheckKind.MODALITY)
-                checks.append(
-                    RetrievalCheck(
-                        CheckKind.MODALITY,
-                        RetrievalVerdict.PASS
-                        if gap <= policy.max_modality_recall_gap
-                        else RetrievalVerdict.FAIL,
-                        f"{detail}; gap ceiling "
-                        f"<={policy.max_modality_recall_gap}; cross-modal "
-                        "recall unmeasured (no cross-modal relevant item)",
-                        (("modality_recall_gap", gap),),
-                    )
-                )
+            )
         else:
             cross_recall = cross_retrieved / cross_total
             ok = (
@@ -825,13 +960,14 @@ def evaluate_retrieval(
             checks.append(
                 RetrievalCheck(
                     CheckKind.MODALITY,
-                    RetrievalVerdict.PASS if ok else RetrievalVerdict.FAIL,
+                    coverage_verdict(ok, len(eligible_queries)),
                     f"{detail}; gap ceiling "
                     f"<={policy.max_modality_recall_gap}, cross-modal "
                     f"recall floor >={policy.min_cross_modal_recall}",
                     (
                         ("modality_recall_gap", gap),
                         ("cross_modal_recall_at_k", cross_recall),
+                        ("modality_coverage", coverage(len(eligible_queries))),
                     ),
                 )
             )
@@ -849,6 +985,10 @@ def evaluate_retrieval(
             for a, b in itertools.combinations(sampled, 2)
         ]
         mean_pairwise = _mean(pairwise)
+        # Mean absolute pairwise catches bimodal collapse (two opposed
+        # clusters cancel in the signed mean and centroid while the
+        # corpus still occupies one line).
+        mean_abs_pairwise = _mean([abs(value) for value in pairwise])
         per_modality_pairwise: dict[Modality, float] = {}
         for modality in Modality:
             group = [item for item in sampled if item.modality is modality]
@@ -860,7 +1000,7 @@ def evaluate_retrieval(
                     ]
                 )
         worst_modality_pairwise = (
-            max(per_modality_pairwise.values()) if per_modality_pairwise else 0.0
+            max(per_modality_pairwise.values()) if per_modality_pairwise else None
         )
         dimension = len(sampled[0].vector)
         centroid = [0.0] * dimension
@@ -871,8 +1011,21 @@ def evaluate_retrieval(
         centroid_norm = math.sqrt(sum(c * c for c in centroid)) / len(sampled)
         ok = (
             mean_pairwise <= policy.max_collapse_cosine
-            and worst_modality_pairwise <= policy.max_collapse_cosine
+            and mean_abs_pairwise <= policy.max_collapse_cosine
+            and (
+                worst_modality_pairwise is None
+                or worst_modality_pairwise <= policy.max_collapse_cosine
+            )
         )
+        collapse_metrics: list[tuple[str, float]] = [
+            ("mean_pairwise_cosine", mean_pairwise),
+            ("mean_abs_pairwise_cosine", mean_abs_pairwise),
+        ]
+        if worst_modality_pairwise is not None:
+            collapse_metrics.append(
+                ("worst_modality_pairwise_cosine", worst_modality_pairwise)
+            )
+        collapse_metrics.append(("centroid_norm", centroid_norm))
         checks.append(
             RetrievalCheck(
                 CheckKind.COLLAPSE,
@@ -880,14 +1033,13 @@ def evaluate_retrieval(
                 f"mean pairwise cosine ceiling <={policy.max_collapse_cosine} "
                 f"over {len(pairwise)} pairs from {len(sampled)} of "
                 f"{len(case.corpus)} items (deterministic id-stride "
-                "sample above the cap); per-modality worst gated at "
-                "the same ceiling; centroid norm is the anisotropy "
+                "sample above the cap); mean absolute pairwise gated "
+                "at the same ceiling so opposed clusters cannot cancel "
+                "into a pass; per-modality worst gated at the same "
+                "ceiling when a modality has two sampled items "
+                "(omitted, not zero, otherwise); centroid norm is the anisotropy "
                 "reading (1.0 = all vectors identical)",
-                (
-                    ("mean_pairwise_cosine", mean_pairwise),
-                    ("worst_modality_pairwise_cosine", worst_modality_pairwise),
-                    ("centroid_norm", centroid_norm),
-                ),
+                tuple(collapse_metrics),
             )
         )
 
@@ -917,19 +1069,30 @@ def evaluate_retrieval(
             if pair.grounded_without_retrieval and not pair.grounded_with_retrieval
         )
         delta = with_rate - without_rate
+        regression_ids = [
+            pair.query_id
+            for pair in case.grounding
+            if pair.grounded_without_retrieval
+            and not pair.grounded_with_retrieval
+        ]
         checks.append(
             RetrievalCheck(
                 CheckKind.GROUNDING,
-                RetrievalVerdict.PASS
-                if delta > policy.min_grounding_delta
-                else RetrievalVerdict.FAIL,
+                coverage_verdict(
+                    delta > policy.min_grounding_delta, len(case.grounding)
+                ),
                 f"grounding delta must exceed {policy.min_grounding_delta} "
-                f"over {len(case.grounding)} paired queries; retrieval "
-                "that does not move downstream grounding is decoration",
+                f"over {len(case.grounding)} paired queries (coverage "
+                f"{coverage(len(case.grounding)):.2f}, floor "
+                f"{policy.min_signal_coverage}); paired booleans assert "
+                "attribution by pairing, they do not prove the "
+                "retrieved context caused the answer; regression "
+                f"queries: {regression_ids or 'none'}",
                 (
                     ("grounding_delta", delta),
                     ("grounding_gains", float(gains)),
                     ("grounding_regressions", float(regressions)),
+                    ("grounding_coverage", coverage(len(case.grounding))),
                 ),
             )
         )
@@ -975,7 +1138,7 @@ def _vector_from_json(value: object, what: str) -> tuple[float, ...]:
     for component in items:
         if isinstance(component, bool) or not isinstance(component, (int, float)):
             raise TypeError(f"{what} components must be numbers")
-        numbers.append(float(component))
+        numbers.append(_as_float(component, what))
     return _require_vector(tuple(numbers), what)
 
 
@@ -1055,6 +1218,9 @@ _POLICY_KEYS = {
     "max_item_drift",
     "min_cross_modal_recall",
     "min_grounding_delta",
+    "min_signal_coverage",
+    "max_raw_under_retrieval_rate",
+    "max_raw_over_retrieval_rate",
 }
 
 
@@ -1069,7 +1235,7 @@ def _policy_from_json(value: object) -> RetrievalPolicy:
         raw = data.get(key, fallback)
         if isinstance(raw, bool) or not isinstance(raw, (int, float)):
             raise TypeError(f"policy {key} must be a number")
-        return float(raw)
+        return _as_float(raw, f"policy {key}")
 
     def integer(key: str, fallback: int) -> int:
         raw = data.get(key, fallback)
@@ -1117,6 +1283,17 @@ def _policy_from_json(value: object) -> RetrievalPolicy:
         ),
         min_grounding_delta=number(
             "min_grounding_delta", defaults.min_grounding_delta
+        ),
+        min_signal_coverage=number(
+            "min_signal_coverage", defaults.min_signal_coverage
+        ),
+        max_raw_under_retrieval_rate=number(
+            "max_raw_under_retrieval_rate",
+            defaults.max_raw_under_retrieval_rate,
+        ),
+        max_raw_over_retrieval_rate=number(
+            "max_raw_over_retrieval_rate",
+            defaults.max_raw_over_retrieval_rate,
         ),
         min_queries=integer("min_queries", defaults.min_queries),
         collapse_max_items=integer(

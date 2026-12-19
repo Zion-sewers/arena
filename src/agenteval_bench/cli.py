@@ -2734,9 +2734,10 @@ def cmd_retrieval(args: list[str]) -> int:
 
     The case JSON records corpus and query embeddings with declared
     relevant and hard-negative ids. Exit 0 = PASS, 1 = FAIL,
-    2 = UNMEASURED or unusable input. --require-all makes an absent
-    signal (no hard negatives, no baseline, one modality)
-    UNMEASURED instead of merely named.
+    2 = UNMEASURED or unusable input. An absent signal (no declared
+    hard negatives, no baseline, one modality) is UNMEASURED, never
+    a vacuous PASS; --require-all is accepted for compatibility and
+    strictness is unconditional.
     """
     from agenteval_bench.retrieval_eval import (
         CheckKind,
@@ -2759,11 +2760,18 @@ def cmd_retrieval(args: list[str]) -> int:
     try:
         with open(case_path, encoding="utf-8") as f:
             case = retrieval_case_from_json(f.read())
-    except (OSError, TypeError, ValueError) as e:
+    except (OSError, TypeError, ValueError, OverflowError) as e:
         print(f"Error: cannot load retrieval case {case_path}: {e}", file=sys.stderr)
         return 2
     report = evaluate_retrieval(case, require_all=require_all)
-    measured_kinds = {entry.kind for entry in report.checks}
+    # Measured means the check actually judged: an UNMEASURED check is
+    # present in report.checks but measured nothing, and the ledger
+    # audit must not certify its metric.
+    measured_kinds = {
+        entry.kind
+        for entry in report.checks
+        if entry.verdict in (RetrievalVerdict.PASS, RetrievalVerdict.FAIL)
+    }
     ledger_audit = audit_measured(
         {
             "recall_at_k": CheckKind.RANKING in measured_kinds
@@ -2799,7 +2807,8 @@ def cmd_retrieval(args: list[str]) -> int:
             return 2
         print(f"Report: {out}")
     if report.verdict is RetrievalVerdict.PASS:
-        return 0
+        # A flagged ledger audit is a failed gate, not a footnote.
+        return 0 if ledger_audit.all_ok else 1
     return 1 if report.verdict is RetrievalVerdict.FAIL else 2
 
 

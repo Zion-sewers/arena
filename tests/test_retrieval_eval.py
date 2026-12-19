@@ -73,12 +73,13 @@ def test_empty_case_is_unmeasured_never_vacuous_pass() -> None:
 
 def test_absent_signals_named_and_unmeasured_under_require_all() -> None:
     case = _case(baseline_corpus=())
-    relaxed = evaluate_retrieval(case)
-    assert CheckKind.DRIFT in relaxed.absent_checks
-    strict = evaluate_retrieval(case, require_all=True)
-    assert strict.verdict is RetrievalVerdict.UNMEASURED
-    drift = strict.check(CheckKind.DRIFT)
-    assert drift is not None and drift.verdict is RetrievalVerdict.UNMEASURED
+    # Absent is UNMEASURED with or without require_all: no call path
+    # PASSes on a signal that was never recorded.
+    for report in (evaluate_retrieval(case), evaluate_retrieval(case, require_all=True)):
+        assert CheckKind.DRIFT in report.absent_checks
+        assert report.verdict is RetrievalVerdict.UNMEASURED
+        drift = report.check(CheckKind.DRIFT)
+        assert drift is not None and drift.verdict is RetrievalVerdict.UNMEASURED
 
 
 def test_tie_break_is_by_id_not_input_order() -> None:
@@ -412,3 +413,132 @@ def test_max_item_drift_gates_minority_damage() -> None:
     metrics = dict(drift.metrics)
     assert metrics["max_item_drift"] > 0.5
     assert drift.verdict is RetrievalVerdict.FAIL
+
+
+def test_no_declared_hard_negatives_unmeasured_no_fabricated_zeros() -> None:
+    corpus = (CorpusItem("a", (1.0, 0.0)), CorpusItem("b", (0.0, 1.0)))
+    case = RetrievalEvalCase(
+        name="h",
+        corpus=corpus,
+        queries=(QueryCase("q", (1.0, 0.0), ("a",)),),
+        policy=RetrievalPolicy(k=1),
+    )
+    check = evaluate_retrieval(case, require_all=True).check(CheckKind.HARD_NEGATIVE)
+    assert check is not None and check.verdict is RetrievalVerdict.UNMEASURED
+    metrics = dict(check.metrics)
+    assert "hard_negative_margin" not in metrics
+    assert "hard_negative_intrusion_rate" not in metrics
+    assert metrics["mined_displacement_rate"] == 0.0
+
+
+def test_partial_coverage_cannot_pass() -> None:
+    # One grounding pair and one paraphrase on one of four queries is
+    # a cherry-picked signal, not a measured gate.
+    case = _case()
+    queries = (case.queries[0],) + tuple(
+        replace(case.queries[0], query_id=f"q{i}", paraphrases=(), hard_negative_ids=())
+        for i in range(2, 5)
+    )
+    report = evaluate_retrieval(replace(case, queries=queries))
+    for kind in (
+        CheckKind.GROUNDING,
+        CheckKind.PARAPHRASE_STABILITY,
+        CheckKind.HARD_NEGATIVE,
+    ):
+        check = report.check(kind)
+        assert check is not None and check.verdict is RetrievalVerdict.UNMEASURED, kind
+    assert report.verdict is not RetrievalVerdict.PASS
+
+
+def test_modality_attainability_k_below_relevant_count() -> None:
+    # K=1 with relevant items in two modalities: a perfect ranking
+    # cannot retrieve both, so modality must not false-FAIL.
+    corpus = (
+        CorpusItem("t", (1.0, 0.0), Modality.TEXT),
+        CorpusItem("i", (0.9, 0.1), Modality.IMAGE),
+        CorpusItem("n", (-1.0, 0.0), Modality.TEXT),
+    )
+    case = RetrievalEvalCase(
+        name="y",
+        corpus=corpus,
+        queries=(QueryCase("q", (1.0, 0.0), ("t", "i")),),
+        policy=RetrievalPolicy(k=1),
+    )
+    check = evaluate_retrieval(case).check(CheckKind.MODALITY)
+    assert check is not None and check.verdict is RetrievalVerdict.UNMEASURED
+
+
+def test_modality_failing_gap_not_downgraded_by_absent_cross_modal() -> None:
+    corpus = (
+        CorpusItem("text-rel", (1.0, 0.0), Modality.TEXT),
+        CorpusItem("image-rel", (0.0, 1.0), Modality.IMAGE),
+        CorpusItem("image-noise", (0.99, 0.01), Modality.IMAGE),
+    )
+    case = RetrievalEvalCase(
+        name="gap",
+        corpus=corpus,
+        queries=(
+            QueryCase("qt", (1.0, 0.0), ("text-rel",), modality=Modality.TEXT),
+            QueryCase("qi", (1.0, 0.0), ("image-rel",), modality=Modality.IMAGE),
+        ),
+        policy=RetrievalPolicy(k=1),
+    )
+    check = evaluate_retrieval(case, require_all=True).check(CheckKind.MODALITY)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+
+
+def test_k_above_corpus_size_normalized_precision_bounded() -> None:
+    corpus = (CorpusItem("rel", (1.0, 0.0)), CorpusItem("noise", (0.0, 1.0)))
+    case = RetrievalEvalCase(
+        name="big-k",
+        corpus=corpus,
+        queries=(QueryCase("q", (1.0, 0.0), ("rel",)),),
+        policy=RetrievalPolicy(k=10),
+    )
+    report = evaluate_retrieval(case)
+    assert report.queries[0].normalized_precision_at_k == pytest.approx(1.0)
+    balance = report.check(CheckKind.RETRIEVAL_BALANCE)
+    assert balance is not None
+    assert dict(balance.metrics)["over_retrieval_rate"] >= 0.0
+    assert dict(balance.metrics)["raw_over_retrieval_rate"] == pytest.approx(0.5)
+
+
+def test_public_cosine_rejects_non_finite() -> None:
+    with pytest.raises(ValueError):
+        cosine((math.nan, 0.0), (1.0, 0.0))
+    with pytest.raises(ValueError):
+        cosine((math.inf, 0.0), (1.0, 0.0))
+    with pytest.raises((TypeError, ValueError)):
+        rank_items((math.nan, 0.0), (CorpusItem("a", (1.0, 0.0)),))
+
+
+def test_huge_json_integer_refused_as_value_error() -> None:
+    payload = {
+        "name": "huge",
+        "corpus": [{"id": "a", "vector": [10**400, 0]}],
+        "queries": [{"id": "q", "vector": [1, 0], "relevant_ids": ["a"]}],
+    }
+    with pytest.raises(ValueError):
+        retrieval_case_from_json(json.dumps(payload))
+
+
+def test_bimodal_collapse_fails() -> None:
+    corpus = tuple(
+        CorpusItem(f"p{i}", (1.0, 0.0)) for i in range(10)
+    ) + tuple(CorpusItem(f"m{i}", (-1.0, 0.0)) for i in range(10))
+    case = RetrievalEvalCase(
+        name="bimodal",
+        corpus=corpus,
+        queries=(QueryCase("q", (1.0, 0.0), ("p0",)),),
+        policy=RetrievalPolicy(k=1),
+    )
+    check = evaluate_retrieval(case).check(CheckKind.COLLAPSE)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+    assert dict(check.metrics)["mean_abs_pairwise_cosine"] > 0.95
+
+
+def test_balance_check_present_when_ranking_unmeasured() -> None:
+    case = _case(policy=RetrievalPolicy(k=2, min_queries=10))
+    report = evaluate_retrieval(case)
+    balance = report.check(CheckKind.RETRIEVAL_BALANCE)
+    assert balance is not None and balance.verdict is RetrievalVerdict.UNMEASURED
