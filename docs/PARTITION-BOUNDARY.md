@@ -95,8 +95,10 @@ operator-declared, not pinned separately. Sampling cadence is
 recorded, not enforced against wall time. Tightening state is
 carried by the operator: every report emits `next_prior_tightening`,
 which the next window's case takes as `prior_tightening`;
-restoration keys on the derived config fingerprint (partitions,
-policies, gate policy, cadence), so renaming `config_id` alone
-cannot restore a tightened stratum.
+restoration requires a new `config_id`, changed partition geometry
+(the derived config fingerprint covers kind and intervals only, so
+renaming partitions, changing cadence, or loosening thresholds
+cannot restore), thresholds no looser than the prior state, and a
+measured window at or under threshold.
 Neutral domains only in fixtures: warehouse inventory label
 extraction, travel itinerary parsing, maintenance inspection.
