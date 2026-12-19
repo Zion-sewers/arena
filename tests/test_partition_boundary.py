@@ -90,13 +90,14 @@ def make_case(
     config_id: str = "chunker-v3",
     pipeline: str = "warehouse-label-extraction",
     prior: PriorTightening | None = None,
+    partitions: tuple[Partition, ...] = PARTITIONS,
     drift: DriftSignals | None = ZERO_DRIFT,
 ) -> PartitionBoundaryCase:
     return PartitionBoundaryCase(
         pipeline=pipeline,
         config_id=config_id,
         partition_kind=PartitionKind.CHUNK,
-        partitions=PARTITIONS,
+        partitions=partitions,
         claims=claims if claims is not None else make_claims(),
         stratum_policies=POLICIES,
         prior_tightening=prior,
@@ -204,6 +205,9 @@ def test_tightening_held_same_config_restored_new_config() -> None:
     prior = PriorTightening(
         config_id="chunker-v3",
         effective=((QualityStratum.CLEAN, AcceptancePolicy.HUMAN_REVIEW),),
+        config_fingerprint=config_fingerprint(make_case()),
+        stratum_thresholds=((QualityStratum.CLEAN, 0.2),),
+        max_boundary_failure_rate=0.2,
     )
     held = analyze_partition_boundary(make_case(prior=prior))
     assert held.stratum(QualityStratum.CLEAN).held_by_prior
@@ -212,7 +216,15 @@ def test_tightening_held_same_config_restored_new_config() -> None:
     )
     assert check_partition_boundary_gate(held).outcome == "investigate"
     restored = analyze_partition_boundary(
-        make_case(config_id="chunker-v4", prior=prior)
+        make_case(
+            config_id="chunker-v4",
+            prior=prior,
+            partitions=(
+                Partition("chunk-0", 0, 95),
+                Partition("chunk-1", 95, 200),
+                Partition("chunk-2", 200, 300),
+            ),
+        )
     )
     assert restored.stratum(QualityStratum.CLEAN).effective_policy is (
         AcceptancePolicy.FULL_AUTOMATION
@@ -222,6 +234,11 @@ def test_tightening_held_same_config_restored_new_config() -> None:
             make_claims(interior_failures={QualityStratum.CLEAN: 3}),
             config_id="chunker-v4",
             prior=prior,
+            partitions=(
+                Partition("chunk-0", 0, 95),
+                Partition("chunk-1", 95, 200),
+                Partition("chunk-2", 200, 300),
+            ),
         )
     )
     assert still_bad.stratum(QualityStratum.CLEAN).effective_policy is (
@@ -517,3 +534,43 @@ def test_tampered_scalar_fails_verification() -> None:
         replace(report, downstream_rejection_rate=0.5,
                 boundary_production_failure_rate=0.5)
     )
+
+
+def test_trivial_changes_cannot_restore_tightening() -> None:
+    base = make_case()
+    prior = PriorTightening(
+        config_id="chunker-v3",
+        effective=((QualityStratum.CLEAN, AcceptancePolicy.HUMAN_REVIEW),),
+        config_fingerprint=config_fingerprint(base),
+        stratum_thresholds=((QualityStratum.CLEAN, 0.2),),
+        max_boundary_failure_rate=0.2,
+    )
+    renamed_partitions = analyze_partition_boundary(
+        make_case(
+            config_id="chunker-v4",
+            prior=prior,
+            partitions=(
+                Partition("renamed-0", 0, 100),
+                Partition("renamed-1", 100, 200),
+                Partition("renamed-2", 200, 300),
+            ),
+        )
+    )
+    assert renamed_partitions.stratum(QualityStratum.CLEAN).held_by_prior
+    no_fingerprint = analyze_partition_boundary(
+        make_case(
+            config_id="chunker-v4",
+            prior=PriorTightening(
+                config_id="chunker-v3",
+                effective=(
+                    (QualityStratum.CLEAN, AcceptancePolicy.HUMAN_REVIEW),
+                ),
+            ),
+            partitions=(
+                Partition("chunk-0", 0, 95),
+                Partition("chunk-1", 95, 200),
+                Partition("chunk-2", 200, 300),
+            ),
+        )
+    )
+    assert no_fingerprint.stratum(QualityStratum.CLEAN).held_by_prior
