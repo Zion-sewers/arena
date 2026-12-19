@@ -3812,7 +3812,17 @@ def cmd_dispatch_simulate(args: list[str]) -> int:
     except DispatchInputError as e:
         print(f"Error: unusable dispatch sample: {e}", file=sys.stderr)
         return 2
-    doc = report.to_dict()
+    worst_share = max(view.top_ceiling_share for view in report.views)
+    ledger_audit = audit_measured({"dispatch_top_ceiling_share": True})
+    doc = {
+        **report.to_dict(),
+        "dispatch_top_ceiling_share": worst_share,
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
     if out:
         try:
             with open(out, "w", encoding="utf-8") as f:
@@ -3839,6 +3849,8 @@ def cmd_dispatch_simulate(args: list[str]) -> int:
         print(f"  disagreement: {report.disagreement_detail}")
         for reason in report.reasons:
             print(f"  reason: {reason}")
+        print(f"dispatch_top_ceiling_share: {worst_share:.4f}")
+        print(ledger_audit.summary("dispatch-simulate"))
         print(f"verdict: {report.verdict}")
         if out:
             print(f"Report written to {out}; record it in a benchmark "
