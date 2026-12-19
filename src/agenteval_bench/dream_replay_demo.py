@@ -34,7 +34,7 @@ def main() -> int:
               f"kind={kind} cause={cause}")
     print(f"systemic causes: {list(report.systemic_causes)}")
     print(f"dream_disagreement_rate: {report.disagreement_rate:.4f}")
-    audit = audit_dream(case.population, case.plan, report)
+    audit = audit_dream(case, report)
     print(f"audit ok: {audit.ok} findings={list(audit.findings)}")
 
     # Negative control: drop one classification and the report must
