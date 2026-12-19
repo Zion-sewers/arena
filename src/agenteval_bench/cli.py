@@ -1942,10 +1942,7 @@ def cmd_causal_grounding(args: list[str]) -> int:
     Protocol only: recorded outputs; live runs go through the
     Python run_battery runner API.
     """
-    from agenteval_bench.causal_grounding import (
-        CausalGroundingError,
-        battery_from_json,
-    )
+    from agenteval_bench.causal_grounding import battery_from_json
 
     if args in (["--help"], ["-h"]):
         print("Usage: agenteval-bench causal-grounding --case <file.json>")
@@ -1975,14 +1972,13 @@ def cmd_causal_grounding(args: list[str]) -> int:
     except (OSError, ValueError) as exc:
         print(f"Error: cannot grade causal-grounding case {case_path}: {exc}", file=sys.stderr)
         return 2
-    except CausalGroundingError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 2
     result = {
         "report": report.to_dict(),
         "scope": (
             "perceptual and causal axes reported separately, never collapsed; "
-            "recorded outputs only, live runs use the run_battery runner API"
+            "divergence proves dependence, not answer correctness, which is "
+            "gated elsewhere; recorded outputs only, live runs use the "
+            "run_battery runner API"
         ),
     }
     if as_json:
