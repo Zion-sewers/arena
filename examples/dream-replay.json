@@ -169,7 +169,7 @@
         "gamma"
       ],
       "summary": "refresh tool schema in the shared prompt pack",
-      "reference": "shared prompt pack PR (schema v2 refresh)"
+      "reference": "PR #183"
     },
     {
       "fix_id": "fix-retention-prompt",
@@ -179,7 +179,7 @@
         "beta"
       ],
       "summary": "name the data class in the retention prompt",
-      "reference": "beta prompt PR (retention scope)"
+      "reference": "issue #71"
     }
   ],
   "run_date": "2026-12-19",
