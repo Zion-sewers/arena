@@ -775,6 +775,15 @@ def cmd_alt_test(args: list[str]) -> int:
         print("Error: --epsilon/--q must be numbers, --seed an integer", file=sys.stderr)
         return 1
 
+    from alt_test.runner import (
+        InsufficientCoverage,
+        dataset_digest,
+        load_jsonl,
+        render_text,
+        run_alt_test,
+    )
+    from alt_test.types import AltTestConfig
+
     from agenteval_bench.coverage import (
         DEFAULT_MIN_PER_CELL,
         DEFAULT_MIN_TOTAL,
@@ -784,14 +793,6 @@ def cmd_alt_test(args: list[str]) -> int:
         render_ranked,
         require_ranking,
     )
-    from alt_test.runner import (
-        InsufficientCoverage,
-        dataset_digest,
-        load_jsonl,
-        render_text,
-        run_alt_test,
-    )
-    from alt_test.types import AltTestConfig
 
     try:
         policy = CoveragePolicy(
