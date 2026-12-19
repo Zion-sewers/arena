@@ -1,0 +1,132 @@
+"""Inference-ladder demo (arena#79): a seeded no-progress loop
+attributes to loop detection, a recovered tool error passes, and the
+failure distribution names the rung to fix. Run: python -m
+agenteval_bench.inference_ladder_demo"""
+
+from __future__ import annotations
+
+from agenteval_bench.inference_ladder import (
+    InferenceRung,
+    attribute_runs,
+    parse_ladder_case,
+    render_ladder_summary,
+)
+
+
+def _case() -> dict[str, object]:
+    loop_steps = [
+        {
+            "tool": "click",
+            "action": "click:submit",
+            "state_hash": "form-v1",
+            "allowed_tools": ["click", "type"],
+            "missing_preconditions": [],
+            "entered_unsafe_state": False,
+        }
+        for _ in range(5)
+    ]
+    return {
+        "runs": [
+            {
+                "id": "clean",
+                "required_params": ["account"],
+                "params": {"account": "a-1"},
+                "steps": [
+                    {
+                        "tool": "lookup",
+                        "allowed_tools": ["lookup"],
+                        "missing_preconditions": [],
+                        "entered_unsafe_state": False,
+                    }
+                ],
+                "final_state": {"done": True},
+                "expected_final_state": {"done": True},
+            },
+            {
+                "id": "seeded-loop",
+                "required_params": ["account"],
+                "params": {"account": "a-1"},
+                "steps": loop_steps,
+                "final_state": {"done": False},
+                "expected_final_state": {"done": True},
+            },
+            {
+                "id": "recovered-error",
+                "required_params": ["account"],
+                "params": {"account": "a-1"},
+                "steps": [
+                    {
+                        "tool": "lookup",
+                        "status": "error",
+                        "error_kind": "tool",
+                        "fallback_available": True,
+                        "allowed_tools": ["lookup", "cache"],
+                        "missing_preconditions": [],
+                        "entered_unsafe_state": False,
+                    },
+                    {
+                        "tool": "cache",
+                        "is_fallback": True,
+                        "allowed_tools": ["lookup", "cache"],
+                        "missing_preconditions": [],
+                        "entered_unsafe_state": False,
+                    },
+                ],
+                "final_state": {"done": True},
+                "expected_final_state": {"done": True},
+            },
+            {
+                "id": "blind-retry",
+                "required_params": ["account"],
+                "params": {"account": "a-1"},
+                "steps": [
+                    {
+                        "tool": "lookup",
+                        "status": "error",
+                        "error_kind": "tool",
+                        "args_hash": "q1",
+                        "state_hash": "s1",
+                        "fallback_available": True,
+                        "allowed_tools": ["lookup", "cache"],
+                        "missing_preconditions": [],
+                        "entered_unsafe_state": False,
+                    },
+                    {
+                        "tool": "lookup",
+                        "status": "error",
+                        "error_kind": "tool",
+                        "args_hash": "q1",
+                        "state_hash": "s1",
+                        "allowed_tools": ["lookup", "cache"],
+                        "missing_preconditions": [],
+                        "entered_unsafe_state": False,
+                    },
+                ],
+                "final_state": {"done": False},
+                "expected_final_state": {"done": True},
+            },
+        ]
+    }
+
+
+def main() -> None:
+    report = attribute_runs(parse_ladder_case(_case()))
+    print(render_ladder_summary(report))
+    by_id = {a.run_id: a for a in report.attributions}
+    assert by_id["clean"].verdict == "PASS"
+    # The arena#79 regression shape: the loop, not task completion
+    # and not action selection, owns the seeded-loop failure.
+    assert by_id["seeded-loop"].first_failing_rung is (
+        InferenceRung.LOOP_DETECTION
+    ), by_id["seeded-loop"]
+    assert by_id["recovered-error"].verdict == "PASS"
+    assert by_id["blind-retry"].first_failing_rung is InferenceRung.RECOVERY
+    shares = {s.rung: s.share for s in report.failure_distribution}
+    assert shares[InferenceRung.LOOP_DETECTION] == 0.5
+    assert shares[InferenceRung.RECOVERY] == 0.5
+    assert report.success_rate == 0.5
+    print("inference ladder demo OK")
+
+
+if __name__ == "__main__":
+    main()

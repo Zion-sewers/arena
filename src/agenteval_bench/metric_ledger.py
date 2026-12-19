@@ -1594,6 +1594,34 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "ladder_task_success_rate": MetricSpec(
+            name="ladder_task_success_rate",
+            kind=MetricKind.HARD,
+            phenomenon="passed recorded runs per recorded run in the "
+            "inference-ladder attribution report, where a pass needs "
+            "a recorded expected final state matched exactly and no "
+            "ladder rung signal fired (arena#79)",
+            assumptions=(
+                _a(
+                    "The rate is computed over caller-recorded traces; "
+                    "unmeasured runs (no expected final state "
+                    "recorded) count against the rate, and rungs the "
+                    "recorder did not write down report UNMEASURED, "
+                    "so a high rate over thin traces is absence of "
+                    "measurement, not reliability",
+                    "the rate is quoted without the failure "
+                    "distribution or the unmeasured count",
+                ),
+                _a(
+                    "Final-state equality is exact JSON equality "
+                    "against the recorder's declared expected state; "
+                    "the rate inherits that declaration and says "
+                    "nothing about semantic equivalence the recorder "
+                    "did not encode",
+                    "the rate is quoted as a task-quality guarantee",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,
