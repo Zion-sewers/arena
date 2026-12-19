@@ -32,6 +32,8 @@ name: test-suite
 version: 1
 cases:
   - id: case-1
+    failure_mode: labeled_target
+    evaluator: reference
     input: "hello"
     expected:
       exact: "world"
@@ -59,6 +61,8 @@ cases:
 name: contains-suite
 cases:
   - id: greet
+    failure_mode: labeled_target
+    evaluator: reference
     input: "hi"
     expected:
       contains: ["hello", "welcome"]
@@ -143,10 +147,14 @@ class TestEvalRunner:
 name: all-pass
 cases:
   - id: c1
+    failure_mode: labeled_target
+    evaluator: reference
     input: "what is 2+2?"
     expected:
       exact: "4"
   - id: c2
+    failure_mode: labeled_target
+    evaluator: reference
     input: "greet me"
     expected:
       contains: ["hello"]
@@ -172,10 +180,14 @@ cases:
 name: mixed
 cases:
   - id: pass
+    failure_mode: labeled_target
+    evaluator: reference
     input: "say ok"
     expected:
       exact: "ok"
   - id: fail
+    failure_mode: labeled_target
+    evaluator: reference
     input: "say no"
     expected:
       exact: "nope"
@@ -199,10 +211,14 @@ cases:
 name: skip-test
 cases:
   - id: active
+    failure_mode: labeled_target
+    evaluator: reference
     input: "hi"
     expected:
       exact: "hello"
   - id: skipped
+    failure_mode: labeled_target
+    evaluator: reference
     input: "hi"
     expected:
       exact: "hello"
@@ -233,6 +249,8 @@ cost_bound:
   max_output_tokens: 50
 cases:
   - id: c1
+    failure_mode: labeled_target
+    evaluator: reference
     input: "hi"
     expected:
       exact: "hi"
@@ -256,6 +274,8 @@ def test_skipped_case_scores_zero_not_one() -> None:
 name: skip-score-test
 cases:
   - id: skipped
+    failure_mode: labeled_target
+    evaluator: reference
     input: "hi"
     expected:
       exact: "hello"
