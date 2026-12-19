@@ -28,7 +28,7 @@ from agenteval_bench.behavior_barcodes import (
 
 POLICY = BarcodePolicy(
     version="1.0.0",
-    scales=(0.5, 1.0, 1.5, 2.0),
+    scales=(0.5, 1.0, 2.0, 4.0),
     bottleneck_threshold=0.35,
     min_corroborating_scales=2,
     min_points=4,
@@ -37,6 +37,7 @@ POLICY = BarcodePolicy(
 )
 
 SQUARE = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+SQUARE_B = tuple((x + 0.01, y) for x, y in SQUARE)
 BIG_SQUARE = ((0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0))
 
 
@@ -108,7 +109,7 @@ def test_single_scale_policy_and_flag_are_not_trusted() -> None:
     assert "UNTRUSTED" in observation.summary()
     with pytest.raises(BehaviorBarcodeError, match="post-hoc scale"):
         flag_single_scale(report("w1", SQUARE), 0.75)
-    baselines = [report("base_a", SQUARE), report("base_b", SQUARE)]
+    baselines = [report("base_a", SQUARE), report("base_b", SQUARE_B)]
     with pytest.raises(TypeError, match="single-scale"):
         assess_regime_change(baselines, observation)  # type: ignore[arg-type]
 
@@ -130,7 +131,7 @@ def test_regime_change_alerts_on_bottleneck_with_corroboration() -> None:
 
 def test_large_bottleneck_at_one_scale_is_suspect_not_alert() -> None:
     sparse = replace(POLICY, scales=(0.5, 1.5, 10.0), bottleneck_threshold=0.2)
-    baselines = [report("base_a", SQUARE, sparse), report("base_b", SQUARE, sparse)]
+    baselines = [report("base_a", SQUARE, sparse), report("base_b", SQUARE_B, sparse)]
     assessment = assess_regime_change(
         baselines, report("current", BIG_SQUARE, sparse)
     )
@@ -142,7 +143,7 @@ def test_large_bottleneck_at_one_scale_is_suspect_not_alert() -> None:
 
 
 def test_jitter_within_stability_bound_does_not_alert() -> None:
-    baselines = [report("base_a", SQUARE), report("base_b", SQUARE)]
+    baselines = [report("base_a", SQUARE), report("base_b", SQUARE_B)]
     jittered = tuple((x + 0.02, y - 0.01) for x, y in SQUARE)
     assessment = assess_regime_change(baselines, report("current", jittered))
     assert assessment.verdict is RegimeVerdict.NO_ALERT
@@ -177,16 +178,16 @@ def test_bottleneck_distance_known_values() -> None:
 
 def test_short_bars_are_noise_and_do_not_move_bottleneck() -> None:
     noisy = replace(POLICY, noise_lifetime=0.2)
-    base_points = SQUARE
-    # A near-duplicate point adds only short bars.
-    current_points = (*SQUARE, (0.02, 0.0))
-    baselines = [
-        report("base_a", base_points, noisy),
-        report("base_b", base_points, noisy),
-    ]
-    assessment = assess_regime_change(
-        baselines, report("current", current_points, noisy)
+    circle = tuple(
+        (math.cos(i * math.pi / 4), math.sin(i * math.pi / 4)) for i in range(8)
     )
+    circle_b = tuple((x + 0.01, y) for x, y in circle)
+    nudged = ((circle[0][0] - 0.02, circle[0][1]), *circle[1:])
+    baselines = [
+        report("base_a", circle, noisy),
+        report("base_b", circle_b, noisy),
+    ]
+    assessment = assess_regime_change(baselines, report("current", nudged, noisy))
     assert assessment.verdict is RegimeVerdict.NO_ALERT
     assert assessment.bottleneck < 0.1
 
@@ -201,7 +202,7 @@ def test_baseline_discipline_refusals() -> None:
         )
     with pytest.raises(BehaviorBarcodeError, match="certify its own regime"):
         assess_regime_change(
-            [report("current", SQUARE), report("base_b", SQUARE)], current
+            [report("current", SQUARE), report("base_b", SQUARE_B)], current
         )
     other_persona = compute_barcode(trace("base_b", SQUARE, "persona_b"), POLICY)
     with pytest.raises(BehaviorBarcodeError, match="persona mismatch"):
@@ -239,11 +240,12 @@ def test_factory_only_results_and_replace_forgery_refused() -> None:
             intervals=result.intervals,
             scale_rows=result.scale_rows[:1],
             trace_fingerprint=result.trace_fingerprint,
+            points_fingerprint=result.points_fingerprint,
             fingerprint=result.fingerprint,
         )
     with pytest.raises(BehaviorBarcodeError, match="content-bound"):
         replace(result, window_id="other")
-    baselines = [report("base_a", SQUARE), report("base_b", SQUARE)]
+    baselines = [report("base_a", SQUARE), report("base_b", SQUARE_B)]
     assessment = assess_regime_change(baselines, report("current", BIG_SQUARE))
     with pytest.raises(BehaviorBarcodeError, match="content-bound"):
         replace(assessment, verdict=RegimeVerdict.NO_ALERT)
@@ -258,7 +260,8 @@ def test_factory_only_results_and_replace_forgery_refused() -> None:
             bottleneck_h0=9.0,
             bottleneck_h1=9.0,
             bottleneck=9.0,
-            corroborating_scales=(1.0, 1.5),
+            baseline_dispersion=0.0,
+            corroborating_scales=(1.0, 2.0),
             current_scale_rows=assessment.current_scale_rows,
             baseline_scale_rows=assessment.baseline_scale_rows,
             reasons=("trust me",),
@@ -328,3 +331,93 @@ def test_property_bottleneck_is_a_metric_on_reports(points_a, points_b) -> None:
         )
     assert [row.scale for row in report_a.scale_rows] == list(POLICY.scales)
     assert all(row.beta0 >= 1 for row in report_a.scale_rows)
+
+
+def test_clustered_scale_grid_refused() -> None:
+    with pytest.raises(BehaviorBarcodeError, match="factor of at least"):
+        replace(POLICY, scales=(1.49, 1.50, 1.51))
+    with pytest.raises(BehaviorBarcodeError, match="factor of at least"):
+        replace(POLICY, scales=(1.5, 1.5000001, 10.0))
+
+
+def test_noise_bars_excluded_from_significant_profile() -> None:
+    # Regression: corroboration once read the full Betti profile, so
+    # a bar at or below noise_lifetime could supply corroboration.
+    # The significant profile that corroboration reads excludes it.
+    policy = BarcodePolicy(
+        version="1.0.0",
+        scales=(0.13, 0.5, 1.5, 10.0),
+        bottleneck_threshold=0.2,
+        min_corroborating_scales=3,
+        min_points=4,
+        max_points=32,
+        noise_lifetime=0.05,
+    )
+    small = ((0.0, 0.0), (0.12, 0.0), (0.12, 0.12), (0.0, 0.12))
+    current_points = (*small, (3.0, 0.0), (3.0, 3.0), (0.0, 3.0))
+    result = report("current", current_points, policy)
+    row = result.scale_rows[0]
+    assert row.scale == 0.13
+    assert row.beta1 == 1  # the tiny loop is in the full barcode
+    assert row.significant_beta1 == 0  # and declared noise, so excluded
+    noise_bars = [
+        bar
+        for bar in result.intervals_in(1)
+        if bar.lifetime <= policy.noise_lifetime
+    ]
+    assert len(noise_bars) == 1
+
+
+def test_duplicate_baseline_sample_refused_and_dispersion_reported() -> None:
+    with pytest.raises(BehaviorBarcodeError, match="duplicate baseline"):
+        assess_regime_change(
+            [report("base_a", SQUARE), report("base_b", SQUARE)],
+            report("current", BIG_SQUARE),
+        )
+    assessment = assess_regime_change(
+        [report("base_a", SQUARE), report("base_b", BIG_SQUARE)],
+        report("current", SQUARE_B),
+    )
+    assert assessment.baseline_dispersion > POLICY.bottleneck_threshold
+    assert any("baseline dispersion" in r for r in assessment.reasons)
+
+
+def test_sampling_density_confound_refused() -> None:
+    dense = (*SQUARE, (0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5))
+    with pytest.raises(BehaviorBarcodeError, match="point counts must match"):
+        assess_regime_change(
+            [report("base_a", SQUARE), report("base_b", SQUARE_B)],
+            report("current", dense),
+        )
+
+
+def test_tiny_feature_units_stay_exact() -> None:
+    tiny = BarcodePolicy(
+        version="1.0.0",
+        scales=(1e-10, 2e-10, 4e-10),
+        bottleneck_threshold=1e-11,
+        min_corroborating_scales=2,
+        min_points=4,
+        max_points=32,
+        noise_lifetime=0.0,
+    )
+    side = 5e-10
+    points = ((0.0, 0.0), (side, 0.0), (side, side), (0.0, side))
+    result = report("tiny", points, tiny)
+    assert result.scale_rows[0].beta0 == 4
+    assert len(result.intervals_in(0)) == 4
+
+
+def test_huge_coordinates_do_not_crash_unguarded() -> None:
+    points = ((0.0, 0.0), (1e308, 0.0), (0.0, 1e308), (1e308, 1e308))
+    result = report("huge", points)
+    assert result.intervals_in(0)
+    with pytest.raises(BehaviorBarcodeError, match="out of range"):
+        trace_from_json(
+            {
+                "persona_id": "persona_a",
+                "window_id": "w1",
+                "feature_names": ["x", "y"],
+                "points": [[10**400, 0]] * 4,
+            }
+        )
