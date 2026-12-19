@@ -44,6 +44,17 @@ cannot gate a verdict: `sensor_may_gate` is False and
 `require_sensor_may_gate` raises `SensorNotGateableError` with the
 recorded reasons.
 
+Precedence: when a sensor gates a verdict, this false-pass gate
+governs. The agreement grade in `docs/VALIDITY.md` is reporting-only;
+a sensor can be a validated proxy by agreement and still be refused
+here, and the refusal wins at the gate.
+
+Trust boundary: counts, labels, and sensor kind are caller-asserted
+records. This suite enforces consistency and a canonical policy
+floor; annotator identity, dataset version, and sensor version are
+the caller's audit responsibility, and the serialized report carries
+the policy, phenomenon, measures, and blind spots for that audit.
+
 ## Perceptual proxies
 
 MOS predictors and similar proxies are never accepted as replacements
