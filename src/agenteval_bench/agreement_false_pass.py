@@ -71,6 +71,7 @@ Everything is stdlib-only and deterministic; there is no model call.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -290,6 +291,40 @@ class AgreementBattery:
         return tuple(_normalize_mode(m) for m in self.declared_modes)
 
 
+def battery_digest(battery: AgreementBattery) -> str:
+    """Canonical digest of a battery: identity plus every recorded case.
+
+    A report carries the digest of the battery it measured, and
+    confirm_case recomputes it, so a GATEABLE status measured on one
+    case set cannot be borrowed by a different case set that merely
+    shares gate version, generator, critic, and declared modes.
+    """
+    if not isinstance(battery, AgreementBattery):
+        raise TypeError(f"battery must be an AgreementBattery, got {battery!r}")
+    payload = {
+        "gate_version": battery.gate_version,
+        "generator_id": battery.generator_id,
+        "critic_id": battery.critic_id,
+        "declared_modes": list(battery.normalized_modes),
+        "cases": [
+            {
+                "case_id": c.case_id,
+                "mode": c.normalized_mode,
+                "generator_interpretation": c.generator_interpretation,
+                "critic_interpretation": c.critic_interpretation,
+                "critic_accepts": c.critic_accepts,
+                "truth": c.truth.value,
+                "truth_source": c.truth_source.value,
+                "crowd_likes": c.crowd_likes,
+                "crowd_dislikes": c.crowd_dislikes,
+            }
+            for c in sorted(battery.cases, key=lambda c: c.case_id)
+        ],
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 @dataclass(frozen=True)
 class AgreementGatePolicy:
     """Policy for when an agreement gate version may confirm.
@@ -416,6 +451,7 @@ class AgreementFalsePassReport:
     gate_version: str
     generator_id: str
     critic_id: str
+    battery_digest: str
     policy: AgreementGatePolicy
     status: GateStatus
     total_cases: int
@@ -434,6 +470,13 @@ class AgreementFalsePassReport:
         _require_non_empty(self.gate_version, "gate_version")
         _require_non_empty(self.generator_id, "generator_id")
         _require_non_empty(self.critic_id, "critic_id")
+        if not isinstance(self.battery_digest, str) or not re.fullmatch(
+            r"[0-9a-f]{64}", self.battery_digest
+        ):
+            raise ValueError(
+                "battery_digest must be a sha256 hex digest of the "
+                f"measured battery, got {self.battery_digest!r}"
+            )
         if self.generator_id.strip() == self.critic_id.strip():
             raise ValueError("generator_id and critic_id must differ")
         if not isinstance(self.policy, AgreementGatePolicy):
@@ -554,6 +597,7 @@ class AgreementFalsePassReport:
         jp = self.joint_pass_interval
         return {
             "gate_version": self.gate_version,
+            "battery_digest": self.battery_digest,
             "generator_id": self.generator_id,
             "critic_id": self.critic_id,
             "status": self.status.value,
@@ -675,6 +719,7 @@ def evaluate_battery(
                 veto_false += 1
     return AgreementFalsePassReport(
         gate_version=battery.gate_version,
+        battery_digest=battery_digest(battery),
         generator_id=battery.generator_id,
         critic_id=battery.critic_id,
         policy=pol,
@@ -774,11 +819,13 @@ def confirm_case(
         or report.generator_id != battery.generator_id
         or report.critic_id != battery.critic_id
         or {m.mode for m in report.modes} != set(battery.normalized_modes)
+        or report.battery_digest != battery_digest(battery)
     ):
         reasons.append(
             "report does not measure this battery (gate version, "
-            "generator, critic, or declared modes differ); a GATEABLE "
-            "status cannot be borrowed across gates"
+            "generator, critic, declared modes, or case set differ); "
+            "a GATEABLE status cannot be borrowed across gates or "
+            "case sets"
         )
     case = next((c for c in battery.cases if c.case_id == case_id), None)
     if case is None:

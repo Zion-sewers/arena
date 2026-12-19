@@ -27,6 +27,7 @@ from agenteval_bench.agreement_false_pass import (
     ModeReport,
     TruthLabel,
     TruthSource,
+    battery_digest,
     battery_from_json,
     confirm_case,
     default_agreement_gate_policy,
@@ -286,6 +287,7 @@ def test_report_status_cannot_be_hand_minted() -> None:
     with pytest.raises(ValueError, match="does not match"):
         AgreementFalsePassReport(
             gate_version="g", generator_id="a", critic_id="b",
+            battery_digest="0" * 64,
             policy=default_agreement_gate_policy(),
             status=GateStatus.GATEABLE,
             total_cases=10, gate_passes=10, false_passes=10,
@@ -437,6 +439,7 @@ def test_confirm_refuses_borrowed_gateable_report() -> None:
 def _hand_report(**overrides: object) -> AgreementFalsePassReport:
     fields: dict[str, object] = {
         "gate_version": "g", "generator_id": "a", "critic_id": "b",
+        "battery_digest": "0" * 64,
         "policy": default_agreement_gate_policy(), "status": GateStatus.GATEABLE,
         "total_cases": 115, "gate_passes": 40, "false_passes": 0, "joint_cases": 75,
         "correct_agreements": 40,
@@ -474,3 +477,20 @@ def test_veto_false_passes_must_equal_uncaught() -> None:
     assert report.crowd_veto_false_passes == (
         report.false_passes - report.crowd_catches_false_pass
     )
+
+
+def test_confirm_refuses_same_identity_different_case_set() -> None:
+    bat = battery()
+    report = evaluate_battery(bat)
+    assert report.battery_digest == battery_digest(bat)
+    # Same gate version, generator, critic, modes; different cases
+    # (every trap accepted here, so this battery would not gate).
+    evil = battery(accepts=True)
+    assert evil.gate_version == bat.gate_version
+    assert battery_digest(evil) != report.battery_digest
+    good = next(c for c in evil.cases if c.correct_agreement)
+    result = confirm_case(evil, report, good.case_id, [IndependentEvidence(
+        kind=IndependentSignalKind.HUMAN_LABEL, endorses=True, detail="ok",
+    )])
+    assert result.verdict is ConfirmationVerdict.REFUSED
+    assert any("cannot be borrowed" in r for r in result.reasons)
