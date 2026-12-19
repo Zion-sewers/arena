@@ -3014,6 +3014,31 @@ def test_ladder_scans_task_success_rate(monkeypatch, capsys):
     )
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Duplicate expected_final_state rewriting the criterion.
+        ('{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+        '"final_state":{"done":false},'
+        '"expected_final_state":{"done":true},'
+        '"expected_final_state":{"done":false}}]}'),
+        # Huge integer latency (OverflowError pre-fix, arena#194).
+        '{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+        '"latency_ms":1' + "0" * 400 + "}]}",
+    ],
+)
+def test_ladder_bad_input_exits_2_never_traceback(
+    text, tmp_path, monkeypatch, capsys
+):
+    case = tmp_path / "case.json"
+    case.write_text(text, encoding="utf-8")
+    code, out, err = _run(
+        ["ladder", "--case", str(case)], monkeypatch, capsys
+    )
+    assert code == 2, (out, err)
+    assert "Traceback" not in err
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
