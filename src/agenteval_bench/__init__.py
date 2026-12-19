@@ -194,6 +194,17 @@ from agenteval_bench.depth_scaling import (
     score_chain_response,
     verify_depth_report,
 )
+from agenteval_bench.dispatch_simulation import (
+    DispatchInputError,
+    DispatchPolicy,
+    DispatchReport,
+    DispatchSample,
+    EmbeddingView,
+    ViewReport,
+    parse_sample,
+    simulate,
+    validate_dispatch_report,
+)
 from agenteval_bench.diverge import (
     Candidate,
     DivergePolicy,
@@ -269,17 +280,6 @@ from agenteval_bench.elicitation import (
     ladder_from_json,
     outcomes_from_json,
     require_no_regression,
-)
-from agenteval_bench.dispatch_simulation import (
-    DispatchInputError,
-    DispatchPolicy,
-    DispatchReport,
-    DispatchSample,
-    EmbeddingView,
-    ViewReport,
-    parse_sample,
-    simulate,
-    validate_dispatch_report,
 )
 from agenteval_bench.engine import EvalRunner
 from agenteval_bench.error_gates import (
@@ -705,10 +705,6 @@ __all__ = [
     "DecodingRun",
     "DecodingStabilityError",
     "DeploymentTier",
-    "DispatchInputError",
-    "DispatchPolicy",
-    "DispatchReport",
-    "DispatchSample",
     "DepthGateVerdict",
     "DepthObservation",
     "DepthPolicy",
@@ -720,6 +716,10 @@ __all__ = [
     "Deviation",
     "Dimension",
     "DimensionVerdict",
+    "DispatchInputError",
+    "DispatchPolicy",
+    "DispatchReport",
+    "DispatchSample",
     "DivergePolicy",
     "DivergeSet",
     "DiversityReport",
@@ -740,9 +740,9 @@ __all__ = [
     "DriftFinding",
     "DriftKind",
     "DriftSignals",
-    "EmbeddingView",
     "ElicitationError",
     "ElicitationPolicy",
+    "EmbeddingView",
     "Episode",
     "EpisodeKind",
     "ErrorClass",
@@ -1128,8 +1128,8 @@ __all__ = [
     "systematic_dream_sample",
     "to_eval_inputs",
     "trace_similarity",
-    "validate_matcher_labels",
     "validate_dispatch_report",
+    "validate_matcher_labels",
     "validate_proxy",
     "validate_tuning",
     "verify_coherence_report",

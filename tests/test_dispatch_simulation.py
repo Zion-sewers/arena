@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 import pytest
+from agenteval_bench.models import EvalCase, EvalSuite, ExpectedOutput
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -24,7 +25,6 @@ from agenteval_bench.dispatch_simulation import (
     simulate,
     validate_dispatch_report,
 )
-from agenteval_bench.models import EvalCase, EvalSuite, ExpectedOutput
 from agenteval_bench.snapshots import (
     BaselineRecord,
     SnapshotCorrupted,
