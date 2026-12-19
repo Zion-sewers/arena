@@ -44,12 +44,42 @@ Semantics worth knowing:
   itself failed (blind retry of the unchanged call, or a declared
   fallback never attempted), and to step execution when recovery was
   attempted properly or no fallback existed.
-- A rung with no recorded evidence is UNMEASURED, never a pass. A
-  run with no expected final state recorded cannot be a success; it
-  is UNMEASURED and does not count toward the success rate.
-- The loop rung fires when the same action repeats in the same
-  state at or past `--loop-threshold` (default 3). Progress, a
-  changed state hash, breaks the loop by construction.
+- A rung PASSes only on complete recorded evidence for that rung:
+  both input records (required params and params), both budgets
+  with both totals, and on every step the rung's fields: recorded
+  status (step execution), recorded fallback fields (recovery,
+  once a step has failed), allowed tools and missing
+  preconditions (action selection), action and state hash (loop),
+  unsafe-state flag (safety). Absent status is not ok, absent
+  fallback fields are not "no fallback", and absent action is not
+  the tool name; each is UNMEASURED. The remaining absences are
+  declared schema defaults: no ambiguous_params means none
+  recorded, neither state version recorded means the stale-state
+  signal is not applicable, required params recorded with no
+  params record means none supplied (a missing-param failure),
+  expected final state recorded with no final state means not
+  reached (a task-completion failure), and loop identity is
+  action plus state, so encode arguments into the action
+  (args_hash is recovery evidence, not loop identity; a blind
+  retry is the same tool with the same recorded args_hash and
+  recorded fallback fields, so a changed-args retry is a
+  corrected retry, never a blind one).
+  Partial evidence is UNMEASURED, never a pass, and a run with any
+  UNMEASURED rung is UNMEASURED overall (unless another rung
+  positively FAILs it) and does not count toward the success rate. The one conditional rung is recovery, which is
+  applicable only after a failed step: a clean run shows recovery
+  UNMEASURED in its trace without blocking PASS. A run with no
+  expected final state recorded cannot be a success.
+- The loop rung fires when the same action repeats consecutively
+  in the same state at or past `--loop-threshold` (default 3), with
+  no intervening step. Progress, a changed state hash, breaks the
+  loop by construction, and revisiting a state after progress
+  elsewhere is not a loop.
+- Recorded numbers must be finite and non-negative, on the typed
+  API as well as in JSON. Duplicate JSON keys, non-JSON constants
+  (NaN, Infinity), over-deep nesting, and numbers too large to
+  represent are refused as bad input (exit 2), never a traceback
+  and never a silent rewrite of the success criterion.
 
 ## Use
 
@@ -69,9 +99,12 @@ clean run, one missing-param (input validation), one seeded loop
 
 Attribution reads recorded traces; it does not run the agent, and a
 rung is only as measured as the fields the recorder wrote down
-(unrecorded rungs report UNMEASURED, not PASS). First failing rung is
+(partially recorded rungs report UNMEASURED, not PASS, and block the
+headline success rate). First failing rung is
 ladder order, not temporal order and not a causal proof: it is the
 earliest stage whose recorded signals fired, which is the right
 first fix, not the only defect. Final-state equality is exact JSON
 equality; semantic equivalence of final states is the recorder's
-job, declared in what it records as the expected state.
+job, declared in what it records as the expected state. Exact means
+true is not 1 and false is not 0 at any nesting depth; JSON has one
+number type, so 1 and 1.0 are the same number.
