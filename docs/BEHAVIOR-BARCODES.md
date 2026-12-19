@@ -44,9 +44,15 @@ criteria structural:
 The scale grid, threshold, corroboration floor, and noise lifetime
 are fingerprinted with every trace, so the grid that produced an
 alert cannot be swapped silently. An assessment summary renders all
-scales for the current window and every baseline, the per-dimension
-bottleneck distances, and a WEAKER THAN DEFAULT POLICY stamp when
-the threshold or noise lifetime is looser than the default.
+scales for the current window and every baseline, the feature
+names, the per-dimension bottleneck distances, a boundary line
+(topology of recorded feature vectors only; step order and feature
+scaling are not assessed), and a DEVIATES FROM DEFAULT POLICY stamp
+when the threshold or noise lifetime differs from the default in
+either direction. The default is an uncalibrated starting point in
+operator feature units, so the stamp is a deviation flag, not a
+quality grade: a lower threshold alerts more readily and is stamped
+exactly like a higher one.
 
 ## Honesty boundary
 
@@ -54,8 +60,11 @@ The module computes topology of recorded feature vectors. It does not
 extract features from raw persona traces, verify that the declared
 features capture behavior, or normalize coordinates: feature scaling
 is the operator's declared choice and changes distances, so feature
-names and the policy travel with every report. Homology above
-dimension 1 is not computed. Windows above the policy point cap are
+names and the policy travel with every report and every assessment
+summary. Step order carries no information in a point cloud: a
+purely sequential regime change with the same state occupancy is
+invisible here, and an H1 loop is a loop in feature occupancy, not
+a cycle in time. Homology above dimension 1 is not computed. Windows above the policy point cap are
 refused rather than silently truncated, because exact reduction
 above the cap would change the topology being reported; split the
 window or declare a larger cap in a new policy version. Default
@@ -63,8 +72,11 @@ policy values are declared starting points in operator feature
 units, not measurements from the source.
 
 Demo: `PYTHONPATH=src python -m agenteval_bench.behavior_barcodes_demo`
-(exact square barcode, corroborated alert, one-scale suspect refused
-as an alert, jitter quiet, single-scale flag untrusted). Tests:
+(default policy through the JSON path: exact ring barcode, a
+shape-change alert against dispersed baselines, the same windows
+flipped to a one-scale suspect by grid choice alone, a pure feature
+rescaling alerting and named as such, jitter quiet, single-scale
+flag untrusted). Tests:
 `tests/test_behavior_barcodes.py`, including a hypothesis property
 test that bottleneck distance is a metric on computed reports.
 
@@ -72,6 +84,27 @@ test that bottleneck distance is a metric on computed reports.
 
 Traces and policy parse from strict JSON (`trace_from_json`,
 `policy_from_json`; exact keys, declared grid enforced at parse).
+
+Preprocessing contract, before any of that: windows are fixed-size
+(point counts must match across baselines and current; the default
+policy bounds windows to 8 to 32 points) and points inside a window
+must be distinct. Discrete behavior features (counts, flags, tool
+choices) repeat exact vectors constantly, so raw discrete traces
+fail at parse. The legitimate move is a declared aggregation into
+continuous features, recorded with the trace; never silent jitter,
+which moves the topology by an undeclared amount.
+
+Calibration: the default grid (0.25 to 2.0), threshold (0.35), and
+noise lifetime (0.05) are uncalibrated starting points in your
+feature units. Choose the grid and threshold against observed
+pairwise distances or bar deaths in your units, and declare the
+chosen policy version before reading a verdict; grid choice alone
+can flip ALERT to SUSPECT_NOT_CORROBORATED on identical windows.
+
+Branch on `verdict`, not on the `alerted` boolean: `alerted` is
+False for NO_ALERT, SUSPECT_NOT_CORROBORATED, and the
+INCOHERENT_BASELINES abstention alike. `assessment.abstained` is
+True exactly for the abstention, which means unknown, not quiet.
 
 ```python
 from agenteval_bench.behavior_barcodes import (
@@ -93,10 +126,12 @@ print(assessment.summary())
   so a dense grid cluster around one transition cannot manufacture
   corroboration. Corroboration reads the significant-bar Betti
   profile, so a bar at or below `noise_lifetime` cannot corroborate.
-- The policy refuses `bottleneck_threshold < noise_lifetime / 2`:
+- The policy refuses `bottleneck_threshold <= noise_lifetime / 2`:
   a bar crossing the noise boundary under an epsilon perturbation
-  would otherwise cost about `noise_lifetime / 2` in filtered
-  bottleneck distance and manufacture a corroborated alert.
+  costs slightly more than `noise_lifetime / 2` in filtered
+  bottleneck distance, so even the equality point manufactures a
+  corroborated alert. The stability margin is
+  `threshold - noise_lifetime / 2`.
 - Baseline windows must be distinct point sets, windows must carry
   matched point counts, and duplicate points inside a window are
   refused, because sampling density and multiplicity move beta0 and
@@ -107,6 +142,8 @@ print(assessment.summary())
   Dispersion within the noise lifetime is flagged
   `baselines_effectively_single_sample`, because near-identical
   baselines are one regime sample, not two.
-- Step order carries no information in a point cloud: a purely
-  sequential regime change with the same state occupancy is
-  invisible here.
+- Result types are re-verified at consumption: a report mutated
+  after production is refused by `assess_regime_change` and
+  `flag_single_scale`, not only at construction. Duplicate baseline
+  detection is order-insensitive, so a permuted copy of a baseline
+  point set is still one sample.
