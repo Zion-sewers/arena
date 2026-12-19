@@ -450,7 +450,9 @@ class TestShippedLedger:
         # trace-coherence metrics (two rubric-judge rates, the
         # token-overlap preservation proxy, the rule-labeled
         # contradiction count; symbol consistency is HARD):
-        # seventeen in total.
+        # seventeen in total. Arena#78 adds the
+        # positional hallucination rate (verification labels carry
+        # provenance but no independent hard backup): eighteen.
         audit = audit_ledger()
         assert audit.flagged == [
             "aa_z",
@@ -466,6 +468,7 @@ class TestShippedLedger:
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
+            "positional_hallucination_rate",
             "rephrase_rate",
             "srm_chi2",
             "step_to_goal_relevance_rate",
@@ -657,6 +660,7 @@ class TestShippedLedger:
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
+            "positional_hallucination_rate",
             "rephrase_rate",
             "srm_chi2",
             "step_to_goal_relevance_rate",
@@ -884,6 +888,7 @@ class TestFailClosedParsing:
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
+            "positional_hallucination_rate",
             "rephrase_rate",
             "srm_chi2",
             "step_to_goal_relevance_rate",
