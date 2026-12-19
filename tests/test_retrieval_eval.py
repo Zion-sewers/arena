@@ -1,0 +1,274 @@
+"""Adversarial tests for the hard-negative retrieval eval (arena#67).
+
+Each test attacks a way the gate could lie: vacuous passes, input
+order inflating ties, labels that contradict themselves, non-finite
+or zero vectors, unknown ids, and failure modes that must FAIL by
+name rather than hide inside an average.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import replace
+
+import pytest
+
+from agenteval_bench.retrieval_eval import (
+    Balance,
+    CheckKind,
+    CorpusItem,
+    Modality,
+    QueryCase,
+    RetrievalEvalCase,
+    RetrievalPolicy,
+    RetrievalVerdict,
+    cosine,
+    evaluate_retrieval,
+    rank_items,
+    retrieval_case_from_json,
+)
+
+
+def _case(**overrides: object) -> RetrievalEvalCase:
+    corpus = (
+        CorpusItem("rel-a", (1.0, 0.0), Modality.TEXT),
+        CorpusItem("rel-b", (0.9, 0.1), Modality.IMAGE),
+        CorpusItem("hard", (0.2, 1.0), Modality.TEXT),
+        CorpusItem("far", (-1.0, 0.0), Modality.TEXT),
+    )
+    query = QueryCase(
+        query_id="q1",
+        vector=(1.0, 0.05),
+        relevant_ids=("rel-a", "rel-b"),
+        hard_negative_ids=("hard",),
+        paraphrases=((0.98, 0.1),),
+    )
+    kwargs: dict[str, object] = {
+        "name": "t",
+        "corpus": corpus,
+        "queries": (query,),
+        "baseline_corpus": corpus,
+        "policy": RetrievalPolicy(k=2),
+    }
+    kwargs.update(overrides)
+    return RetrievalEvalCase(**kwargs)  # type: ignore[arg-type]
+
+
+def test_healthy_case_passes_all_checks() -> None:
+    report = evaluate_retrieval(_case(), require_all=True)
+    assert report.verdict is RetrievalVerdict.PASS, report.summary()
+    assert len(report.checks) == 7
+    assert report.queries[0].balance is Balance.BALANCED
+    assert report.queries[0].recall_at_k == 1.0
+    assert report.queries[0].reciprocal_rank == 1.0
+
+
+def test_empty_case_is_unmeasured_never_vacuous_pass() -> None:
+    report = evaluate_retrieval(RetrievalEvalCase(name="e", corpus=(), queries=()))
+    assert report.verdict is RetrievalVerdict.UNMEASURED
+
+
+def test_absent_signals_named_and_unmeasured_under_require_all() -> None:
+    case = _case(baseline_corpus=())
+    relaxed = evaluate_retrieval(case)
+    assert CheckKind.DRIFT in relaxed.absent_checks
+    strict = evaluate_retrieval(case, require_all=True)
+    assert strict.verdict is RetrievalVerdict.UNMEASURED
+    drift = strict.check(CheckKind.DRIFT)
+    assert drift is not None and drift.verdict is RetrievalVerdict.UNMEASURED
+
+
+def test_tie_break_is_by_id_not_input_order() -> None:
+    items = (
+        CorpusItem("zeta", (1.0, 0.0)),
+        CorpusItem("alpha", (1.0, 0.0)),
+        CorpusItem("mid", (1.0, 0.0)),
+    )
+    forward = rank_items((1.0, 0.0), items)
+    backward = rank_items((1.0, 0.0), tuple(reversed(items)))
+    assert forward == backward == ("alpha", "mid", "zeta")
+
+
+def test_hard_negative_outranking_relevant_fails_by_name() -> None:
+    case = _case()
+    corpus = tuple(
+        replace(item, vector=(0.999, 0.01)) if item.item_id == "hard" else item
+        for item in case.corpus
+    )
+    report = evaluate_retrieval(replace(case, corpus=corpus), require_all=True)
+    check = report.check(CheckKind.HARD_NEGATIVE)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+    assert report.queries[0].hard_negative_intrusions == ("hard",)
+    metrics = dict(check.metrics)
+    assert metrics["hard_negative_intrusion_rate"] == 1.0
+    assert metrics["triplet_violation_rate"] > 0.0
+
+
+def test_under_and_over_retrieval_classified_per_query() -> None:
+    case = _case()
+    lost = replace(case.queries[0], vector=(-1.0, 0.0))
+    report = evaluate_retrieval(replace(case, queries=(lost,)))
+    assert report.queries[0].balance is Balance.BOTH
+    balance = report.check(CheckKind.RETRIEVAL_BALANCE)
+    assert balance is not None and balance.verdict is RetrievalVerdict.FAIL
+    metrics = dict(balance.metrics)
+    assert metrics["under_retrieval_rate"] == 1.0
+    assert metrics["over_retrieval_rate"] == 1.0
+
+
+def test_mrr_uses_full_ranking_not_top_k() -> None:
+    corpus = (
+        CorpusItem("noise-1", (1.0, 0.0)),
+        CorpusItem("noise-2", (0.99, 0.01)),
+        CorpusItem("rel", (0.9, 0.1)),
+    )
+    case = RetrievalEvalCase(
+        name="mrr",
+        corpus=corpus,
+        queries=(QueryCase("q", (1.0, 0.0), ("rel",)),),
+        policy=RetrievalPolicy(k=1),
+    )
+    report = evaluate_retrieval(case)
+    assert report.queries[0].recall_at_k == 0.0
+    assert report.queries[0].reciprocal_rank == pytest.approx(1.0 / 3.0)
+
+
+def test_modality_gap_and_cross_modal_recall() -> None:
+    case = _case()
+    corpus = tuple(
+        replace(item, vector=(-1.0, 0.0)) if item.item_id == "rel-b" else item
+        for item in case.corpus
+    )
+    report = evaluate_retrieval(replace(case, corpus=corpus))
+    check = report.check(CheckKind.MODALITY)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+    metrics = dict(check.metrics)
+    assert metrics["modality_recall_gap"] == 1.0
+    assert metrics["cross_modal_recall_at_k"] == 0.0
+
+
+def test_drift_measures_displacement_and_recall_drop() -> None:
+    case = _case()
+    rotated = tuple(
+        replace(item, vector=(item.vector[1], item.vector[0]))
+        if item.item_id in {"rel-a", "rel-b"}
+        else item
+        for item in case.corpus
+    )
+    report = evaluate_retrieval(replace(case, baseline_corpus=rotated))
+    check = report.check(CheckKind.DRIFT)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+    assert dict(check.metrics)["embedding_drift"] > 0.2
+
+
+def test_collapsed_corpus_fails() -> None:
+    case = _case()
+    corpus = tuple(
+        replace(item, vector=(1.0, 0.01 * index))
+        for index, item in enumerate(case.corpus)
+    )
+    report = evaluate_retrieval(replace(case, corpus=corpus))
+    check = report.check(CheckKind.COLLAPSE)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+
+
+def test_paraphrase_instability_fails() -> None:
+    case = _case()
+    query = replace(case.queries[0], paraphrases=((-1.0, 0.0),))
+    report = evaluate_retrieval(replace(case, queries=(query,)))
+    check = report.check(CheckKind.PARAPHRASE_STABILITY)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+
+
+@pytest.mark.parametrize(
+    "vector",
+    [(0.0, 0.0), (math.nan, 1.0), (math.inf, 1.0), ()],
+)
+def test_degenerate_vectors_refused(vector: tuple[float, ...]) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        CorpusItem("x", vector)
+
+
+def test_contradictory_labels_refused() -> None:
+    with pytest.raises(ValueError, match="both relevant and hard-negative"):
+        QueryCase("q", (1.0, 0.0), ("a",), hard_negative_ids=("a",))
+
+
+def test_empty_relevant_refused() -> None:
+    with pytest.raises(ValueError, match="non-empty"):
+        QueryCase("q", (1.0, 0.0), ())
+
+
+def test_unknown_and_duplicate_ids_refused() -> None:
+    with pytest.raises(ValueError, match="unknown corpus"):
+        _case(queries=(QueryCase("q", (1.0, 0.0), ("ghost",)),))
+    case = _case()
+    with pytest.raises(ValueError, match="unique"):
+        replace(case, corpus=case.corpus + (case.corpus[0],))
+
+
+def test_dimension_mismatch_refused() -> None:
+    case = _case()
+    with pytest.raises(ValueError, match="one dimension"):
+        replace(case, queries=(replace(case.queries[0], vector=(1.0, 0.0, 0.0)),))
+    with pytest.raises(ValueError, match="dimension mismatch"):
+        cosine((1.0, 0.0), (1.0,))
+
+
+def test_baseline_must_cover_exactly_corpus_ids() -> None:
+    case = _case()
+    with pytest.raises(ValueError, match="exactly the corpus ids"):
+        replace(case, baseline_corpus=case.corpus[:2])
+
+
+def test_policy_bounds_refused() -> None:
+    with pytest.raises(ValueError):
+        RetrievalPolicy(k=0)
+    with pytest.raises(ValueError):
+        RetrievalPolicy(min_recall_at_k=1.5)
+    with pytest.raises(TypeError):
+        RetrievalPolicy(k=True)  # type: ignore[arg-type]
+
+
+def test_json_round_trip_and_strict_keys() -> None:
+    payload = {
+        "name": "json-case",
+        "corpus": [
+            {"id": "a", "vector": [1, 0], "modality": "text"},
+            {"id": "b", "vector": [0, 1], "modality": "image"},
+        ],
+        "queries": [
+            {
+                "id": "q",
+                "vector": [1, 0.1],
+                "relevant_ids": ["a", "b"],
+                "hard_negative_ids": [],
+                "paraphrases": [[1, 0.2]],
+            }
+        ],
+        "policy": {"k": 2},
+    }
+    case = retrieval_case_from_json(json.dumps(payload))
+    assert case.policy.k == 2
+    assert case.corpus[1].modality is Modality.IMAGE
+    payload["surprise"] = True
+    with pytest.raises(ValueError, match="unknown keys"):
+        retrieval_case_from_json(json.dumps(payload))
+    with pytest.raises(ValueError, match="invalid JSON"):
+        retrieval_case_from_json("{nope")
+    bad = json.loads(json.dumps(payload))
+    del bad["surprise"]
+    bad["corpus"][0]["modality"] = "smell"
+    with pytest.raises(ValueError, match="must be one of"):
+        retrieval_case_from_json(json.dumps(bad))
+
+
+def test_example_case_passes_require_all() -> None:
+    from pathlib import Path
+
+    text = (
+        Path(__file__).resolve().parents[1] / "examples" / "retrieval-case.json"
+    ).read_text(encoding="utf-8")
+    report = evaluate_retrieval(retrieval_case_from_json(text), require_all=True)
+    assert report.verdict is RetrievalVerdict.PASS, report.summary()
