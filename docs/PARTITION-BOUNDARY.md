@@ -88,5 +88,15 @@ same limit as every replay surface in this repo. Partitions are
 one-dimensional intervals over a recorded position axis; a
 two-dimensional tile grid must be projected onto that axis by the
 caller, and the projection is part of the recorded configuration.
+Overlapping partitions cannot be represented: partitions tile
+contiguously, so an overlapping chunker must be projected first.
+Thresholds travel in the same recorded case as the claims and are
+operator-declared, not pinned separately. Sampling cadence is
+recorded, not enforced against wall time. Tightening state is
+carried by the operator: every report emits `next_prior_tightening`,
+which the next window's case takes as `prior_tightening`;
+restoration keys on the derived config fingerprint (partitions,
+policies, gate policy, cadence), so renaming `config_id` alone
+cannot restore a tightened stratum.
 Neutral domains only in fixtures: warehouse inventory label
 extraction, travel itinerary parsing, maintenance inspection.
