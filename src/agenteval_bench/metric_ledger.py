@@ -1481,6 +1481,34 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "contamination_blocking_overlap_rate": MetricSpec(
+            name="contamination_blocking_overlap_rate",
+            kind=MetricKind.HARD,
+            phenomenon="eval documents with a blocking contamination "
+            "finding per eval document, counted from the 3-tier "
+            "pipeline (exact hash, calibrated near-duplicate, "
+            "paraphrase on high-risk and gate-driving items) over "
+            "the recorded train and eval corpora (arena#74)",
+            assumptions=(
+                _a(
+                    "The near-duplicate threshold is calibrated on a "
+                    "reviewed sample for this dataset and the "
+                    "paraphrase tier uses the caller's own "
+                    "embeddings; the rate measures overlap against "
+                    "the supplied training corpus, not against "
+                    "everything the model ever saw",
+                    "the rate is quoted as proof the model never "
+                    "saw the eval set",
+                ),
+                _a(
+                    "UNKNOWN (uncalibrated tier, missing embedder, "
+                    "gate suite without a versioned holdout) blocks "
+                    "progression; a zero rate under UNKNOWN is "
+                    "absence of measurement, not absence of leakage",
+                    "a zero rate is quoted without the report status",
+                ),
+            ),
+        ),
         "call_injection_fail_open_rate": MetricSpec(
             name="call_injection_fail_open_rate",
             kind=MetricKind.HARD,

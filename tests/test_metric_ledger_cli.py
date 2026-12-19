@@ -2795,6 +2795,43 @@ def test_call_injection_scans_fail_open_rate(monkeypatch, capsys):
     )
 
 
+def test_contamination_scans_blocking_overlap_rate(monkeypatch, capsys):
+    # arena#74: the blocking-overlap rate is a HARD proportion counted
+    # from eval docs with a blocking finding over eval docs.
+    code, out, _ = _run(
+        ["contamination", "--case", _examples("contamination-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "status: pass" in out
+    assert "Metric ledger (contamination): 1/1 metrics clean" in out
+    assert "contamination_blocking_overlap_rate: 0.0000" in out
+    _assert_stdout_covered(
+        out,
+        "contamination",
+        [
+            (
+                r"^contamination_blocking_overlap_rate: \d+\.\d+",
+                "contamination_blocking_overlap_rate",
+                "contamination_blocking_overlap_rate line",
+            ),
+            (
+                r"^contamination report \S+ \(schema \d+\.\d+",
+                None,
+                "versioned report identity line (declared component)",
+            ),
+            (
+                r"^near-duplicate threshold \d+\.\d+ calibrated on",
+                None,
+                (
+                    "calibration provenance line (declared component of "
+                    "the rate: which threshold produced it)"
+                ),
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2832,6 +2869,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("dream", None): "test_dream_scans_disagreement_rate",
     ("false-pass", None): "test_false_pass_scans_agreement_rate",
     ("call-injection", None): "test_call_injection_scans_fail_open_rate",
+    ("contamination", None): "test_contamination_scans_blocking_overlap_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

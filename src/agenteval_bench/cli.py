@@ -2905,6 +2905,88 @@ def cmd_call_injection(args: list[str]) -> int:
     return 2
 
 
+def cmd_contamination(args: list[str]) -> int:
+    """Contamination triage pipeline over a recorded case (arena#74).
+
+    Reads a case file (train/eval corpora, reviewed pairs for
+    near-duplicate threshold calibration, per-document embeddings
+    from the caller's own model, versioned holdouts) and runs the
+    3-tier pipeline: exact hash overlap, calibrated near-duplicate,
+    paraphrase on high-risk and gate-driving items only. Exit 0 =
+    PASS, 1 = BLOCKED (blocking overlap or holdout violation),
+    2 = UNKNOWN or bad input. UNKNOWN blocks progression exactly
+    like BLOCKED; it is a distinct exit because the remedy is
+    measurement, not deduplication.
+    """
+    from agenteval_bench.contamination import (
+        ContaminationError,
+        ReportStatus,
+        case_from_json,
+        render_report_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: contamination takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        report = case.run()
+    except (OSError, ContaminationError) as e:
+        print(f"Error: cannot run contamination case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured(
+        {"contamination_blocking_overlap_rate":
+         report.blocking_overlap_rate is not None}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "contamination",
+        "contamination_blocking_overlap_rate": report.blocking_overlap_rate,
+        **report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_report_summary(report))
+        if report.blocking_overlap_rate is not None:
+            print(
+                "contamination_blocking_overlap_rate: "
+                f"{report.blocking_overlap_rate:.4f}"
+            )
+        print(
+            "note: overlap in a high-risk slice or gate-driving suite "
+            "blocks progression until deduplication or refresh plus "
+            "a gate rerun; UNKNOWN blocks too"
+        )
+        print(ledger_audit.summary("contamination"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.status is ReportStatus.PASS:
+        return 0
+    if report.status is ReportStatus.BLOCKED:
+        return 1
+    return 2
+
+
 def cmd_cost(args: list[str]) -> int:
     """Expected-cost table + budget gate over a logged run (arena#59).
 
@@ -4564,6 +4646,12 @@ def main() -> None:
         print("                                 2 UNKNOWN or bad input)")
         print("                                (malformed/duplicate/reordered")
         print("                                 calls must fail closed)")
+        print("       agenteval-bench contamination --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 BLOCKED,")
+        print("                                 2 UNKNOWN or bad input)")
+        print("                                (3-tier overlap triage;")
+        print("                                 high-risk overlap blocks)")
         print("       agenteval-bench dream --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                [--strict-ledger]")
@@ -4648,6 +4736,8 @@ def main() -> None:
         sys.exit(cmd_false_pass(rest))
     elif cmd == "call-injection":
         sys.exit(cmd_call_injection(rest))
+    elif cmd == "contamination":
+        sys.exit(cmd_contamination(rest))
     elif cmd == "dream":
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":

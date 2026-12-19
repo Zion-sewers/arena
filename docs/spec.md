@@ -71,6 +71,13 @@ src/agenteval_bench/
                   #   guard) plus generated injection battery graded
                   #   on observed statuses and executed effects
   call_injection_demo.py # Seeded demo (reference passes; mutants fail)
+  contamination.py # Contamination triage: 3-tier overlap detection
+                  #   (exact hash / calibrated near-duplicate /
+                  #   paraphrase on high-risk and gate-driving items),
+                  #   versioned holdouts, versioned report artifact;
+                  #   UNKNOWN blocks like BLOCKED
+  contamination_demo.py # Seeded demo (clean / exact / template /
+                  #   paraphrase / uncalibrated / holdout / low-risk)
   expected_cost.py # Expected-cost regression gate: memoization-adjusted
                   #   expected calls per request (StepEvent log -> table,
                   #   CostBudget gate, Pareto frontier, tier-aware)
@@ -292,6 +299,7 @@ table:
 | `cost` | within budget | over budget | bad input | — |
 | `false-pass` | gateable | not gateable (measured and refuted) | unknown / bad input | — |
 | `call-injection` | pass (zero deviations) | fail (deviation observed) | unknown / bad input | — |
+| `contamination` | pass (no blocking overlap) | blocked (blocking overlap or holdout violation) | unknown / bad input | — |
 
 > The `compare` and `report` subcommands described in earlier drafts are **`planned`**
 > (see §9) and are **not** implemented in v0.1.0; invoking an unknown command exits `1`.
