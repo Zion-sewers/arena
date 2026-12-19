@@ -48,6 +48,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Literal
 
@@ -366,9 +367,17 @@ def total_variation_distance(left: Sequence[str], right: Sequence[str]) -> float
     right_counts = Counter(normalized["right"])
     left, right = normalized["left"], normalized["right"]
     keys = set(left_counts) | set(right_counts)
-    return 0.5 * sum(
-        abs(left_counts[key] / len(left) - right_counts[key] / len(right)) for key in keys
+    # Exact rational arithmetic: float summation gives
+    # 0.9999999999999999 for some disjoint supports, and a gate
+    # threshold at exactly 1.0 must not depend on rounding order.
+    exact = sum(
+        abs(
+            Fraction(left_counts[key], len(left))
+            - Fraction(right_counts[key], len(right))
+        )
+        for key in keys
     )
+    return float(exact / 2)
 
 
 @dataclass(frozen=True)
