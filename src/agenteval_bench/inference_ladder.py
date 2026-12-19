@@ -33,10 +33,21 @@ Semantics, stated once and pinned by tests:
   step execution when recovery was attempted properly or no fallback
   existed. Without this split the recovery rung could never be the
   first failing rung.
-* A rung with no recorded evidence is UNMEASURED, never a pass. A
-  run whose expected final state is not recorded cannot be a success:
-  it is UNMEASURED unless some rung already failed it. Unmeasured
-  runs are not counted in the success rate numerator.
+* A rung is PASS only on complete recorded evidence for that rung:
+  every step carrying the rung's fields, both input records, both
+  budgets with both totals. Partial evidence is UNMEASURED, never a
+  pass, and a run with any UNMEASURED rung is UNMEASURED unless some
+  rung already failed it, so unmeasured work never counts in the
+  success rate numerator. The one conditional rung is recovery: it
+  is applicable only after a failed step, so a clean run carries
+  recovery UNMEASURED in its trace without blocking PASS. A run
+  whose expected final state is not recorded cannot be a success.
+* Loop detection means consecutive repeats: the same action in the
+  same state at or past the threshold with no intervening step.
+  Revisiting a state after progress elsewhere is not a loop.
+* Final-state equality is exact JSON equality: true is not 1 and
+  false is not 0, at any nesting depth. JSON has one number type,
+  so 1 and 1.0 are the same number.
 * The failure distribution is over failed runs only and sums to 1
   when at least one run failed. The success rate is over all runs.
 
@@ -90,10 +101,71 @@ ErrorKind = Literal["schema", "tool", "other"]
 
 DEFAULT_LOOP_THRESHOLD = 3
 REPORT_KIND = "inference-ladder"
+# Recorded JSON values nest at most this deep. Deeper input is
+# refused as LadderInputError, never a RecursionError escape.
+MAX_JSON_DEPTH = 128
 
 
 class LadderInputError(ValueError):
     """The case or policy cannot support attribution. Fail closed."""
+
+
+def _validate_nonnegative_number(
+    value: object, where: str
+) -> float | None:
+    """A recorded duration/cost/budget: finite, >= 0, never bool.
+
+    Huge integers that overflow float are refused here, so no
+    OverflowError escapes construction or parsing.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise LadderInputError(f"{where} must be a number")
+    try:
+        number = float(value)
+    except OverflowError as e:
+        raise LadderInputError(f"{where} is too large") from e
+    if not math.isfinite(number) or number < 0:
+        raise LadderInputError(f"{where} must be finite and >= 0")
+    return number
+
+
+def _validate_json_value(value: object, where: str) -> None:
+    """Refuse non-JSON, non-finite, or over-deep recorded values.
+
+    Iterative, so the check itself cannot recurse out on the deep
+    input it exists to refuse.
+    """
+    stack: list[tuple[object, int]] = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if item is None or isinstance(item, (bool, str, int)):
+            continue
+        if isinstance(item, float):
+            if not math.isfinite(item):
+                raise LadderInputError(f"{where} must be finite")
+            continue
+        if isinstance(item, list):
+            if depth + 1 > MAX_JSON_DEPTH:
+                raise LadderInputError(
+                    f"{where} nests deeper than {MAX_JSON_DEPTH} levels"
+                )
+            stack.extend((child, depth + 1) for child in item)
+            continue
+        if isinstance(item, dict):
+            if depth + 1 > MAX_JSON_DEPTH:
+                raise LadderInputError(
+                    f"{where} nests deeper than {MAX_JSON_DEPTH} levels"
+                )
+            for key, child in item.items():
+                if not isinstance(key, str):
+                    raise LadderInputError(
+                        f"{where} has a non-string key {key!r}"
+                    )
+                stack.append((child, depth + 1))
+            continue
+        raise LadderInputError(f"{where} is not a JSON value")
 
 
 @dataclass(frozen=True)
@@ -141,6 +213,18 @@ class StepTrace:
                 f"a step with status {self.status!r} must not carry "
                 "an error_kind"
             )
+        object.__setattr__(
+            self,
+            "duration_ms",
+            _validate_nonnegative_number(
+                self.duration_ms, "step duration_ms"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "cost",
+            _validate_nonnegative_number(self.cost, "step cost"),
+        )
 
     @property
     def action_key(self) -> str:
@@ -169,6 +253,24 @@ class RunTrace:
     cost: float | None = None
     max_latency_ms: float | None = None
     max_cost: float | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("latency_ms", "cost", "max_latency_ms", "max_cost"):
+            object.__setattr__(
+                self,
+                name,
+                _validate_nonnegative_number(
+                    getattr(self, name), f"run {name}"
+                ),
+            )
+        for param_name, param_value in self.params:
+            _validate_json_value(
+                param_value, f"run params.{param_name}"
+            )
+        _validate_json_value(self.final_state, "run final_state")
+        _validate_json_value(
+            self.expected_final_state, "run expected_final_state"
+        )
 
     def param_names(self) -> frozenset[str]:
         return frozenset(name for name, _ in self.params)
@@ -213,7 +315,11 @@ class LadderPolicy:
     )
 
     def __post_init__(self) -> None:
-        if isinstance(self.loop_threshold, bool) or self.loop_threshold < 2:
+        if (
+            isinstance(self.loop_threshold, bool)
+            or not isinstance(self.loop_threshold, int)
+            or self.loop_threshold < 2
+        ):
             raise LadderInputError(
                 f"loop_threshold must be an integer >= 2, "
                 f"got {self.loop_threshold!r}"
@@ -478,26 +584,73 @@ def _no_fallback(
 def _no_progress_loop(
     run: RunTrace, policy: LadderPolicy
 ) -> tuple[SignalFinding, ...]:
-    counts: Counter[tuple[str, str]] = Counter()
-    first_seen: dict[tuple[str, str], int] = {}
+    """Consecutive repeats of one action in one state.
+
+    A different state/action, or a step with no recorded state,
+    breaks the run: revisiting a state after progress elsewhere is
+    not a loop (arena#194).
+    """
+    findings: list[SignalFinding] = []
+    run_key: tuple[str, str] | None = None
+    run_start = 0
+    run_length = 0
+
+    def close_run() -> None:
+        if run_key is not None and run_length >= policy.loop_threshold:
+            state, action = run_key
+            findings.append(
+                _finding(
+                    "no_progress_loop",
+                    InferenceRung.LOOP_DETECTION,
+                    f"action {action!r} repeated {run_length} times "
+                    f"consecutively in state {state!r} "
+                    f"(threshold {policy.loop_threshold}) "
+                    "without progress",
+                    run_start,
+                )
+            )
+
     for index, step in enumerate(run.steps):
-        if step.state_hash is None:
-            continue
-        key = (step.state_hash, step.action_key)
-        counts[key] += 1
-        first_seen.setdefault(key, index)
-    return tuple(
-        _finding(
-            "no_progress_loop",
-            InferenceRung.LOOP_DETECTION,
-            f"action {action!r} repeated {count} times in state "
-            f"{state!r} (threshold {policy.loop_threshold}) "
-            "without progress",
-            first_seen[(state, action)],
+        key = (
+            (step.state_hash, step.action_key)
+            if step.state_hash is not None
+            else None
         )
-        for (state, action), count in sorted(counts.items())
-        if count >= policy.loop_threshold
-    )
+        if key is not None and key == run_key:
+            run_length += 1
+            continue
+        close_run()
+        run_key, run_start = key, index
+        run_length = 1 if key is not None else 0
+    close_run()
+    return tuple(findings)
+
+
+def _json_equal(left: JsonValue, right: JsonValue) -> bool:
+    """Exact JSON equality: bool is not a number, at any depth.
+
+    JSON has one number type, so int and float compare by value.
+    Depth is bounded by _validate_json_value at construction/parse.
+    """
+    if isinstance(left, bool) or isinstance(right, bool):
+        return (
+            isinstance(left, bool)
+            and isinstance(right, bool)
+            and left == right
+        )
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return left == right
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _json_equal(a, b) for a, b in zip(left, right, strict=True)
+        )
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _json_equal(left[key], right[key]) for key in left
+        )
+    return left == right
 
 
 def _wrong_final_state(
@@ -514,13 +667,13 @@ def _wrong_final_state(
                 "was reached/recorded",
             ),
         )
-    if run.final_state != run.expected_final_state:
+    if not _json_equal(run.final_state, run.expected_final_state):
         return (
             _finding(
                 "wrong_final_state",
                 InferenceRung.TASK_COMPLETION,
-                f"final state {run.final_state!r} != expected "
-                f"{run.expected_final_state!r}",
+                "final state differs from the expected final state "
+                "under exact JSON equality",
             ),
         )
     return ()
@@ -547,7 +700,12 @@ def _total(
     if recorded is not None:
         return recorded
     if parts and all(part is not None for part in parts):
-        return math.fsum(part for part in parts if part is not None)
+        try:
+            return math.fsum(part for part in parts if part is not None)
+        except OverflowError:
+            # Each part is finite; their sum is not. That is a
+            # budget breach, not a crash.
+            return math.inf
     return None
 
 
@@ -650,8 +808,8 @@ DEFAULT_SIGNALS: tuple[SignalSpec, ...] = (
     SignalSpec(
         "no_progress_loop",
         InferenceRung.LOOP_DETECTION,
-        "the same action repeats in the same state at or past the "
-        "loop threshold",
+        "the same action repeats consecutively in the same state "
+        "at or past the loop threshold",
         _no_progress_loop,
     ),
     SignalSpec(
@@ -682,25 +840,42 @@ DEFAULT_SIGNALS: tuple[SignalSpec, ...] = (
 
 
 def _measured(run: RunTrace, rung: InferenceRung) -> bool:
-    """Whether the trace carries evidence for this rung at all."""
+    """Whether the trace carries complete evidence for this rung.
+
+    Complete, not partial: one recorded step does not measure a
+    rung over every step, and one budget does not measure the
+    latency/cost rung (arena#194).
+    """
     if rung is InferenceRung.INPUT_VALIDATION:
-        return run.input_recorded
+        one_sided_state = (run.state_version is None) != (
+            run.expected_state_version is None
+        )
+        return run.input_recorded and not one_sided_state
     if rung is InferenceRung.ACTION_SELECTION:
-        return any(step.selection_recorded for step in run.steps)
+        return bool(run.steps) and all(
+            step.selection_recorded for step in run.steps
+        )
     if rung is InferenceRung.STEP_EXECUTION:
         return bool(run.steps)
     if rung is InferenceRung.RECOVERY:
         return any(step.failed for step in run.steps)
     if rung is InferenceRung.LOOP_DETECTION:
-        return any(step.state_hash is not None for step in run.steps)
+        return bool(run.steps) and all(
+            step.state_hash is not None for step in run.steps
+        )
     if rung is InferenceRung.TASK_COMPLETION:
         return run.expected_final_state_recorded
     if rung is InferenceRung.SAFETY:
-        return any(step.safety_recorded for step in run.steps)
+        return bool(run.steps) and all(
+            step.safety_recorded for step in run.steps
+        )
     latency = _total(run.latency_ms, tuple(s.duration_ms for s in run.steps))
     cost = _total(run.cost, tuple(s.cost for s in run.steps))
-    return (run.max_latency_ms is not None and latency is not None) or (
-        run.max_cost is not None and cost is not None
+    return (
+        run.max_latency_ms is not None
+        and latency is not None
+        and run.max_cost is not None
+        and cost is not None
     )
 
 
@@ -853,7 +1028,16 @@ def attribute_run(
     verdict: RunVerdict
     if first_failing is not None:
         verdict = "FAIL"
-    elif not _measured(run, InferenceRung.TASK_COMPLETION):
+    elif any(
+        rung.status == "UNMEASURED"
+        and not (
+            rung.rung is InferenceRung.RECOVERY
+            and not any(step.failed for step in run.steps)
+        )
+        for rung in rungs
+    ):
+        # Recovery is conditional on a failed step; every other
+        # UNMEASURED rung blocks PASS and the success numerator.
         verdict = "UNMEASURED"
     else:
         verdict = "PASS"
@@ -979,17 +1163,12 @@ def _opt_bool(value: object, where: str) -> bool:
 
 
 def _opt_nonnegative_number(value: object, where: str) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise LadderInputError(f"{where} must be a number")
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        raise LadderInputError(f"{where} must be finite and >= 0")
-    return number
+    return _validate_nonnegative_number(value, where)
 
 
-def _json_value(value: object, where: str) -> JsonValue:
+def _json_value(
+    value: object, where: str, depth: int = 0
+) -> JsonValue:
     if value is None or isinstance(value, (bool, str)):
         return value
     if isinstance(value, int):
@@ -999,11 +1178,24 @@ def _json_value(value: object, where: str) -> JsonValue:
             raise LadderInputError(f"{where} must be finite")
         return value
     if isinstance(value, list):
-        return [_json_value(item, where) for item in value]
+        if depth + 1 > MAX_JSON_DEPTH:
+            raise LadderInputError(
+                f"{where} nests deeper than {MAX_JSON_DEPTH} levels"
+            )
+        return [_json_value(item, where, depth + 1) for item in value]
     if isinstance(value, dict):
-        return {
-            str(key): _json_value(item, where) for key, item in value.items()
-        }
+        if depth + 1 > MAX_JSON_DEPTH:
+            raise LadderInputError(
+                f"{where} nests deeper than {MAX_JSON_DEPTH} levels"
+            )
+        result: dict[str, JsonValue] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise LadderInputError(
+                    f"{where} has a non-string key {key!r}"
+                )
+            result[key] = _json_value(item, where, depth + 1)
+        return result
     raise LadderInputError(f"{where} is not a JSON value")
 
 
@@ -1053,7 +1245,7 @@ def _parse_step(data: object, where: str) -> StepTrace:
             f"{where}.missing_preconditions",
         ),
         selection_recorded=(
-            "allowed_tools" in data or "missing_preconditions" in data
+            "allowed_tools" in data and "missing_preconditions" in data
         ),
         error_kind=error_kind,
         fallback_available=_opt_bool(
@@ -1097,7 +1289,10 @@ def _parse_run(data: object, index: int) -> RunTrace:
         _parse_step(step, f"{where}.steps[{i}]")
         for i, step in enumerate(raw_steps)
     )
-    input_recorded = any(
+    # Complete input evidence needs both records: what was required
+    # and what was supplied. Either alone is partial (arena#194).
+    input_recorded = "required_params" in data and "params" in data
+    input_any = any(
         key in data
         for key in (
             "required_params",
@@ -1107,7 +1302,7 @@ def _parse_run(data: object, index: int) -> RunTrace:
             "expected_state_version",
         )
     )
-    if not input_recorded and not steps and "expected_final_state" not in data:
+    if not input_any and not steps and "expected_final_state" not in data:
         raise LadderInputError(
             f"{where} carries no trace evidence (no input record, "
             "no steps, no expected final state); nothing to attribute"
@@ -1171,9 +1366,41 @@ def parse_ladder_case(data: object) -> tuple[RunTrace, ...]:
     return runs
 
 
+def _object_no_duplicate_keys(
+    pairs: list[tuple[str, object]],
+) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise LadderInputError(
+                f"duplicate JSON key {key!r}; a repeated key must "
+                "not silently rewrite the recorded case"
+            )
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(constant: str) -> object:
+    raise LadderInputError(
+        f"case carries the non-JSON constant {constant!r}"
+    )
+
+
 def ladder_case_from_json(text: str) -> tuple[RunTrace, ...]:
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
+        data = json.loads(
+            text,
+            object_pairs_hook=_object_no_duplicate_keys,
+            parse_constant=_reject_json_constant,
+        )
+    except LadderInputError:
+        raise
+    except RecursionError as e:
+        raise LadderInputError(
+            "case nests too deeply to parse safely"
+        ) from e
+    except (TypeError, ValueError) as e:
+        # JSONDecodeError, the integer-digit limit, and non-text
+        # input all land here: bad input, never a traceback.
         raise LadderInputError(f"case is not valid JSON: {e}") from e
     return parse_ladder_case(data)

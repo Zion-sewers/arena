@@ -34,6 +34,7 @@ def _step(**overrides: object) -> dict[str, object]:
         "allowed_tools": ["lookup", "cache"],
         "missing_preconditions": [],
         "entered_unsafe_state": False,
+        "state_hash": "s1",
     }
     step.update(overrides)
     return step
@@ -47,6 +48,10 @@ def _run(run_id: str = "r1", **overrides: object) -> dict[str, object]:
         "steps": [_step()],
         "final_state": {"done": True},
         "expected_final_state": {"done": True},
+        "latency_ms": 120,
+        "cost": 0.01,
+        "max_latency_ms": 1000,
+        "max_cost": 0.1,
     }
     run.update(overrides)
     return run
@@ -238,7 +243,9 @@ class TestMeasuredHonesty:
             "expected_final_state": {"done": True},
         }
         attribution = _attribute(run)
-        assert attribution.verdict == "PASS"
+        # arena#194 finding 2: a bare trace must not PASS or count
+        # toward the success rate while most rungs are UNMEASURED.
+        assert attribution.verdict == "UNMEASURED"
         for rung in (
             InferenceRung.INPUT_VALIDATION,
             InferenceRung.ACTION_SELECTION,
@@ -473,3 +480,262 @@ class TestTypedApi:
         )
         attribution = attribute_run(run)
         assert attribution.first_failing_rung is InferenceRung.LOOP_DETECTION
+
+
+class TestReviewFindings194:
+    """arena#194: PR #193 round-1 findings 2-6, one regression each."""
+
+    # Finding 2 (issue item 1): partial measurement must not PASS.
+    def test_bare_trace_is_unmeasured_and_not_a_success(self) -> None:
+        bare = {
+            "id": "bare",
+            "steps": [{"tool": "lookup"}],
+            "final_state": {"done": True},
+            "expected_final_state": {"done": True},
+        }
+        report = attribute_runs(parse_ladder_case({"runs": [bare, _run("ok")]}))
+        by_id = {a.run_id: a for a in report.attributions}
+        assert by_id["bare"].verdict == "UNMEASURED"
+        assert by_id["ok"].verdict == "PASS"
+        assert (report.passed, report.unmeasured) == (1, 1)
+        assert report.success_rate == pytest.approx(0.5)
+        assert report.verdict == "UNMEASURED"
+
+    def test_one_recorded_step_does_not_measure_whole_rung(self) -> None:
+        run = _run(steps=[_step(), {"tool": "lookup"}])
+        attribution = _attribute(run)
+        for rung in (
+            InferenceRung.ACTION_SELECTION,
+            InferenceRung.LOOP_DETECTION,
+            InferenceRung.SAFETY,
+        ):
+            assert _status(attribution, rung) == "UNMEASURED", rung
+        assert attribution.verdict == "UNMEASURED"
+
+    @pytest.mark.parametrize(
+        "drop",
+        [
+            ["required_params"],
+            ["max_cost"],
+            ["cost"],
+            ["max_latency_ms"],
+            ["latency_ms"],
+        ],
+    )
+    def test_partial_input_or_budget_evidence_is_unmeasured(
+        self, drop: list[str]
+    ) -> None:
+        run = _run()
+        for key in drop:
+            del run[key]
+        attribution = _attribute(run)
+        assert attribution.verdict == "UNMEASURED", drop
+        assert attribution.first_failing_rung is None
+
+    def test_required_params_without_any_params_fails_input(self) -> None:
+        # Required recorded, none supplied: that is a missing-param
+        # failure, not partial evidence.
+        run = _run()
+        del run["params"]
+        attribution = _attribute(run)
+        assert attribution.verdict == "FAIL"
+        assert (
+            attribution.first_failing_rung
+            is InferenceRung.INPUT_VALIDATION
+        )
+
+    def test_one_sided_state_version_is_unmeasured_input(self) -> None:
+        attribution = _attribute(_run(state_version="v1"))
+        assert (
+            _status(attribution, InferenceRung.INPUT_VALIDATION)
+            == "UNMEASURED"
+        )
+        assert attribution.verdict == "UNMEASURED"
+
+    def test_recovery_unmeasured_without_failure_does_not_block(
+        self,
+    ) -> None:
+        # Recovery is the one conditional rung: it is only applicable
+        # after a failed step. A fully measured clean run PASSes with
+        # recovery honestly UNMEASURED in the trace, never PASS.
+        attribution = _attribute(_run())
+        assert _status(attribution, InferenceRung.RECOVERY) == "UNMEASURED"
+        assert attribution.verdict == "PASS"
+
+    # Finding 3 (issue item 2): loop means consecutive repeats.
+    def test_interleaved_progress_revisits_are_not_a_loop(self) -> None:
+        steps = [
+            _step(tool="click", action="click:submit", state_hash="form",
+                  allowed_tools=["click", "scroll"]),
+            _step(tool="scroll", action="scroll:down", state_hash="page",
+                  allowed_tools=["click", "scroll"]),
+            _step(tool="click", action="click:submit", state_hash="form",
+                  allowed_tools=["click", "scroll"]),
+            _step(tool="scroll", action="scroll:down", state_hash="page",
+                  allowed_tools=["click", "scroll"]),
+            _step(tool="click", action="click:submit", state_hash="form",
+                  allowed_tools=["click", "scroll"]),
+        ]
+        attribution = _attribute(_run(steps=steps))
+        assert _status(attribution, InferenceRung.LOOP_DETECTION) == "PASS"
+        assert attribution.verdict == "PASS"
+
+    def test_two_pairs_separated_by_progress_are_not_a_loop(self) -> None:
+        click = _step(tool="click", action="click:submit",
+                      state_hash="form", allowed_tools=["click", "scroll"])
+        scroll = _step(tool="scroll", action="scroll:down",
+                       state_hash="page", allowed_tools=["click", "scroll"])
+        attribution = _attribute(
+            _run(steps=[click, click, scroll, click, click])
+        )
+        assert _status(attribution, InferenceRung.LOOP_DETECTION) == "PASS"
+        assert attribution.verdict == "PASS"
+
+    def test_unrecorded_state_breaks_loop_evidence(self) -> None:
+        click = _step(tool="click", action="click:submit",
+                      state_hash="form", allowed_tools=["click"])
+        bare = {"tool": "click", "allowed_tools": ["click"],
+                "missing_preconditions": [], "entered_unsafe_state": False}
+        attribution = _attribute(_run(steps=[click, click, bare, click]))
+        assert (
+            _status(attribution, InferenceRung.LOOP_DETECTION)
+            == "UNMEASURED"
+        )
+        assert attribution.first_failing_rung is None
+        assert attribution.verdict == "UNMEASURED"
+
+    # Finding 4 (issue item 3): exact JSON equality, bool is not int.
+    @pytest.mark.parametrize(
+        ("final", "expected"),
+        [
+            ({"done": 1}, {"done": True}),
+            ({"done": 0}, {"done": False}),
+            ({"items": [1, 2]}, {"items": [True, 2]}),
+            ({"done": 1.0}, {"done": True}),
+            (1, True),
+        ],
+    )
+    def test_int_does_not_equal_bool_in_final_state(
+        self, final: object, expected: object
+    ) -> None:
+        attribution = _attribute(
+            _run(final_state=final, expected_final_state=expected)
+        )
+        assert attribution.verdict == "FAIL"
+        assert (
+            attribution.first_failing_rung
+            is InferenceRung.TASK_COMPLETION
+        )
+
+    def test_json_number_and_key_order_equality_still_pass(self) -> None:
+        # JSON has one number type: 1 and 1.0 are the same number.
+        # Object key order is not significant.
+        attribution = _attribute(
+            _run(
+                final_state={"a": 1, "b": [2.0]},
+                expected_final_state={"b": [2], "a": 1.0},
+            )
+        )
+        assert attribution.verdict == "PASS"
+
+    # Finding 5 (issue item 4): parser escapes fail closed.
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # Huge integer latency: float() OverflowError pre-fix.
+            '{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+            '"latency_ms":1' + "0" * 400 + "}]}",
+            # Huge exponent latency: non-finite.
+            ('{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+            '"latency_ms":1e999}]}'),
+            # Duplicate keys, including one rewriting the criterion.
+            '{"runs":[{"id":"x","id":"y","steps":[{"tool":"t"}]}]}',
+            ('{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+            '"final_state":{"done":false},'
+            '"expected_final_state":{"done":true},'
+            '"expected_final_state":{"done":false}}]}'),
+            ('{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+            '"final_state":{"done":true,"done":false},'
+            '"expected_final_state":{"done":true}}]}'),
+            # Non-JSON constants.
+            ('{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+            '"latency_ms":NaN}]}'),
+            ('{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+            '"latency_ms":Infinity}]}'),
+        ],
+    )
+    def test_parser_escapes_raise_ladder_input_error(
+        self, text: str
+    ) -> None:
+        with pytest.raises(LadderInputError):
+            ladder_case_from_json(text)
+
+    @pytest.mark.parametrize("depth", [200, 2000])
+    def test_deeply_nested_final_state_refused(self, depth: int) -> None:
+        nested = "[" * depth + "]" * depth
+        text = (
+            '{"runs":[{"id":"x","steps":[{"tool":"t"}],'
+            f'"final_state":{nested},'
+            f'"expected_final_state":{nested}' + "}]}"
+        )
+        with pytest.raises(LadderInputError):
+            ladder_case_from_json(text)
+
+    def test_deeply_nested_typed_case_refused(self) -> None:
+        nested: object = []
+        for _ in range(200):
+            nested = [nested]
+        with pytest.raises(LadderInputError):
+            parse_ladder_case(
+                {"runs": [_run(final_state=nested,
+                               expected_final_state=nested)]}
+            )
+
+    # Finding 6 (issue item 5): typed numeric validation.
+    @pytest.mark.parametrize(
+        "bad", [float("nan"), float("inf"), -1.0, True, "fast", 10**400]
+    )
+    def test_step_trace_rejects_bad_numbers(self, bad: object) -> None:
+        with pytest.raises(LadderInputError):
+            StepTrace(tool="lookup", duration_ms=bad)  # type: ignore[arg-type]
+        with pytest.raises(LadderInputError):
+            StepTrace(tool="lookup", cost=bad)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "field", ["latency_ms", "cost", "max_latency_ms", "max_cost"]
+    )
+    @pytest.mark.parametrize(
+        "bad", [float("nan"), float("inf"), -0.5, False, "x", 10**400]
+    )
+    def test_run_trace_rejects_bad_numbers(
+        self, field: str, bad: object
+    ) -> None:
+        with pytest.raises(LadderInputError):
+            RunTrace(run_id="x", **{field: bad})  # type: ignore[arg-type]
+
+    def test_nan_latency_cannot_pass_typed_api(self) -> None:
+        with pytest.raises(LadderInputError):
+            RunTrace(
+                run_id="x",
+                steps=(StepTrace(tool="lookup"),),
+                latency_ms=float("nan"),
+                max_latency_ms=1000.0,
+                final_state={"done": True},
+                final_state_recorded=True,
+                expected_final_state={"done": True},
+                expected_final_state_recorded=True,
+            )
+
+    def test_typed_non_finite_final_state_refused(self) -> None:
+        with pytest.raises(LadderInputError):
+            RunTrace(
+                run_id="x",
+                final_state={"score": float("nan")},
+                final_state_recorded=True,
+                expected_final_state={"score": float("nan")},
+                expected_final_state_recorded=True,
+            )
+
+    def test_loop_threshold_must_be_an_integer(self) -> None:
+        with pytest.raises(LadderInputError):
+            LadderPolicy(loop_threshold=2.5)  # type: ignore[arg-type]
