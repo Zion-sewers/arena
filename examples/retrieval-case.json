@@ -1,0 +1,177 @@
+{
+  "baseline_corpus": [
+    {
+      "id": "restock-aisle-3",
+      "modality": "text",
+      "vector": [
+        1.0,
+        0.02,
+        0.0
+      ]
+    },
+    {
+      "id": "aisle-3-photo",
+      "modality": "image",
+      "vector": [
+        0.9,
+        0.12,
+        0.0
+      ]
+    },
+    {
+      "id": "close-aisle-3",
+      "modality": "text",
+      "vector": [
+        0.2,
+        1.02,
+        0.0
+      ]
+    },
+    {
+      "id": "forklift-manual",
+      "modality": "text",
+      "vector": [
+        0.0,
+        0.02,
+        1.0
+      ]
+    },
+    {
+      "id": "returns-policy",
+      "modality": "text",
+      "vector": [
+        -1.0,
+        0.22,
+        0.0
+      ]
+    },
+    {
+      "id": "shift-rota",
+      "modality": "text",
+      "vector": [
+        0.1,
+        -0.98,
+        0.0
+      ]
+    }
+  ],
+  "corpus": [
+    {
+      "id": "restock-aisle-3",
+      "modality": "text",
+      "vector": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "aisle-3-photo",
+      "modality": "image",
+      "vector": [
+        0.9,
+        0.1,
+        0.0
+      ]
+    },
+    {
+      "id": "close-aisle-3",
+      "modality": "text",
+      "vector": [
+        0.2,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "id": "forklift-manual",
+      "modality": "text",
+      "vector": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "returns-policy",
+      "modality": "text",
+      "vector": [
+        -1.0,
+        0.2,
+        0.0
+      ]
+    },
+    {
+      "id": "shift-rota",
+      "modality": "text",
+      "vector": [
+        0.1,
+        -1.0,
+        0.0
+      ]
+    }
+  ],
+  "grounding": [
+    {
+      "grounded_with_retrieval": true,
+      "grounded_without_retrieval": false,
+      "query_id": "restock-query"
+    },
+    {
+      "grounded_with_retrieval": true,
+      "grounded_without_retrieval": true,
+      "query_id": "forklift-query"
+    }
+  ],
+  "name": "warehouse-tickets",
+  "policy": {
+    "k": 2
+  },
+  "queries": [
+    {
+      "hard_negative_ids": [
+        "close-aisle-3"
+      ],
+      "id": "restock-query",
+      "modality": "text",
+      "paraphrases": [
+        [
+          0.98,
+          0.1,
+          0.0
+        ]
+      ],
+      "relevant_ids": [
+        "restock-aisle-3",
+        "aisle-3-photo"
+      ],
+      "vector": [
+        1.0,
+        0.05,
+        0.0
+      ]
+    },
+    {
+      "hard_negative_ids": [
+        "returns-policy"
+      ],
+      "id": "forklift-query",
+      "modality": "text",
+      "paraphrases": [
+        [
+          0.05,
+          0.0,
+          1.0
+        ]
+      ],
+      "relevant_ids": [
+        "forklift-manual"
+      ],
+      "vector": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ]
+}

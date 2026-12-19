@@ -2496,6 +2496,64 @@ def test_cost_scans_expected_calls(monkeypatch, capsys):
 
 
 
+def test_retrieval_scans_ranking_metrics(monkeypatch, capsys):
+    # arena#67: recall_at_k, mrr, hard_negative_intrusion_rate and
+    # embedding_drift are the headline metrics, filed HARD in the
+    # ledger and audited in the report. The remaining check numbers
+    # are components of their named verdicts, printed next to the
+    # policy threshold each is judged against.
+    code, out, _ = _run(
+        ["retrieval", "--case", _examples("retrieval-case.json"), "--require-all"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "retrieval eval 'warehouse-tickets': PASS" in out
+    assert "Metric ledger (retrieval): 5/5 metrics clean" in out
+    for metric in (
+        "recall_at_k",
+        "mrr",
+        "hard_negative_intrusion_rate",
+        "embedding_drift",
+        "grounding_delta",
+    ):
+        assert metric in out
+    _assert_stdout_covered(
+        out,
+        "retrieval",
+        [
+            (r"^  ranking: \w+ recall_at_k=", "recall_at_k", "ranking line"),
+            (
+                r"^  retrieval_balance: \w+ under_retrieval_rate=",
+                None,
+                "under/over rates: balance verdict components with ceilings",
+            ),
+            (
+                r"^  hard_negative: \w+ hard_negative_margin=",
+                "hard_negative_intrusion_rate",
+                "hard-negative line",
+            ),
+            (
+                r"^  paraphrase_stability: \w+ paraphrase_cosine=",
+                None,
+                "paraphrase cosine/overlap: stability components with floors",
+            ),
+            (r"^  drift: \w+ embedding_drift=", "embedding_drift", "drift line"),
+            (
+                r"^  modality: \w+ modality_recall_gap=",
+                None,
+                "modality gap/cross-modal recall: modality components",
+            ),
+            (
+                r"^  collapse: \w+ mean_pairwise_cosine=",
+                None,
+                "mean pairwise cosine: collapse component with ceiling",
+            ),
+            (r"^  grounding: \w+ grounding_delta=", "grounding_delta", "grounding line"),
+        ],
+    )
+
+
 def test_signals_scans_signal_rates(monkeypatch, capsys):
     # arena#60: signal rates are audited against the ledger. The two
     # recorded-flag rates are HARD; the five detector-labeled rates
@@ -2637,6 +2695,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("bugsmith", None): "test_bugsmith_scans_validated_share",
     ("symmetry", None): "test_symmetry_scans_persona_count",
     ("memory", None): "test_memory_scans_retrieval_delta",
+    ("retrieval", None): "test_retrieval_scans_ranking_metrics",
     ("signals", None): "test_signals_scans_signal_rates",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",

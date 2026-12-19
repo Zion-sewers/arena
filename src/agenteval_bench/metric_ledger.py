@@ -1288,6 +1288,118 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "recall_at_k": MetricSpec(
+            name="recall_at_k",
+            kind=MetricKind.HARD,
+            phenomenon="mean share of declared relevant items inside "
+            "the top K of the cosine ranking over recorded queries "
+            "(arena#67)",
+            assumptions=(
+                _a(
+                    "Relevant ids are declared ground truth; the "
+                    "metric measures ranking against the declaration, "
+                    "not whether the declaration is right",
+                    "a recall figure is quoted for queries whose "
+                    "relevant set was inferred from the ranking itself",
+                ),
+                _a(
+                    "Ties break by item id ascending, so corpus input "
+                    "order cannot change the score",
+                    "reordering the corpus changes recall_at_k",
+                ),
+                _a(
+                    "K is part of the number: recall@2 and recall@50 "
+                    "are different metrics and the report prints K",
+                    "a recall figure is quoted without its K",
+                ),
+            ),
+        ),
+        "mrr": MetricSpec(
+            name="mrr",
+            kind=MetricKind.HARD,
+            phenomenon="mean reciprocal rank of the first declared "
+            "relevant item in the full cosine ranking (arena#67)",
+            assumptions=(
+                _a(
+                    "The full ranking is scored, not only the top K, "
+                    "so a relevant item at rank 30 still counts 1/30",
+                    "an MRR figure changes when only K changes",
+                ),
+                _a(
+                    "MRR rewards the first relevant item only; it says "
+                    "nothing about the rest of the relevant set, which "
+                    "recall_at_k carries",
+                    "a high MRR is quoted while recall_at_k is low",
+                ),
+            ),
+        ),
+        "hard_negative_intrusion_rate": MetricSpec(
+            name="hard_negative_intrusion_rate",
+            kind=MetricKind.HARD,
+            phenomenon="share of queries declaring a hard negative "
+            "where a hard negative reaches the top K (arena#67)",
+            assumptions=(
+                _a(
+                    "Hard negatives are declared near-misses that look "
+                    "similar but demand a different action; undeclared "
+                    "near-misses are invisible to this rate",
+                    "an intrusion rate of zero is quoted for a corpus "
+                    "with no declared hard negatives",
+                ),
+                _a(
+                    "The denominator is queries that declare a hard "
+                    "negative, never all queries, so the rate cannot "
+                    "be diluted by easy queries",
+                    "adding queries without hard negatives lowers "
+                    "the intrusion rate",
+                ),
+            ),
+        ),
+        "embedding_drift": MetricSpec(
+            name="embedding_drift",
+            kind=MetricKind.HARD,
+            phenomenon="mean 1-cosine displacement per corpus item "
+            "between a baseline snapshot and the current snapshot "
+            "(arena#67)",
+            assumptions=(
+                _a(
+                    "Both snapshots cover exactly the same item ids; "
+                    "a partial baseline is refused, not averaged over",
+                    "a drift figure is quoted from snapshots with "
+                    "different id sets",
+                ),
+                _a(
+                    "Drift is displacement, not damage: the report "
+                    "pairs it with recall drop versus baseline before "
+                    "any verdict",
+                    "a drift figure is quoted as degradation while "
+                    "recall held or rose",
+                ),
+            ),
+        ),
+        "grounding_delta": MetricSpec(
+            name="grounding_delta",
+            kind=MetricKind.HARD,
+            phenomenon="with-retrieval minus without-retrieval "
+            "recorded grounded-answer rate over paired queries "
+            "(arena#67)",
+            assumptions=(
+                _a(
+                    "Pairs are the same query recorded both ways; "
+                    "gains and regressions are counted separately "
+                    "next to the delta",
+                    "a grounding delta is quoted without its pair "
+                    "count, gains, or regressions",
+                ),
+                _a(
+                    "Attribution is asserted by the pairing: the "
+                    "recorded booleans do not prove the retrieved "
+                    "context caused the grounded answer",
+                    "a grounding delta is quoted as proof retrieval "
+                    "caused the improvement",
+                ),
+            ),
+        ),
         "stop_generation_rate": MetricSpec(
             name="stop_generation_rate",
             kind=MetricKind.HARD,
