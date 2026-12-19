@@ -2509,12 +2509,13 @@ def test_retrieval_scans_ranking_metrics(monkeypatch, capsys):
     )
     assert code == 0, out
     assert "retrieval eval 'warehouse-tickets': PASS" in out
-    assert "Metric ledger (retrieval): 4/4 metrics clean" in out
+    assert "Metric ledger (retrieval): 5/5 metrics clean" in out
     for metric in (
         "recall_at_k",
         "mrr",
         "hard_negative_intrusion_rate",
         "embedding_drift",
+        "grounding_delta",
     ):
         assert metric in out
     _assert_stdout_covered(
@@ -2548,6 +2549,7 @@ def test_retrieval_scans_ranking_metrics(monkeypatch, capsys):
                 None,
                 "mean pairwise cosine: collapse component with ceiling",
             ),
+            (r"^  grounding: \w+ grounding_delta=", "grounding_delta", "grounding line"),
         ],
     )
 
