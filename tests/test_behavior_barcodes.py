@@ -254,6 +254,7 @@ def test_factory_only_results_and_replace_forgery_refused() -> None:
     with pytest.raises(BehaviorBarcodeError, match="factory-only"):
         RegimeAssessment(
             persona_id="persona_a",
+            feature_names=("x", "y"),
             current_window_id="current",
             baseline_window_ids=("base_a", "base_b"),
             nearest_baseline_window_id="base_a",
@@ -450,3 +451,64 @@ def test_incoherent_baselines_abstain_and_single_sample_flagged() -> None:
     )
     assert single.baselines_effectively_single_sample
     assert "SINGLE-SAMPLE BASELINES" in single.summary()
+
+
+def test_noise_boundary_equality_policy_refused() -> None:
+    # At threshold == noise_lifetime / 2 an epsilon perturbation that
+    # moves a bar across the noise boundary costs slightly more than
+    # noise_lifetime / 2 in filtered bottleneck distance and would
+    # manufacture a corroborated alert; the boundary point itself is
+    # refused, not only points strictly below it.
+    with pytest.raises(BehaviorBarcodeError, match="at or below"):
+        replace(POLICY, noise_lifetime=0.1, bottleneck_threshold=0.05)
+
+
+def test_abstention_is_not_quiet_and_summary_carries_boundary() -> None:
+    incoherent = assess_regime_change(
+        [report("base_a", SQUARE), report("base_b", BIG_SQUARE)],
+        report("current", SQUARE_B),
+    )
+    assert incoherent.abstained
+    assert not incoherent.alerted
+    alert = assess_regime_change(
+        [report("base_a", SQUARE), report("base_b", SQUARE_B)],
+        report("current", BIG_SQUARE),
+    )
+    assert alert.alerted and not alert.abstained
+    assert alert.feature_names == ("x", "y")
+    summary = alert.summary()
+    assert "features=x,y" in summary
+    assert "step order and feature scaling are not assessed" in summary
+    assert "step order" in report("w1", SQUARE).summary()
+
+
+def test_deviation_stamp_fires_in_both_directions() -> None:
+    sensitive = replace(POLICY, bottleneck_threshold=0.1, noise_lifetime=0.01)
+    assessment = assess_regime_change(
+        [report("base_a", SQUARE, sensitive), report("base_b", SQUARE_B, sensitive)],
+        report("current", BIG_SQUARE, sensitive),
+    )
+    summary = assessment.summary()
+    assert "DEVIATES FROM DEFAULT POLICY" in summary
+    assert "threshold lower" in summary
+    assert "uncalibrated" in summary
+    assert "WEAKER" not in summary
+
+
+def test_permuted_duplicate_baseline_refused() -> None:
+    permuted = (SQUARE[2], SQUARE[0], SQUARE[3], SQUARE[1])
+    with pytest.raises(BehaviorBarcodeError, match="duplicate baseline"):
+        assess_regime_change(
+            [report("base_a", SQUARE), report("base_b", permuted)],
+            report("current", BIG_SQUARE),
+        )
+
+
+def test_mutated_report_refused_at_consumption() -> None:
+    baselines = [report("base_a", SQUARE), report("base_b", SQUARE_B)]
+    current = report("current", SQUARE_B)
+    donor = report("donor", BIG_SQUARE)
+    object.__setattr__(current, "intervals", donor.intervals)
+    object.__setattr__(current, "scale_rows", donor.scale_rows)
+    with pytest.raises(BehaviorBarcodeError, match="factory-only"):
+        assess_regime_change(baselines, current)
