@@ -3461,8 +3461,8 @@ def cmd_positional(args: list[str]) -> int:
     from agenteval_bench.positional_hallucination import (
         RunReviewVerdict,
         analyze_positional,
-        positional_case_from_json,
         decisions_from_json,
+        positional_case_from_json,
         render_positional_summary,
         review_run,
     )
@@ -3511,6 +3511,11 @@ def cmd_positional(args: list[str]) -> int:
             "hallucinations": curve.hallucination_count,
             "overall_rate": curve.overall_rate,
             "mean_output_length_tokens": curve.mean_output_length_tokens,
+            "median_output_length_tokens": curve.median_output_length_tokens,
+            "max_output_length_tokens": curve.max_output_length_tokens,
+            "suggested_cap_tokens": curve.suggested_cap_tokens,
+            "tail_minus_head_low": curve.tail_minus_head_low,
+            "tail_minus_head_high": curve.tail_minus_head_high,
             "slope_per_unit_position": curve.slope_per_unit_position,
             "head_rate": curve.head_rate,
             "tail_rate": curve.tail_rate,
@@ -3537,6 +3542,7 @@ def cmd_positional(args: list[str]) -> int:
         "command": "positional",
         "claims": report.claim_count,
         "cases": report.case_count,
+        "report_digest": report.report_digest,
         "policy": {
             "bin_count": report.policy.bin_count,
             "alpha": report.policy.alpha,

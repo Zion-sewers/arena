@@ -437,6 +437,7 @@ from agenteval_bench.perturbation import (
     verify_stability_report,
 )
 from agenteval_bench.positional_hallucination import (
+    ClaimSpan,
     LengthPolicyAction,
     LengthPolicyDecision,
     PositionBin,
@@ -450,6 +451,7 @@ from agenteval_bench.positional_hallucination import (
     VerificationStatus,
     analyze_positional,
     claims_from_json,
+    claims_from_spans,
     decisions_from_json,
     positional_case_from_json,
     render_positional_summary,
@@ -686,6 +688,7 @@ __all__ = [
     "CheckResult",
     "ClaimAssessment",
     "ClaimRecord",
+    "ClaimSpan",
     "ClaimVerdict",
     "CoherenceOutcome",
     "CoherencePolicy",
@@ -1028,6 +1031,7 @@ __all__ = [
     "check_summarization",
     "check_symmetry",
     "claims_from_json",
+    "claims_from_spans",
     "classify_drift",
     "compare_ladders",
     "compare_reports",

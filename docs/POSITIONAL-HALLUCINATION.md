@@ -24,9 +24,9 @@ Normalized position is `token_position / output_length_tokens`.
 The hallucination-rate curve over normalized position is computed
 **per slice, always**. The aggregate curve is printed as context only
 and never flags or clears a slice: pooling masks slice-concentrated
-degradation (tail degradation on high-complexity slices but not
-simple ones points at conditioning weakness under load; uniform tail
-degradation points at the decoding setup). A report with no slice
+degradation. A slice-concentrated pattern and a uniform pattern are
+different observations that suggest different follow-up experiments;
+neither identifies a mechanism on its own. A report with no slice
 curves cannot be constructed.
 
 The declared slope test is a within-case permutation test on the
@@ -49,10 +49,16 @@ policy is not the fix.
 ## Length-conditional policy
 
 A flagged slice forces a recorded length-policy decision:
-`max-output-length-cap` (with the cap in tokens; an unnumbered cap is
-refused), `mid-generation-reanchoring`, or
-`decoding-strategy-change`. The run review fails when a flagged
-slice has no decision in the log. The decision is recorded, not
+`max-output-length-cap` (with the cap in tokens; an unnumbered cap,
+or a cap at or above the longest observed output, is refused),
+`mid-generation-reanchoring` (with the re-anchor interval), or
+`decoding-strategy-change` (with the named change). Every decision
+is bound to the report digest of the exact claims and policy it
+answers; a pre-written or reused decision does not clear a flag.
+The run review fails when a flagged slice has no such decision.
+Flagged slices carry a suggested cap derived from the first degraded
+bin edge at the slice median length, so the number starts from the
+curve, not intuition; coverage truncated by a cap is not measured. The decision is recorded, not
 applied: this harness has no deployment surface to cap.
 
 ## Limits
@@ -76,5 +82,6 @@ PYTHONPATH=src python -m agenteval_bench.positional_hallucination_demo
 Exit 0 = run review pass, 1 = flagged slice without a recorded
 decision, 2 = unmeasured or bad input. Input is
 `{"claims": [...], "decisions": [...]}`; see
-`examples/positional-case.json`. Complements trace coherence
+`examples/positional-case.json` (synthetic data, generated to flag
+the complex slice; it is not recorded model output). Complements trace coherence
 (issue #62, coherence within a chain, no positional dimension).

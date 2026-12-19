@@ -48,7 +48,11 @@ What this module is
    cap, mid-generation re-anchoring, or decoding-strategy change).
    Ignoring the signal is a failed review, not a footnote. The
    decision is recorded, not applied: this module has no deployment
-   surface to cap, and pretending otherwise would be theater.
+   surface to cap, and pretending otherwise would be theater. The
+   decision is bound to the report digest of the exact claims and
+   policy, carries its parameters (cap tokens, re-anchor interval,
+   or the named decoding change), and a cap that does not bind on
+   observed outputs fails the review.
 
 Measurement limits (declared, not discovered later)
 ---------------------------------------------------
@@ -76,14 +80,17 @@ positional dimension.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import random
-from collections.abc import Iterable, Mapping
+import statistics
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 
 __all__ = [
+    "ClaimSpan",
     "LengthPolicyAction",
     "LengthPolicyDecision",
     "PositionBin",
@@ -96,9 +103,10 @@ __all__ = [
     "SliceVerdict",
     "VerificationStatus",
     "analyze_positional",
-    "positional_case_from_json",
     "claims_from_json",
+    "claims_from_spans",
     "decisions_from_json",
+    "positional_case_from_json",
     "render_positional_summary",
     "review_run",
 ]
@@ -146,7 +154,7 @@ def _require_text(value: object, field: str) -> str:
 
 def _require_int(value: object, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{field} must be an integer, got {type(value).__name__}")
+        raise TypeError(f"{field} must be an integer, got {type(value).__name__}")
     return value
 
 
@@ -165,15 +173,17 @@ class PositionalClaim:
     output_length_tokens: int
     status: VerificationStatus
     verification_source: str
+    tokenizer_id: str
 
     def __post_init__(self) -> None:
         _require_text(self.case_id, "case_id")
         _require_text(self.slice_name, "slice_name")
         _require_text(self.verification_source, "verification_source")
+        _require_text(self.tokenizer_id, "tokenizer_id")
         _require_int(self.token_position, "token_position")
         _require_int(self.output_length_tokens, "output_length_tokens")
         if not isinstance(self.status, VerificationStatus):
-            raise ValueError("status must be a VerificationStatus")
+            raise TypeError("status must be a VerificationStatus")
         if self.output_length_tokens <= 0:
             raise ValueError("output_length_tokens must be > 0")
         if not 0 <= self.token_position < self.output_length_tokens:
@@ -232,7 +242,7 @@ class PositionalPolicy:
                 "resolve the declared alpha"
             )
         if not isinstance(self.correct_for_slices, bool):
-            raise ValueError("correct_for_slices must be a bool")
+            raise TypeError("correct_for_slices must be a bool")
 
 
 @dataclass(frozen=True)
@@ -261,6 +271,11 @@ class SliceCurve:
     hallucination_count: int
     overall_rate: float
     mean_output_length_tokens: float
+    median_output_length_tokens: float
+    max_output_length_tokens: int
+    suggested_cap_tokens: int | None
+    tail_minus_head_low: float | None
+    tail_minus_head_high: float | None
     bins: tuple[PositionBin, ...]
     slope_per_unit_position: float | None
     head_rate: float | None
@@ -285,6 +300,7 @@ class PositionalReport:
     aggregate: SliceCurve
     claim_count: int
     case_count: int
+    report_digest: str
 
     def __post_init__(self) -> None:
         if not self.slices:
@@ -319,14 +335,18 @@ class LengthPolicyDecision:
     slice_name: str
     action: LengthPolicyAction
     rationale: str
+    report_digest: str
     max_output_length_tokens: int | None = None
+    reanchor_interval_tokens: int | None = None
+    decoding_change: str | None = None
 
     def __post_init__(self) -> None:
         _require_text(self.decision_id, "decision_id")
         _require_text(self.slice_name, "slice_name")
         _require_text(self.rationale, "rationale")
+        _require_text(self.report_digest, "report_digest")
         if not isinstance(self.action, LengthPolicyAction):
-            raise ValueError("action must be a LengthPolicyAction")
+            raise TypeError("action must be a LengthPolicyAction")
         if self.action is LengthPolicyAction.MAX_OUTPUT_LENGTH_CAP:
             if self.max_output_length_tokens is None:
                 raise ValueError(
@@ -341,6 +361,34 @@ class LengthPolicyDecision:
             raise ValueError(
                 "max_output_length_tokens is only meaningful for a "
                 "max-output-length-cap decision"
+            )
+        if self.action is LengthPolicyAction.MID_GENERATION_REANCHORING:
+            if self.reanchor_interval_tokens is None:
+                raise ValueError(
+                    "a mid-generation-reanchoring decision must declare "
+                    "reanchor_interval_tokens; re-anchoring at no stated "
+                    "interval is not a deployment constraint"
+                )
+            _require_int(self.reanchor_interval_tokens, "reanchor_interval_tokens")
+            if self.reanchor_interval_tokens <= 0:
+                raise ValueError("reanchor_interval_tokens must be > 0")
+        elif self.reanchor_interval_tokens is not None:
+            raise ValueError(
+                "reanchor_interval_tokens is only meaningful for a "
+                "mid-generation-reanchoring decision"
+            )
+        if self.action is LengthPolicyAction.DECODING_STRATEGY_CHANGE:
+            if self.decoding_change is None:
+                raise ValueError(
+                    "a decoding-strategy-change decision must declare "
+                    "decoding_change; an unnamed change is not a "
+                    "deployment constraint"
+                )
+            _require_text(self.decoding_change, "decoding_change")
+        elif self.decoding_change is not None:
+            raise ValueError(
+                "decoding_change is only meaningful for a "
+                "decoding-strategy-change decision"
             )
 
 
@@ -363,6 +411,19 @@ def _wilson(hits: int, total: int) -> tuple[float, float]:
         / denom
     )
     return max(0.0, center - half), min(1.0, center + half)
+
+
+def _newcombe_diff(
+    hits_a: int, total_a: int, hits_b: int, total_b: int
+) -> tuple[float, float]:
+    """Newcombe interval for rate_a - rate_b from Wilson intervals."""
+    rate_a, rate_b = hits_a / total_a, hits_b / total_b
+    low_a, high_a = _wilson(hits_a, total_a)
+    low_b, high_b = _wilson(hits_b, total_b)
+    diff = rate_a - rate_b
+    low = diff - math.sqrt((rate_a - low_a) ** 2 + (high_b - rate_b) ** 2)
+    high = diff + math.sqrt((high_a - rate_a) ** 2 + (rate_b - low_b) ** 2)
+    return max(-1.0, low), min(1.0, high)
 
 
 def _bins(claims: list[PositionalClaim], bin_count: int) -> tuple[PositionBin, ...]:
@@ -438,6 +499,12 @@ def _curve(
     hits = sum(1 for c in claims if c.is_hallucination)
     overall = hits / claim_count
     mean_length = sum(c.output_length_tokens for c in claims) / claim_count
+    median_length = float(
+        statistics.median(c.output_length_tokens for c in claims)
+    )
+    max_length = max(c.output_length_tokens for c in claims)
+    sources = {c.verification_source for c in claims}
+    tokenizers = {c.tokenizer_id for c in claims}
     head = [c for c in claims if c.normalized_position < _HEAD_UPPER]
     tail = [c for c in claims if c.normalized_position >= _TAIL_LOWER]
     head_rate = (
@@ -457,7 +524,22 @@ def _curve(
     reasons: list[str] = []
     p_value: float | None = None
 
-    if not gate:
+    if gate and len(sources) > 1:
+        verdict = SliceVerdict.UNMEASURED
+        reasons.append(
+            f"slice pools {len(sources)} verification sources "
+            f"{sorted(sources)}; verifiers of different strictness can "
+            "manufacture a positional signal, so split the slice by "
+            "verification source"
+        )
+    elif gate and len(tokenizers) > 1:
+        verdict = SliceVerdict.UNMEASURED
+        reasons.append(
+            f"slice pools {len(tokenizers)} tokenizers "
+            f"{sorted(tokenizers)}; token positions are not comparable "
+            "across tokenizers, so split the slice by tokenizer"
+        )
+    elif not gate:
         # UNMEASURED, not NO_SIGNAL: the aggregate is never gated, so it
         # must not read as a clean positional verdict.
         verdict = SliceVerdict.UNMEASURED
@@ -529,6 +611,32 @@ def _curve(
                     f"tail-head {tail_minus_head:.3f} does not exceed margin "
                     f"{policy.tail_margin:.3f}"
                 )
+            reasons.append(
+                f"resolution: with {claim_count} claims in {case_count} "
+                f"cases, tail-head effects at or below the margin "
+                f"{policy.tail_margin:.3f} are not ruled out by this run"
+            )
+    bins = _bins(claims, policy.bin_count)
+    suggested_cap: int | None = None
+    if verdict is SliceVerdict.TAIL_DEGRADATION and head_rate is not None:
+        for position_bin in bins:
+            if (
+                position_bin.rate is not None
+                and position_bin.rate > head_rate + policy.tail_margin
+            ):
+                # First degraded bin edge, in absolute tokens at the
+                # slice median length. A derivation the owner can
+                # audit, not a prescription: coverage truncated by
+                # the cap is not measured here.
+                suggested_cap = max(1, round(position_bin.lower * median_length))
+                break
+    diff_low: float | None = None
+    diff_high: float | None = None
+    if head and tail:
+        diff_low, diff_high = _newcombe_diff(
+            sum(1 for c in tail if c.is_hallucination), len(tail),
+            sum(1 for c in head if c.is_hallucination), len(head),
+        )
     return SliceCurve(
         slice_name=name,
         claim_count=claim_count,
@@ -536,7 +644,12 @@ def _curve(
         hallucination_count=hits,
         overall_rate=overall,
         mean_output_length_tokens=mean_length,
-        bins=_bins(claims, policy.bin_count),
+        median_output_length_tokens=median_length,
+        max_output_length_tokens=max_length,
+        suggested_cap_tokens=suggested_cap,
+        tail_minus_head_low=diff_low,
+        tail_minus_head_high=diff_high,
+        bins=bins,
         slope_per_unit_position=slope,
         head_rate=head_rate,
         tail_rate=tail_rate,
@@ -559,9 +672,39 @@ def analyze_positional(
         raise ValueError("no claims; a positional curve needs recorded claims")
     for claim in materialized:
         if not isinstance(claim, PositionalClaim):
-            raise ValueError(
+            raise TypeError(
                 f"claims must be PositionalClaim values, got "
                 f"{type(claim).__name__}"
+            )
+    seen_claims: set[tuple[str, str, int, int, str, str, str]] = set()
+    case_slice: dict[str, str] = {}
+    case_output: dict[str, tuple[int, str]] = {}
+    for claim in materialized:
+        key = (
+            claim.case_id, claim.slice_name, claim.token_position,
+            claim.output_length_tokens, claim.status.value,
+            claim.verification_source, claim.tokenizer_id,
+        )
+        if key in seen_claims:
+            raise ValueError(
+                f"duplicate claim record for case {claim.case_id!r} at "
+                f"token {claim.token_position}; duplicated records "
+                "inflate n and manufacture significance"
+            )
+        seen_claims.add(key)
+        prior_slice = case_slice.setdefault(claim.case_id, claim.slice_name)
+        if prior_slice != claim.slice_name:
+            raise ValueError(
+                f"case {claim.case_id!r} appears in slices "
+                f"{prior_slice!r} and {claim.slice_name!r}; one case is "
+                "one output in one slice"
+            )
+        output = (claim.output_length_tokens, claim.tokenizer_id)
+        prior_output = case_output.setdefault(claim.case_id, output)
+        if prior_output != output:
+            raise ValueError(
+                f"case {claim.case_id!r} carries inconsistent output "
+                f"length/tokenizer {prior_output} vs {output}"
             )
     by_slice: dict[str, list[PositionalClaim]] = {}
     for claim in materialized:
@@ -582,7 +725,40 @@ def analyze_positional(
         aggregate=aggregate,
         claim_count=len(materialized),
         case_count=len({c.case_id for c in materialized}),
+        report_digest=_report_digest(materialized, policy),
     )
+
+
+def _report_digest(claims: list[PositionalClaim], policy: PositionalPolicy) -> str:
+    """Digest binding a decision to this exact data and policy.
+
+    A decision recorded against another run's digest does not satisfy
+    this run's review, so a pre-written or reused decision cannot
+    clear a flag it never saw.
+    """
+    canonical = {
+        "policy": {
+            "bin_count": policy.bin_count,
+            "alpha": policy.alpha,
+            "tail_margin": policy.tail_margin,
+            "min_claims_per_slice": policy.min_claims_per_slice,
+            "min_cases_per_slice": policy.min_cases_per_slice,
+            "min_claims_per_region": policy.min_claims_per_region,
+            "permutation_reps": policy.permutation_reps,
+            "seed": policy.seed,
+            "correct_for_slices": policy.correct_for_slices,
+        },
+        "claims": sorted(
+            [
+                c.case_id, c.slice_name, c.token_position,
+                c.output_length_tokens, c.status.value,
+                c.verification_source, c.tokenizer_id,
+            ]
+            for c in claims
+        ),
+    }
+    payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def review_run(
@@ -599,7 +775,7 @@ def review_run(
     seen: set[str] = set()
     for decision in decision_list:
         if not isinstance(decision, LengthPolicyDecision):
-            raise ValueError(
+            raise TypeError(
                 f"decisions must be LengthPolicyDecision values, got "
                 f"{type(decision).__name__}"
             )
@@ -613,9 +789,27 @@ def review_run(
                 f"two length-policy decisions for slice "
                 f"{decision.slice_name!r}; the log must carry exactly one"
             )
+        if decision.report_digest != report.report_digest:
+            raise ValueError(
+                f"decision {decision.decision_id!r} is bound to report "
+                f"digest {decision.report_digest[:12]}..., not this "
+                f"run's {report.report_digest[:12]}...; a decision "
+                "recorded against other data or policy does not clear "
+                "this flag"
+            )
         seen.add(decision.slice_name)
     flagged = report.flagged_slices
     missing = tuple(name for name in flagged if name not in seen)
+    curves = {curve.slice_name: curve for curve in report.slices}
+    non_binding: list[str] = []
+    for decision in decision_list:
+        if (
+            decision.action is LengthPolicyAction.MAX_OUTPUT_LENGTH_CAP
+            and decision.max_output_length_tokens is not None
+            and decision.max_output_length_tokens
+            >= curves[decision.slice_name].max_output_length_tokens
+        ):
+            non_binding.append(decision.slice_name)
     unmeasured = report.unmeasured_slices
     findings: list[str] = []
     for name in missing:
@@ -623,14 +817,20 @@ def review_run(
             f"slice {name!r} flagged tail-degradation with no recorded "
             "length-policy decision; ignoring the signal fails the run review"
         )
+    for name in non_binding:
+        findings.append(
+            f"slice {name!r} cap does not bind: it is at or above the "
+            "longest observed output in the slice, so it constrains "
+            "nothing that was measured"
+        )
     for name in flagged:
-        if name in seen:
+        if name in seen and name not in non_binding:
             findings.append(f"slice {name!r} flagged; decision recorded")
     for name in unmeasured:
         findings.append(
             f"slice {name!r} is unmeasured; no positional claim either way"
         )
-    if missing:
+    if missing or non_binding:
         verdict = RunReviewVerdict.FAIL
     elif unmeasured:
         verdict = RunReviewVerdict.UNMEASURED
@@ -645,6 +845,91 @@ def review_run(
     )
 
 
+@dataclass(frozen=True)
+class ClaimSpan:
+    """A verified claim located by character span in one output.
+
+    The recording seam from a generative eval: the harness that
+    extracted and verified claims supplies spans; this module turns
+    them into positional records with a declared token counter, so
+    position is measured, not hand-supplied.
+    """
+
+    char_start: int
+    char_end: int
+    status: VerificationStatus
+    verification_source: str
+
+    def __post_init__(self) -> None:
+        _require_int(self.char_start, "char_start")
+        _require_int(self.char_end, "char_end")
+        _require_text(self.verification_source, "verification_source")
+        if not isinstance(self.status, VerificationStatus):
+            raise TypeError("status must be a VerificationStatus")
+        if not 0 <= self.char_start < self.char_end:
+            raise ValueError("claim span must satisfy 0 <= char_start < char_end")
+
+
+def claims_from_spans(
+    *,
+    case_id: str,
+    slice_name: str,
+    output_text: str,
+    tokenizer_id: str,
+    count_tokens: Callable[[str], int],
+    spans: Iterable[ClaimSpan],
+) -> tuple[PositionalClaim, ...]:
+    """Record positional claims from verified spans in one output.
+
+    ``count_tokens`` is the declared tokenizer seam: token position of
+    a claim is the token count of the output prefix before its span,
+    and output length is the token count of the whole output. A span
+    outside the output, or a counter that disagrees with itself
+    (prefix longer than the whole), is refused.
+    """
+    _require_text(case_id, "case_id")
+    _require_text(slice_name, "slice_name")
+    _require_text(tokenizer_id, "tokenizer_id")
+    if not isinstance(output_text, str) or not output_text:
+        raise ValueError("output_text must be a non-empty string")
+    output_length = count_tokens(output_text)
+    _require_int(output_length, "count_tokens(output_text)")
+    if output_length <= 0:
+        raise ValueError("token counter returned a non-positive output length")
+    claims: list[PositionalClaim] = []
+    for span in spans:
+        if not isinstance(span, ClaimSpan):
+            raise TypeError(
+                f"spans must be ClaimSpan values, got {type(span).__name__}"
+            )
+        if span.char_end > len(output_text):
+            raise ValueError(
+                f"claim span [{span.char_start}, {span.char_end}) lies "
+                f"outside the {len(output_text)}-character output"
+            )
+        position = count_tokens(output_text[: span.char_start])
+        _require_int(position, "count_tokens(prefix)")
+        if not 0 <= position < output_length:
+            raise ValueError(
+                f"token counter places a claim at token {position} of "
+                f"{output_length}; the counter disagrees with itself"
+            )
+        claims.append(
+            PositionalClaim(
+                case_id=case_id,
+                slice_name=slice_name,
+                token_position=position,
+                output_length_tokens=output_length,
+                status=span.status,
+                verification_source=span.verification_source,
+                tokenizer_id=tokenizer_id,
+            )
+        )
+    if not claims:
+        raise ValueError("no claim spans; nothing was recorded")
+    return tuple(claims)
+
+
 _CLAIM_KEYS = frozenset(
     {
         "case_id",
@@ -653,16 +938,21 @@ _CLAIM_KEYS = frozenset(
         "output_length_tokens",
         "status",
         "verification_source",
+        "tokenizer_id",
     }
 )
 _DECISION_KEYS = frozenset(
-    {"decision_id", "slice", "action", "rationale", "max_output_length_tokens"}
+    {
+        "decision_id", "slice", "action", "rationale", "report_digest",
+        "max_output_length_tokens", "reanchor_interval_tokens",
+        "decoding_change",
+    }
 )
 
 
 def _strict_object(value: object, keys: frozenset[str], what: str) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
-        raise ValueError(f"{what} must be a JSON object")
+        raise TypeError(f"{what} must be a JSON object")
     unknown = set(value) - keys
     if unknown:
         raise ValueError(f"{what} has unknown keys: {sorted(unknown)}")
@@ -693,12 +983,15 @@ def _claim_from_object(value: object, what: str) -> PositionalClaim:
         verification_source=_require_text(
             obj["verification_source"], f"{what} verification_source"
         ),
+        tokenizer_id=_require_text(obj["tokenizer_id"], f"{what} tokenizer_id"),
     )
 
 
 def _decision_from_object(value: object, what: str) -> LengthPolicyDecision:
     obj = _strict_object(value, _DECISION_KEYS, what)
-    missing = {"decision_id", "slice", "action", "rationale"} - set(obj)
+    missing = {
+        "decision_id", "slice", "action", "rationale", "report_digest"
+    } - set(obj)
     if missing:
         raise ValueError(f"{what} is missing keys: {sorted(missing)}")
     try:
@@ -710,13 +1003,24 @@ def _decision_from_object(value: object, what: str) -> LengthPolicyDecision:
             f"{obj['action']!r}"
         ) from None
     cap = obj.get("max_output_length_tokens")
+    interval = obj.get("reanchor_interval_tokens")
+    change = obj.get("decoding_change")
     return LengthPolicyDecision(
         decision_id=_require_text(obj["decision_id"], f"{what} decision_id"),
         slice_name=_require_text(obj["slice"], f"{what} slice"),
         action=action,
         rationale=_require_text(obj["rationale"], f"{what} rationale"),
+        report_digest=_require_text(obj["report_digest"], f"{what} report_digest"),
         max_output_length_tokens=(
             None if cap is None else _require_int(cap, f"{what} max_output_length_tokens")
+        ),
+        reanchor_interval_tokens=(
+            None
+            if interval is None
+            else _require_int(interval, f"{what} reanchor_interval_tokens")
+        ),
+        decoding_change=(
+            None if change is None else _require_text(change, f"{what} decoding_change")
         ),
     )
 
@@ -732,7 +1036,7 @@ def claims_from_json(text: str) -> tuple[PositionalClaim, ...]:
     """Parse a JSON list of claim objects, strictly."""
     data = _parse_json(text, "claims file")
     if not isinstance(data, list):
-        raise ValueError("claims file must be a JSON list of claim objects")
+        raise TypeError("claims file must be a JSON list of claim objects")
     return tuple(
         _claim_from_object(item, f"claims[{i}]") for i, item in enumerate(data)
     )
@@ -742,7 +1046,7 @@ def decisions_from_json(text: str) -> tuple[LengthPolicyDecision, ...]:
     """Parse a JSON list of length-policy decision objects, strictly."""
     data = _parse_json(text, "decisions file")
     if not isinstance(data, list):
-        raise ValueError("decisions file must be a JSON list of decision objects")
+        raise TypeError("decisions file must be a JSON list of decision objects")
     return tuple(
         _decision_from_object(item, f"decisions[{i}]") for i, item in enumerate(data)
     )
@@ -762,10 +1066,10 @@ def positional_case_from_json(
         raise ValueError("case file is missing 'claims'")
     raw_claims = obj["claims"]
     if not isinstance(raw_claims, list):
-        raise ValueError("case 'claims' must be a list")
+        raise TypeError("case 'claims' must be a list")
     raw_decisions = obj.get("decisions", [])
     if not isinstance(raw_decisions, list):
-        raise ValueError("case 'decisions' must be a list")
+        raise TypeError("case 'decisions' must be a list")
     claims = tuple(
         _claim_from_object(item, f"claims[{i}]") for i, item in enumerate(raw_claims)
     )
@@ -779,7 +1083,12 @@ def positional_case_from_json(
 def _curve_line(curve: SliceCurve) -> str:
     bins = " ".join(
         f"[{b.lower:.2f},{b.upper:.2f})="
-        + ("n/a" if b.rate is None else f"{b.rate:.3f}(n={b.claims})")
+        + (
+            "n/a"
+            if b.rate is None
+            else f"{b.rate:.3f}[{b.wilson_low:.3f},{b.wilson_high:.3f}]"
+            f"(n={b.claims})"
+        )
         for b in curve.bins
     )
     p = "n/a" if curve.p_value is None else f"{curve.p_value:.4f}"
@@ -788,11 +1097,25 @@ def _curve_line(curve: SliceCurve) -> str:
         if curve.slope_per_unit_position is None
         else f"{curve.slope_per_unit_position:.3f}"
     )
+    diff = (
+        "n/a"
+        if curve.tail_minus_head is None
+        else f"{curve.tail_minus_head:.3f}"
+        f"[{curve.tail_minus_head_low:.3f},{curve.tail_minus_head_high:.3f}]"
+    )
+    cap = (
+        ""
+        if curve.suggested_cap_tokens is None
+        else f" suggested_cap={curve.suggested_cap_tokens}tok"
+    )
     return (
         f"{curve.slice_name}: verdict={curve.verdict.value} "
         f"claims={curve.claim_count} cases={curve.case_count} "
         f"overall={curve.overall_rate:.3f} slope={slope} p={p} "
-        f"alpha={curve.alpha_used:.4f} curve {bins}"
+        f"alpha={curve.alpha_used:.4f} tail-head={diff} "
+        f"length mean={curve.mean_output_length_tokens:.0f} "
+        f"median={curve.median_output_length_tokens:.0f} "
+        f"max={curve.max_output_length_tokens}tok{cap} curve {bins}"
     )
 
 
@@ -806,7 +1129,8 @@ def render_positional_summary(
             f"{report.case_count} cases, {len(report.slices)} slices "
             f"(declared test: within-case permutation, "
             f"{report.policy.permutation_reps} reps, seed {report.policy.seed}; "
-            f"margin {report.policy.tail_margin:.3f})"
+            f"margin {report.policy.tail_margin:.3f}; "
+            f"report_digest {report.report_digest[:12]}...)"
         )
     ]
     lines.extend(_curve_line(s) for s in report.slices)

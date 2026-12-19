@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from agenteval_bench.positional_hallucination import (
+    ClaimSpan,
     LengthPolicyAction,
     LengthPolicyDecision,
     PositionalClaim,
@@ -23,9 +24,10 @@ from agenteval_bench.positional_hallucination import (
     SliceVerdict,
     VerificationStatus,
     analyze_positional,
-    positional_case_from_json,
     claims_from_json,
+    claims_from_spans,
     decisions_from_json,
+    positional_case_from_json,
     review_run,
 )
 
@@ -46,6 +48,7 @@ def claim(
             VerificationStatus.UNVERIFIED if unverified else VerificationStatus.VERIFIED
         ),
         verification_source="test-verifier",
+        tokenizer_id="test-tokenizer",
     )
 
 
@@ -84,6 +87,7 @@ def test_rising_slice_flags_and_forces_decision() -> None:
         slice_name="complex",
         action=LengthPolicyAction.MAX_OUTPUT_LENGTH_CAP,
         rationale="tail degradation above margin",
+        report_digest=report.report_digest,
         max_output_length_tokens=600,
     )
     assert review_run(report, (decision,)).verdict is RunReviewVerdict.PASS
@@ -157,11 +161,11 @@ def test_few_cases_is_unmeasured_even_with_many_claims() -> None:
 
 def test_all_unverified_is_unmeasured_all_verified_is_no_signal() -> None:
     broken = [
-        claim(f"c{case}", "broken", k * 100, unverified=True)
+        claim(f"broken-{case}", "broken", k * 100, unverified=True)
         for case in range(15) for k in range(10)
     ]
     clean = [
-        claim(f"c{case}", "clean", k * 100)
+        claim(f"clean-{case}", "clean", k * 100)
         for case in range(15) for k in range(10)
     ]
     report = analyze_positional(broken + clean, FAST)
@@ -217,6 +221,7 @@ def test_aggregate_only_report_is_refused() -> None:
             aggregate=report.aggregate,
             claim_count=report.claim_count,
             case_count=report.case_count,
+            report_digest=report.report_digest,
         )
 
 
@@ -227,6 +232,8 @@ def test_decision_log_fails_closed() -> None:
         slice_name="complx",
         action=LengthPolicyAction.DECODING_STRATEGY_CHANGE,
         rationale="typo slice",
+        report_digest=report.report_digest,
+        decoding_change="temperature 0.7 to 0.2",
     )
     with pytest.raises(ValueError, match="unknown slice"):
         review_run(report, (typo,))
@@ -235,6 +242,8 @@ def test_decision_log_fails_closed() -> None:
         slice_name="complex",
         action=LengthPolicyAction.MID_GENERATION_REANCHORING,
         rationale="re-anchor mid-generation",
+        report_digest=report.report_digest,
+        reanchor_interval_tokens=200,
     )
     with pytest.raises(ValueError, match="exactly one"):
         review_run(report, (good, good))
@@ -244,6 +253,7 @@ def test_decision_log_fails_closed() -> None:
             slice_name="complex",
             action=LengthPolicyAction.MAX_OUTPUT_LENGTH_CAP,
             rationale="cap it somehow",
+            report_digest=report.report_digest,
         )
     with pytest.raises(ValueError, match="only meaningful"):
         LengthPolicyDecision(
@@ -251,7 +261,9 @@ def test_decision_log_fails_closed() -> None:
             slice_name="complex",
             action=LengthPolicyAction.MID_GENERATION_REANCHORING,
             rationale="re-anchor",
+            report_digest=report.report_digest,
             max_output_length_tokens=600,
+            reanchor_interval_tokens=200,
         )
 
 
@@ -264,13 +276,13 @@ def test_claim_construction_refuses_bad_provenance_and_positions() -> None:
         PositionalClaim(
             case_id="c", slice_name="s", token_position=0,
             output_length_tokens=10, status=VerificationStatus.VERIFIED,
-            verification_source="  ",
+            verification_source="  ", tokenizer_id="tok",
         )
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         PositionalClaim(
             case_id="c", slice_name="s", token_position=True,  # type: ignore[arg-type]
             output_length_tokens=10, status=VerificationStatus.VERIFIED,
-            verification_source="v",
+            verification_source="v", tokenizer_id="tok",
         )
 
 
@@ -278,7 +290,7 @@ def test_strict_json_parsing() -> None:
     good = [{
         "case_id": "c1", "slice": "complex", "token_position": 5,
         "output_length_tokens": 100, "status": "unverified",
-        "verification_source": "human-review",
+        "verification_source": "human-review", "tokenizer_id": "tok-v1",
     }]
     (parsed,) = claims_from_json(json.dumps(good))
     assert parsed.is_hallucination
@@ -288,13 +300,15 @@ def test_strict_json_parsing() -> None:
         {**good[0], "token_position": True},      # bool is not an int
         {**good[0], "extra": 1},                  # unknown key
         {k: v for k, v in good[0].items() if k != "verification_source"},
+        {k: v for k, v in good[0].items() if k != "tokenizer_id"},
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises((ValueError, TypeError)):
             claims_from_json(json.dumps([mutation]))
     with pytest.raises(ValueError):
         decisions_from_json(json.dumps([{
             "decision_id": "d", "slice": "complex",
             "action": "ignore-it", "rationale": "no",
+            "report_digest": "abc",
         }]))
 
 
@@ -307,3 +321,83 @@ def test_recorded_example_flags_complex_and_passes_review() -> None:
     assert by_name["simple"].verdict is SliceVerdict.NO_SIGNAL
     assert review_run(report, decisions).verdict is RunReviewVerdict.PASS
     assert review_run(report, ()).verdict is RunReviewVerdict.FAIL
+
+
+def test_duplicate_claims_and_case_in_two_slices_refused() -> None:
+    claims = rising("complex")
+    with pytest.raises(ValueError, match="duplicate claim"):
+        analyze_positional(claims + claims[:1], FAST)
+    moved = [
+        PositionalClaim(
+            case_id=claims[0].case_id, slice_name="other",
+            token_position=500, output_length_tokens=1000,
+            status=VerificationStatus.VERIFIED,
+            verification_source="test-verifier", tokenizer_id="test-tokenizer",
+        )
+    ]
+    with pytest.raises(ValueError, match="one case is"):
+        analyze_positional(claims + moved, FAST)
+
+
+def test_mixed_verifier_or_tokenizer_pooling_is_unmeasured() -> None:
+    claims = rising("complex")
+    other_verifier = [
+        PositionalClaim(
+            case_id=f"extra-{i}", slice_name="complex",
+            token_position=900, output_length_tokens=1000,
+            status=VerificationStatus.UNVERIFIED,
+            verification_source="strict-verifier", tokenizer_id="test-tokenizer",
+        )
+        for i in range(5)
+    ]
+    report = analyze_positional(claims + other_verifier, FAST)
+    assert report.slices[0].verdict is SliceVerdict.UNMEASURED
+    assert any("verification sources" in r for r in report.slices[0].reasons)
+
+
+def test_decision_bound_to_report_digest_and_cap_must_bind() -> None:
+    report = analyze_positional(rising("complex"), FAST)
+    stale = LengthPolicyDecision(
+        decision_id="d1", slice_name="complex",
+        action=LengthPolicyAction.MAX_OUTPUT_LENGTH_CAP,
+        rationale="pre-written", report_digest="0" * 64,
+        max_output_length_tokens=600,
+    )
+    with pytest.raises(ValueError, match="does not clear"):
+        review_run(report, (stale,))
+    non_binding = LengthPolicyDecision(
+        decision_id="d2", slice_name="complex",
+        action=LengthPolicyAction.MAX_OUTPUT_LENGTH_CAP,
+        rationale="cap above every observed output",
+        report_digest=report.report_digest,
+        max_output_length_tokens=1_000_000,
+    )
+    review = review_run(report, (non_binding,))
+    assert review.verdict is RunReviewVerdict.FAIL
+    assert any("does not bind" in f for f in review.findings)
+    # The flagged curve derives an auditable suggested cap in tokens.
+    assert report.slices[0].suggested_cap_tokens is not None
+    assert 0 < report.slices[0].suggested_cap_tokens < 1000
+
+
+def test_claims_recorded_from_spans_with_declared_tokenizer() -> None:
+    text = "alpha beta gamma delta epsilon zeta"
+    spans = [
+        ClaimSpan(0, 5, VerificationStatus.VERIFIED, "human"),
+        ClaimSpan(17, 22, VerificationStatus.UNVERIFIED, "human"),
+    ]
+    claims = claims_from_spans(
+        case_id="c1", slice_name="complex", output_text=text,
+        tokenizer_id="whitespace-v1",
+        count_tokens=lambda t: len(t.split()),
+        spans=spans,
+    )
+    assert [c.token_position for c in claims] == [0, 3]
+    assert all(c.output_length_tokens == 6 for c in claims)
+    with pytest.raises(ValueError, match="outside"):
+        claims_from_spans(
+            case_id="c1", slice_name="complex", output_text=text,
+            tokenizer_id="whitespace-v1",
+            count_tokens=lambda t: len(t.split()),
+            spans=[ClaimSpan(30, 99, VerificationStatus.VERIFIED, "human")],
+        )
