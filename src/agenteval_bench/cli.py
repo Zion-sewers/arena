@@ -5073,6 +5073,71 @@ def cmd_flywheel(args: list[str]) -> int:
     return 0
 
 
+def cmd_final_state(args: list[str]) -> int:
+    """Final-state equivalence grading over recorded runs (arena#80).
+
+    Grade the state, not the trajectory: full success needs every
+    expected final-state key matched and no declared unsafe state
+    entered at any visited state. Exit 0 when every run grades
+    full_success, 1 when any run grades anything else, 2 bad input.
+    """
+    from agenteval_bench.final_state import (
+        FinalStateError,
+        Grade,
+        case_from_json,
+        grade_runs,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: final-state takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        reports, kpis = grade_runs(case.runs, case.task)
+    except (OSError, FinalStateError) as e:
+        print(f"Error: cannot run final-state case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"final_state_task_success_rate": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "final-state",
+        "final_state_task_success_rate": kpis.task_success_rate,
+        "reports": [report.to_dict() for report in reports],
+        "kpis": kpis.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(reports, kpis))
+        print(f"final_state_task_success_rate: {kpis.task_success_rate:.4f}")
+        print(ledger_audit.summary("final-state"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if all(report.grade is Grade.FULL_SUCCESS for report in reports):
+        return 0
+    return 1
+
+
 def main() -> None:
     """Minimal CLI — full argparse/typer in v0.2."""
     args = sys.argv[1:]
@@ -5232,6 +5297,12 @@ def main() -> None:
         print("                                 2 UNMEASURED or bad input;")
         print("                                 failures attributed to the")
         print("                                 first failing ladder rung)")
+        print("       agenteval-bench final-state --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 all full_success,")
+        print("                                 1 any other grade,")
+        print("                                 2 bad input; grade the state,")
+        print("                                 not the trajectory)")
         print("       agenteval-bench snapshot publish --suite <file> --store <dir>")
         print("                                --version <id> --owner <name> --why <text>")
         print("                                [--release-evidence report.json]")
@@ -5325,6 +5396,8 @@ def main() -> None:
         sys.exit(cmd_dispatch_simulate(rest))
     elif cmd == "ladder":
         sys.exit(cmd_ladder(rest))
+    elif cmd == "final-state":
+        sys.exit(cmd_final_state(rest))
     elif cmd == "snapshot":
         sys.exit(cmd_snapshot(rest))
     else:

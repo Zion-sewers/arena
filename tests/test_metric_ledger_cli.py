@@ -3056,6 +3056,42 @@ def test_ladder_unmeasured_exits_2(tmp_path, monkeypatch, capsys):
     assert "verdict: UNMEASURED" in out
 
 
+def test_final_state_scans_task_success_rate(monkeypatch, capsys):
+    # arena#80: the headline task success rate is a HARD proportion
+    # over graded runs; per-run grades, match fractions, grade counts
+    # and steps are its declared components. The shipped example has
+    # two different valid paths, both full_success, so the command
+    # exits 0.
+    code, out, _ = _run(
+        ["final-state", "--case", _examples("final-state-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "full_success" in out
+    assert "Metric ledger (final-state): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "final-state",
+        [
+            (
+                r"^final_state_task_success_rate: \d+\.\d+",
+                "final_state_task_success_rate",
+                "final_state_task_success_rate line",
+            ),
+            (
+                r"^  KPIs over \d+ runs: task_success_rate=\d+\.\d+",
+                "final_state_task_success_rate",
+                "KPI headline rendering",
+            ),
+            (
+                r"^  \S+: \w+ final_state_match=\d+\.\d+",
+                None,
+                "per-run grade and match (declared components)",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3099,6 +3135,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
+    ("final-state", None): "test_final_state_scans_task_success_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

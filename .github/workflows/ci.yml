@@ -143,3 +143,7 @@ jobs:
           set +e
           agenteval-bench ladder --case examples/ladder-case.json
           test $? -eq 1 || { echo "ladder on examples/ladder-case.json must exit 1 (failures attributed)" >&2; exit 1; }
+      - name: Final-state grading demo (two valid paths full_success; guardrail crossing unsafe_failure; mimic partial)
+        run: PYTHONPATH=src python -m agenteval_bench.final_state_demo
+      - name: Final-state CLI (recorded case, both paths full_success)
+        run: agenteval-bench final-state --case examples/final-state-case.json
