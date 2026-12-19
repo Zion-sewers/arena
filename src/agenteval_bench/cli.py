@@ -3126,7 +3126,7 @@ def cmd_dream(args: list[str]) -> int:
     except (OSError, ValueError, TypeError) as e:
         print(f"Error: cannot run dream replay {case_path}: {e}", file=sys.stderr)
         return 2
-    audit = audit_dream(case.population, case.plan, report)
+    audit = audit_dream(case, report)
     ledger_audit = audit_measured(
         {"dream_disagreement_rate": report.disagreement_rate is not None}
     )
@@ -3141,6 +3141,8 @@ def cmd_dream(args: list[str]) -> int:
         "recompute_failures": report.recompute_failures,
         "dream_disagreement_rate": report.disagreement_rate,
         "systemic_causes": list(report.systemic_causes),
+        "population_digest": report.population_digest,
+        "plan_digest": report.plan_digest,
         "unclassified_ids": list(report.unclassified_ids),
         "diffs": [
             {
