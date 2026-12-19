@@ -10,6 +10,7 @@ Exit 0 only if every expectation holds:
 - a snapshot that rotated away from baseline FAILs DRIFT;
 - an image item the text query cannot reach FAILs MODALITY;
 - a collapsed corpus (all vectors alike) FAILs COLLAPSE;
+- retrieval that does not move downstream grounding FAILs GROUNDING;
 - an empty case is UNMEASURED, and require_all without a baseline
   is UNMEASURED, never a vacuous PASS.
 
@@ -24,6 +25,7 @@ from dataclasses import replace
 from agenteval_bench.retrieval_eval import (
     CheckKind,
     CorpusItem,
+    GroundingPair,
     Modality,
     QueryCase,
     RetrievalEvalCase,
@@ -57,6 +59,17 @@ def _good_case() -> RetrievalEvalCase:
                 hard_negative_ids=("close-aisle-3",),
                 paraphrases=((0.98, 0.1, 0.0),),
             ),
+            QueryCase(
+                query_id="forklift-query",
+                vector=(0.0, 0.0, 1.0),
+                relevant_ids=("forklift-manual",),
+                hard_negative_ids=("returns-policy",),
+                paraphrases=((0.05, 0.0, 1.0),),
+            ),
+        ),
+        grounding=(
+            GroundingPair("restock-query", True, False),
+            GroundingPair("forklift-query", True, True),
         ),
         baseline_corpus=baseline,
         policy=RetrievalPolicy(k=2),
@@ -89,6 +102,7 @@ def main() -> int:
             replace(
                 good,
                 queries=(replace(good.queries[0], vector=(0.0, 0.0, 1.0)),),
+                grounding=good.grounding[:1],
             ),
             CheckKind.RANKING,
         ),
@@ -98,6 +112,7 @@ def main() -> int:
                 queries=(
                     replace(good.queries[0], paraphrases=((0.0, 0.0, 1.0),)),
                 ),
+                grounding=good.grounding[:1],
             ),
             CheckKind.PARAPHRASE_STABILITY,
         ),
@@ -126,6 +141,16 @@ def main() -> int:
                 ),
             ),
             CheckKind.COLLAPSE,
+        ),
+        (
+            replace(
+                good,
+                grounding=(
+                    GroundingPair("restock-query", False, True),
+                    GroundingPair("forklift-query", True, True),
+                ),
+            ),
+            CheckKind.GROUNDING,
         ),
     ]
     for case, kind in broken:
