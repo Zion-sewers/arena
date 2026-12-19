@@ -2772,6 +2772,7 @@ def cmd_retrieval(args: list[str]) -> int:
             "hard_negative_intrusion_rate": CheckKind.HARD_NEGATIVE
             in measured_kinds,
             "embedding_drift": CheckKind.DRIFT in measured_kinds,
+            "grounding_delta": CheckKind.GROUNDING in measured_kinds,
         }
     )
     payload = {
