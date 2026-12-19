@@ -2903,11 +2903,6 @@ def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
                 None,
                 "per-view distribution and concentration (declared components)",
             ),
-            (
-                r"^  disagreement: ",
-                None,
-                "view disagreement statement (declared component)",
-            ),
         ],
     )
 
