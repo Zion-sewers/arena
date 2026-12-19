@@ -3039,6 +3039,23 @@ def test_ladder_bad_input_exits_2_never_traceback(
     assert "Traceback" not in err
 
 
+def test_ladder_unmeasured_exits_2(tmp_path, monkeypatch, capsys):
+    # arena#194: a bare trace is UNMEASURED, and UNMEASURED must
+    # not exit 0 where CI would read it as a pass.
+    case = tmp_path / "case.json"
+    case.write_text(
+        '{"runs":[{"id":"bare","steps":[{"tool":"lookup"}],'
+        '"final_state":{"done":true},'
+        '"expected_final_state":{"done":true}}]}',
+        encoding="utf-8",
+    )
+    code, out, err = _run(
+        ["ladder", "--case", str(case)], monkeypatch, capsys
+    )
+    assert code == 2, (out, err)
+    assert "verdict: UNMEASURED" in out
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
