@@ -211,6 +211,7 @@ from agenteval_bench.groundedness import (
     default_groundedness_policy,
     evaluate_case,
     route_fix,
+    route_recorded_case,
     run_battery,
     sources_from_json,
 )
@@ -777,6 +778,7 @@ __all__ = [
     "require_ranking",
     "require_triple_regime",
     "route_fix",
+    "route_recorded_case",
     "run_battery",
     "run_leakage_probe",
     "run_matrix",

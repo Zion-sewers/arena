@@ -2743,15 +2743,18 @@ def cmd_groundedness(args: list[str]) -> int:
         AxisVerdict,
         cases_from_json,
         evaluate_case,
+        route_recorded_case,
+        sources_from_json,
     )
 
     args, cases_path = _flag(args, "--cases")
+    args, sources_path = _flag(args, "--sources")
     args, out = _flag(args, "--out")
     args, as_json = _has(args, "--json")
     if args or not cases_path:
         print(
             "Error: groundedness needs --cases <file.json> "
-            "[--json] [--out report.json]",
+            "[--sources <file.json>] [--json] [--out report.json]",
             file=sys.stderr,
         )
         return 2
@@ -2761,7 +2764,22 @@ def cmd_groundedness(args: list[str]) -> int:
     except (OSError, ValueError, TypeError) as e:
         print(f"Error: cannot load groundedness cases {cases_path}: {e}", file=sys.stderr)
         return 2
+    sources = None
+    if sources_path:
+        try:
+            with open(sources_path, encoding="utf-8") as f:
+                sources = sources_from_json(f.read())
+        except (OSError, ValueError, TypeError) as e:
+            print(
+                f"Error: cannot load groundedness sources {sources_path}: {e}",
+                file=sys.stderr,
+            )
+            return 2
     reports = [evaluate_case(case) for case in cases]
+    routing = [
+        route_recorded_case(case, report, sources=sources)
+        for case, report in zip(cases, reports, strict=True)
+    ]
     # The three axis rates are printed metrics (arena#66): audit
     # each axis that at least one case actually measured.
     ledger_audit = audit_measured(
@@ -2777,6 +2795,7 @@ def cmd_groundedness(args: list[str]) -> int:
         "tool": "agenteval-bench",
         "command": "groundedness",
         "cases": [r.to_dict() for r in reports],
+        "routing": [d.to_dict() for d in routing],
         "metric_ledger": {
             "all_ok": ledger_audit.all_ok,
             "metrics": sorted(f.metric for f in ledger_audit.findings),
@@ -2786,7 +2805,7 @@ def cmd_groundedness(args: list[str]) -> int:
     if as_json:
         print(json.dumps(payload, sort_keys=True, indent=2))
     else:
-        for report in reports:
+        for report, decision in zip(reports, routing, strict=True):
             axes = " ".join(
                 f"{axis.value}={report.for_axis(axis).verdict.value}"
                 f"({report.for_axis(axis).numerator}/"
@@ -2794,6 +2813,15 @@ def cmd_groundedness(args: list[str]) -> int:
                 for axis in Axis
             )
             print(f"{report.case_id} [{report.slice_name}] {axes}")
+            for axis in Axis:
+                misses = report.for_axis(axis).misses
+                if misses:
+                    print(f"  {axis.value} misses: {', '.join(misses)}")
+            if not report.all_axes_pass:
+                print(
+                    f"  route={decision.route.value} "
+                    f"prompt_edit_allowed={decision.prompt_edit_allowed}"
+                )
             if report.expected_mismatches:
                 named = ", ".join(a.value for a in report.expected_mismatches)
                 print(f"  expected-verdict mismatches: {named}")
@@ -4101,7 +4129,7 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
         print("                                 2 UNMEASURED or bad input)")
-        print("       agenteval-bench groundedness --cases <file.json>")
+        print("       agenteval-bench groundedness --cases <file.json> [--sources <file.json>]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 all axes pass, 1 axis fail,")
         print("                                 2 UNMEASURED or bad input; three")

@@ -247,25 +247,8 @@ class GroundednessCase:
     def retrieved_ids(self) -> frozenset[str]:
         return frozenset(d.doc_id for d in self.retrieved)
 
-    def with_retrieved(self, retrieved: tuple[RetrievedDoc, ...]) -> GroundednessCase:
-        return GroundednessCase(
-            case_id=self.case_id,
-            slice_name=self.slice_name,
-            required_doc_ids=self.required_doc_ids,
-            retrieved=retrieved,
-            claims=self.claims,
-            expected=self.expected,
-        )
 
-    def with_claims(self, claims: tuple[Claim, ...]) -> GroundednessCase:
-        return GroundednessCase(
-            case_id=self.case_id,
-            slice_name=self.slice_name,
-            required_doc_ids=self.required_doc_ids,
-            retrieved=self.retrieved,
-            claims=claims,
-            expected=self.expected,
-        )
+
 
 
 @dataclass(frozen=True)
@@ -348,11 +331,6 @@ class AxisReport:
         """
         return all(self.for_axis(a).verdict is AxisVerdict.PASS for a in AXES)
 
-    @property
-    def failing_axes(self) -> tuple[Axis, ...]:
-        return tuple(
-            a for a in AXES if self.for_axis(a).verdict is AxisVerdict.FAIL
-        )
 
     @property
     def unmeasured_axes(self) -> tuple[Axis, ...]:
@@ -557,17 +535,15 @@ def attribute_failure(
     both_varied = cell(variant_prompt, oracle)
     stale: tuple[str, ...] = ()
     if sources is not None:
-        stale = tuple(
-            doc_id
-            for doc_id in case.required_doc_ids
-            if doc_id in sources and sources[doc_id].is_stale
-        )
+        stale = _fast_slice_stale(case, sources)
 
     if baseline.all_axes_pass:
         attribution = Attribution.NEITHER
     elif stale and baseline.coverage.verdict is AxisVerdict.FAIL:
-        # A stale required source on any slice is a retrieval-stage
-        # fault by construction; freshness is not generation's to fix.
+        # A stale required source on a fast-changing slice is a
+        # retrieval-stage fault by construction; freshness is not
+        # generation's to fix. Slow/static staleness does not
+        # override the hold-fixed evidence.
         attribution = Attribution.RETRIEVAL
     else:
         prompt_fixes = prompt_varied.all_axes_pass
@@ -676,6 +652,52 @@ def route_fix(
     return RoutingDecision(
         case.case_id, FixRoute.ESCALATE, False,
         "neither stage move fixes the case; escalate instead of guessing",
+    )
+
+
+def route_recorded_case(
+    case: GroundednessCase,
+    report: AxisReport,
+    *,
+    sources: Mapping[str, SourceDoc] | None = None,
+    baseline_coverage_rate: float | None = None,
+) -> RoutingDecision:
+    """Route a recorded case from its axis pattern.
+
+    A recording cannot answer a varied prompt or retrieved set, so
+    this is axis-derived routing, not hold-fixed attribution: a
+    coverage failure alone routes to retrieval, faithfulness or
+    citation failure with coverage passing routes to generation,
+    failures on both sides route to both stages, and the stale
+    fast-slice hard rule overrides everything. Use
+    ``attribute_failure`` with a live generator for causal
+    attribution.
+    """
+    coverage_failed = report.coverage.verdict is AxisVerdict.FAIL
+    generation_failed = (
+        report.faithfulness.verdict is AxisVerdict.FAIL
+        or report.citation_correctness.verdict is AxisVerdict.FAIL
+    )
+    if coverage_failed and generation_failed:
+        attribution = Attribution.BOTH
+    elif coverage_failed:
+        attribution = Attribution.RETRIEVAL
+    elif generation_failed:
+        attribution = Attribution.GENERATION
+    else:
+        attribution = Attribution.NEITHER
+    decision = route_fix(
+        case,
+        report,
+        attribution,
+        sources=sources,
+        baseline_coverage_rate=baseline_coverage_rate,
+    )
+    return RoutingDecision(
+        case_id=decision.case_id,
+        route=decision.route,
+        prompt_edit_allowed=decision.prompt_edit_allowed,
+        reason=decision.reason + " (axis-derived from a recorded case)",
     )
 
 

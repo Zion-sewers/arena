@@ -31,6 +31,7 @@ from agenteval_bench.groundedness import (
     collapse_axes,
     evaluate_case,
     route_fix,
+    route_recorded_case,
     run_battery,
     sources_from_json,
 )
@@ -437,3 +438,50 @@ class TestJsonBoundary:
                 '[{"doc_id": "a", "slice": "s",'
                 ' "update_frequency": "hourly", "age_days": 1}]'
             )
+
+
+class TestRecordedRouting:
+    def test_coverage_only_routes_retrieval(self) -> None:
+        case = base_case(retrieved=retrieved("a"), claims=(claim("k1", ("a",), ("a",)),))
+        decision = route_recorded_case(case, evaluate_case(case))
+        assert decision.route is FixRoute.RETRIEVAL_DEBUG
+        assert decision.prompt_edit_allowed is False
+
+    def test_generation_only_routes_prompt(self) -> None:
+        case = base_case(claims=(claim("bad", ("ghost",), ("ghost",)),))
+        decision = route_recorded_case(case, evaluate_case(case))
+        assert decision.route is FixRoute.PROMPT_EDIT
+        assert decision.prompt_edit_allowed is True
+
+    def test_both_sides_route_both_stages(self) -> None:
+        case = base_case(retrieved=retrieved("a"))
+        decision = route_recorded_case(case, evaluate_case(case))
+        assert decision.route is FixRoute.BOTH_STAGES
+
+    def test_stale_fast_slice_overrides_both_to_retrieval(self) -> None:
+        case = base_case(retrieved=retrieved("b"))
+        sources = {"a": SourceDoc("a", "travel", UpdateFrequency.FAST, 5.0)}
+        decision = route_recorded_case(case, evaluate_case(case), sources=sources)
+        assert decision.route is FixRoute.RETRIEVAL_DEBUG
+        assert decision.prompt_edit_allowed is False
+
+    def test_slow_stale_source_does_not_override_attribution(self) -> None:
+        # Regression: the freshness override is fast-slice only. A
+        # slow source past its budget must not mask the hold-fixed
+        # evidence (here: prompt variant fixes, oracle does not
+        # need to, because coverage already passes).
+        case = base_case(claims=())
+        sources = {"a": SourceDoc("a", "travel", UpdateFrequency.SLOW, 45.0)}
+        assert sources["a"].is_stale
+
+        def generate(prompt: str, ids: tuple[str, ...]) -> tuple[Claim, ...]:
+            if prompt == "p2":
+                return (claim("k1", ("a",), ("a",)), claim("k2", ("b",), ("b",)))
+            return (claim("bad", ("ghost",), ("ghost",)),)
+
+        report = attribute_failure(
+            case, generate, baseline_prompt="p1", variant_prompt="p2",
+            sources=sources,
+        )
+        assert report.stale_required_doc_ids == ()
+        assert report.attribution is Attribution.GENERATION

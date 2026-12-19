@@ -1,0 +1,1 @@
+[{"doc_id": "warehouse-dock-schedule", "slice": "warehouse", "update_frequency": "fast", "age_days": 5}, {"doc_id": "warehouse-cold-chain", "slice": "warehouse", "update_frequency": "fast", "age_days": 0.2}, {"doc_id": "travel-refund-policy", "slice": "travel", "update_frequency": "slow", "age_days": 3}]
