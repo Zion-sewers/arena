@@ -114,5 +114,9 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.call_injection_demo
       - name: Call-injection CLI (built-in battery against the reference gateway)
         run: agenteval-bench call-injection
+      - name: Contamination demo (clean PASS; exact/template/paraphrase/holdout BLOCKED; uncalibrated UNKNOWN)
+        run: PYTHONPATH=src python -m agenteval_bench.contamination_demo
+      - name: Contamination CLI (recorded clean case, calibrated threshold, versioned holdout)
+        run: agenteval-bench contamination --case examples/contamination-case.json
       - name: Dream-state replay CLI (recorded case closes)
         run: agenteval-bench dream --case examples/dream-replay.json
