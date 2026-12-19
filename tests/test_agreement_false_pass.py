@@ -155,7 +155,7 @@ def test_one_collapsed_mode_is_not_hidden_by_the_aggregate() -> None:
 
 
 def test_declared_mode_without_traps_is_unknown_not_absent() -> None:
-    bat = battery(modes=("negation_scope",))
+    bat = battery(modes=("negation_scope",), ok_per_mode=40)
     bat = AgreementBattery(
         gate_version=bat.gate_version, generator_id=bat.generator_id,
         critic_id=bat.critic_id,
@@ -394,3 +394,70 @@ def test_property_counts_and_status_are_consistent(
         assert report.false_pass_interval is not None
         assert report.false_pass_interval[1] <= 0.10
         assert traps >= 35 and oks >= 20
+
+
+# --- review round 1 fix-forward: confirm binding + report coherence ------
+
+def test_confirm_refuses_truth_wrong_case() -> None:
+    bat = battery()
+    report = evaluate_battery(bat)
+    wrong = trap("foreign", accepts=True, likes=9, dislikes=0)
+    result = confirm_case(wrong, report, [IndependentEvidence(
+        kind=IndependentSignalKind.CROWD, endorses=True, detail="crowd ok",
+    )])
+    assert result.verdict is ConfirmationVerdict.REFUSED
+    assert any("truth refutes" in r for r in result.reasons)
+
+
+def test_confirm_refuses_unmeasured_mode() -> None:
+    bat = battery(modes=("negation_scope",), ok_per_mode=40)
+    report = evaluate_battery(bat)
+    assert report.status is GateStatus.GATEABLE
+    foreign = ok("foreign", mode="unit_conversion")
+    result = confirm_case(foreign, report, [IndependentEvidence(
+        kind=IndependentSignalKind.CROWD, endorses=True, detail="crowd ok",
+    )])
+    assert result.verdict is ConfirmationVerdict.REFUSED
+    assert any("not measured" in r for r in result.reasons)
+
+
+def _hand_report(**overrides: object) -> AgreementFalsePassReport:
+    fields: dict[str, object] = {
+        "gate_version": "g", "generator_id": "a", "critic_id": "b",
+        "policy": default_agreement_gate_policy(), "status": GateStatus.GATEABLE,
+        "total_cases": 115, "gate_passes": 40, "false_passes": 0, "joint_cases": 75,
+        "correct_agreements": 40,
+        "modes": (ModeReport(mode="negation_scope", joint_cases=75,
+                          false_passes=0),),
+        "crowd_quorum_cases": 115, "crowd_catches_false_pass": 0,
+        "crowd_veto_gate_passes": 40, "crowd_veto_false_passes": 0, "reasons": (),
+    }
+    fields.update(overrides)
+    return AgreementFalsePassReport(**fields)  # type: ignore[arg-type]
+
+
+def test_hand_report_coherent_counts_construct() -> None:
+    assert _hand_report().status is GateStatus.GATEABLE
+
+
+@pytest.mark.parametrize("overrides", [
+    {"crowd_quorum_cases": 9999},
+    {"total_cases": 40},
+    {"crowd_catches_false_pass": 1},
+    {"reasons": ("fake reason",)},
+    {"modes": (ModeReport(mode="negation_scope", joint_cases=40,
+                          false_passes=0),
+               ModeReport(mode="negation_scope", joint_cases=35,
+                          false_passes=0))},
+])
+def test_incoherent_report_counts_refused(overrides: dict) -> None:
+    with pytest.raises(ValueError):
+        _hand_report(**overrides)
+
+
+def test_veto_false_passes_must_equal_uncaught() -> None:
+    bat = battery(accepts=True)
+    report = evaluate_battery(bat)
+    assert report.crowd_veto_false_passes == (
+        report.false_passes - report.crowd_catches_false_pass
+    )

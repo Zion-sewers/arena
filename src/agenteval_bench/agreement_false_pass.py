@@ -229,6 +229,9 @@ class BatteryCase:
     def crowd_verdict(self, min_votes: int) -> bool | None:
         """Crowd majority on this case: True endorses, False rejects,
         None means no quorum or a tie, so the crowd said nothing usable."""
+        if isinstance(min_votes, bool) or not isinstance(min_votes, int) \
+                or min_votes < 1:
+            raise ValueError(f"min_votes must be an int >= 1, got {min_votes!r}")
         total = self.crowd_likes + self.crowd_dislikes
         if total < min_votes or self.crowd_likes == self.crowd_dislikes:
             return None
@@ -256,7 +259,7 @@ class AgreementBattery:
         _require_non_empty(self.gate_version, "gate_version")
         _require_non_empty(self.generator_id, "generator_id")
         _require_non_empty(self.critic_id, "critic_id")
-        if self.generator_id == self.critic_id:
+        if self.generator_id.strip() == self.critic_id.strip():
             raise ValueError(
                 "generator_id and critic_id must differ; self-agreement "
                 "is not a verifier"
@@ -431,7 +434,7 @@ class AgreementFalsePassReport:
         _require_non_empty(self.gate_version, "gate_version")
         _require_non_empty(self.generator_id, "generator_id")
         _require_non_empty(self.critic_id, "critic_id")
-        if self.generator_id == self.critic_id:
+        if self.generator_id.strip() == self.critic_id.strip():
             raise ValueError("generator_id and critic_id must differ")
         if not isinstance(self.policy, AgreementGatePolicy):
             raise TypeError("policy must be an AgreementGatePolicy")
@@ -468,7 +471,33 @@ class AgreementFalsePassReport:
             raise ValueError("crowd veto cannot create gate passes")
         if self.crowd_veto_false_passes > self.crowd_veto_gate_passes:
             raise ValueError("crowd_veto_false_passes exceeds crowd_veto_gate_passes")
-        expected, _ = _derive_status(
+        if self.crowd_quorum_cases > self.total_cases:
+            raise ValueError("crowd_quorum_cases exceeds total_cases")
+        if self.joint_cases + self.correct_agreements > self.total_cases:
+            raise ValueError(
+                "joint_cases and correct_agreements are disjoint and "
+                "cannot sum past total_cases"
+            )
+        if self.crowd_veto_false_passes != (
+            self.false_passes - self.crowd_catches_false_pass
+        ):
+            raise ValueError(
+                "crowd_veto_false_passes must equal false_passes minus "
+                "crowd_catches_false_pass"
+            )
+        vetoed = self.gate_passes - self.crowd_veto_gate_passes
+        if not self.crowd_catches_false_pass <= vetoed <= (
+            self.crowd_catches_false_pass + self.correct_agreements
+        ):
+            raise ValueError(
+                "crowd veto count is incoherent: vetoed gate passes must "
+                "be the caught false passes plus at most the correct "
+                "agreements"
+            )
+        mode_names = [m.mode for m in self.modes]
+        if len(set(mode_names)) != len(mode_names):
+            raise ValueError(f"duplicate modes in report: {mode_names}")
+        expected, expected_reasons = _derive_status(
             policy=self.policy,
             gate_passes=self.gate_passes,
             false_passes=self.false_passes,
@@ -481,6 +510,11 @@ class AgreementFalsePassReport:
                 f"status {self.status.value!r} does not match the status "
                 f"the counts earn ({expected.value!r}); GATEABLE is "
                 "measured, not claimed"
+            )
+        if tuple(self.reasons) != expected_reasons:
+            raise ValueError(
+                "reasons do not match the reasons the counts derive; "
+                "the report record is computed, not narrated"
             )
 
     @property
@@ -688,6 +722,19 @@ class Confirmation:
     verdict: ConfirmationVerdict
     reasons: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        _require_non_empty(self.case_id, "case_id")
+        if not isinstance(self.verdict, ConfirmationVerdict):
+            raise TypeError("verdict must be a ConfirmationVerdict")
+        if not isinstance(self.reasons, tuple):
+            raise TypeError("reasons must be a tuple of strings")
+        for reason in self.reasons:
+            _require_non_empty(reason, "confirmation reason")
+        if self.verdict is ConfirmationVerdict.CONFIRMED and self.reasons:
+            raise ValueError("a CONFIRMED record carries no refusal reasons")
+        if self.verdict is ConfirmationVerdict.REFUSED and not self.reasons:
+            raise ValueError("a REFUSED record must name its reasons")
+
     def to_dict(self) -> dict[str, object]:
         return {
             "case_id": self.case_id,
@@ -724,6 +771,18 @@ def confirm_case(
         )
     if not case.gate_passes:
         reasons.append("case does not pass the agreement gate")
+    if case.truth is TruthLabel.WRONG:
+        reasons.append(
+            "recorded independent truth refutes this case; an agreed, "
+            "accepted, truth-wrong answer is the false pass this "
+            "battery exists to stop"
+        )
+    if case.normalized_mode not in {m.mode for m in report.modes}:
+        reasons.append(
+            f"case mode {case.mode!r} was not measured by gate version "
+            f"{report.gate_version!r}; GATEABLE does not extend to "
+            "unmeasured modes"
+        )
     if not evidence:
         reasons.append(
             "agreement alone can never confirm; supply an independent "
