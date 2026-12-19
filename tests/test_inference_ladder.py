@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 import pytest
+
 from agenteval_bench.inference_ladder import (
     DEFAULT_SIGNALS,
     LADDER_ORDER,
