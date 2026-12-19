@@ -1644,9 +1644,10 @@ def _patch_tiered_fakes(monkeypatch):
     """
     import json as _json
 
-    from agenteval_bench import tiered
     from agenteval_bench.tiered import CommandResult, MutationScore
     from agenteval_bench.tiered import run_pipeline as _real_run_pipeline
+
+    from agenteval_bench import tiered
 
     class _FakeExecutor:
         """Records argv; fakes pytest's coverage side effect."""
