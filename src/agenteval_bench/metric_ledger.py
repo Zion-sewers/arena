@@ -1506,6 +1506,37 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "dispatch_top_ceiling_share": MetricSpec(
+            name="dispatch_top_ceiling_share",
+            kind=MetricKind.HARD,
+            phenomenon="worst-view share of sampled tasks assigned to "
+            "the top quartile of actors (largest ceil(actors/4) "
+            "k-means clusters at k = actor count), counted over the "
+            "recorded embedding views in the dispatch simulation "
+            "(arena#76)",
+            assumptions=(
+                _a(
+                    "The share is a cluster-assignment proxy over a "
+                    "caller-supplied sample in caller-supplied "
+                    "embedding views; it inherits sample "
+                    "representativeness and embedding separability, "
+                    "so a low share on an unrepresentative sample or "
+                    "a single view is absence of measurement, not "
+                    "readiness (the command refuses fewer than two "
+                    "views and reports disagreement)",
+                    "the share is quoted without the readiness verdict "
+                    "or the view disagreement",
+                ),
+                _a(
+                    "Cluster assignment is not the production "
+                    "dispatcher; the share bounds geometric "
+                    "concentration at this actor count and says "
+                    "nothing about runtime balancing, retries, or "
+                    "per-actor capacity differences",
+                    "the share is quoted as a production load guarantee",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,

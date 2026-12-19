@@ -2872,6 +2872,41 @@ def test_error_gates_scans_high_severity_share(monkeypatch, capsys):
         ],
     )
 
+def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
+    # arena#76: the worst-view top-ceiling share is a HARD proportion
+    # counted from cluster assignments; per-view distributions are
+    # its declared components.
+    code, out, _ = _run(
+        ["dispatch-simulate", "--actors", "8", "--sample",
+         _examples("dispatch-sample.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "verdict: READY" in out
+    assert "Metric ledger (dispatch-simulate): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "dispatch-simulate",
+        [
+            (
+                r"^dispatch_top_ceiling_share: \d+\.\d+",
+                "dispatch_top_ceiling_share",
+                "dispatch_top_ceiling_share line",
+            ),
+            (
+                r"^Dispatch simulation: \d+ tasks, \d+ actors",
+                None,
+                "sample and actor counts (declared components)",
+            ),
+            (
+                r"^  view \S+ \(dim \d+\): clusters \[",
+                None,
+                "per-view distribution and concentration (declared components)",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2911,6 +2946,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("call-injection", None): "test_call_injection_scans_fail_open_rate",
     ("contamination", None): "test_contamination_scans_blocking_overlap_rate",
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
+    ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

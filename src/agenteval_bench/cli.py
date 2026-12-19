@@ -3757,6 +3757,108 @@ def cmd_bugsmith(args: list[str]) -> int:
         return 1
 
 
+def cmd_dispatch_simulate(args: list[str]) -> int:
+    """Pre-deployment dispatch simulation (arena#76).
+
+    Cluster a representative task sample at k = actor count in at
+    least two embedding views; block deployment readiness when the
+    top quartile of actors would take more than the threshold share
+    (default 50%) or any actor starves below half its fair share.
+    Exit 0 READY, 1 BLOCKED, 2 bad input.
+    """
+    from agenteval_bench.dispatch_simulation import (
+        DEFAULT_RESTARTS,
+        DEFAULT_SEED,
+        DEFAULT_THRESHOLD,
+        DispatchInputError,
+        DispatchPolicy,
+        parse_sample,
+        simulate,
+    )
+
+    args, actors_s = _flag(args, "--actors")
+    args, sample_path = _flag(args, "--sample")
+    args, threshold_s = _flag(args, "--threshold", str(DEFAULT_THRESHOLD))
+    args, seed_s = _flag(args, "--seed", str(DEFAULT_SEED))
+    args, restarts_s = _flag(args, "--restarts", str(DEFAULT_RESTARTS))
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args:
+        print(f"Error: unknown dispatch-simulate arguments: {' '.join(args)}",
+              file=sys.stderr)
+        return 2
+    if not actors_s or not sample_path:
+        print("Error: dispatch-simulate needs --actors N --sample S",
+              file=sys.stderr)
+        return 2
+    try:
+        policy = DispatchPolicy(
+            actors=int(actors_s),
+            threshold=float(threshold_s or DEFAULT_THRESHOLD),
+            seed=int(seed_s or DEFAULT_SEED),
+            restarts=int(restarts_s or DEFAULT_RESTARTS),
+        )
+    except (ValueError, DispatchInputError) as e:
+        print(f"Error: bad dispatch-simulate policy: {e}", file=sys.stderr)
+        return 2
+    try:
+        with open(sample_path, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"Error: cannot read --sample file: {e}", file=sys.stderr)
+        return 2
+    try:
+        report = simulate(parse_sample(raw), policy)
+    except DispatchInputError as e:
+        print(f"Error: unusable dispatch sample: {e}", file=sys.stderr)
+        return 2
+    worst_share = max(view.top_ceiling_share for view in report.views)
+    ledger_audit = audit_measured({"dispatch_top_ceiling_share": True})
+    doc = {
+        **report.to_dict(),
+        "dispatch_top_ceiling_share": worst_share,
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                json.dump(doc, f, indent=2, sort_keys=True)
+                f.write("\n")
+        except OSError as e:
+            print(f"Error: cannot write --out file: {e}", file=sys.stderr)
+            return 2
+    if as_json:
+        print(json.dumps(doc, indent=2, sort_keys=True))
+    else:
+        print(f"Dispatch simulation: {report.sample_size} tasks, "
+              f"{report.actors} actors, threshold {report.threshold:.0%} "
+              f"on the top {report.top_ceiling_count}")
+        for view in report.views:
+            sizes = ", ".join(
+                str(s) for s in sorted(view.cluster_sizes, reverse=True)
+            )
+            print(f"  view {view.name} (dim {view.dimension}): "
+                  f"clusters [{sizes}] "
+                  f"top-ceiling {view.top_ceiling_share:.1%} "
+                  f"concentration {view.concentration_index:.3f} "
+                  f"-> {view.verdict}")
+        print(f"  disagreement: {report.disagreement_detail}")
+        for reason in report.reasons:
+            print(f"  reason: {reason}")
+        print(f"dispatch_top_ceiling_share: {worst_share:.4f}")
+        print(ledger_audit.summary("dispatch-simulate"))
+        print(f"verdict: {report.verdict}")
+        if out:
+            print(f"Report written to {out}; record it in a benchmark "
+                  "snapshot with: snapshot publish --release-evidence "
+                  f"{out}")
+    return 0 if report.verdict == "READY" else 1
+
+
 def cmd_snapshot(args: list[str]) -> int:
     """Immutable benchmark snapshots: publish / verify / list / check.
 
@@ -3827,6 +3929,12 @@ def cmd_snapshot(args: list[str]) -> int:
                 print(f"  - {p.get('promoted_case_id')} "
                       f"<- {p.get('kind')}:{p.get('failure_id')} "
                       f"(prior_score={p.get('prior_score')})")
+        if version.release_evidence:
+            print(f"release evidence ({len(version.release_evidence)}):")
+            for record in version.release_evidence:
+                verdict = record.get("verdict", "")
+                print(f"  - {record.get('kind')}"
+                      + (f" verdict={verdict}" if verdict else ""))
         # Every metric this report prints lists its assumptions
         # (arena#56): the baseline pass_rate, plus the prior scores
         # printed as promotion provenance, derived from the version
@@ -3928,6 +4036,16 @@ def _snapshot_publish(args: list[str]) -> int:
     args, agent = _flag(args, "--agent", "recorded")
     args, seed_s = _flag(args, "--seed", str(DEFAULT_SEED))
     args, promotions_path = _flag(args, "--promotions")
+    evidence_paths: list[str] = []
+    while "--release-evidence" in args:
+        args, evidence_path = _flag(args, "--release-evidence")
+        if not evidence_path:
+            break
+        evidence_paths.append(evidence_path)
+    if args:
+        print(f"Error: unknown snapshot publish arguments: {' '.join(args)}",
+              file=sys.stderr)
+        return 2
 
     missing = [n for n, v in (("--suite", suite_path), ("--store", store_s),
                               ("--version", version_id), ("--owner", owner),
@@ -3960,6 +4078,35 @@ def _snapshot_publish(args: list[str]) -> int:
             except (ValueError, TypeError, KeyError) as e:
                 print(f"Error: invalid promotion record: {e}", file=sys.stderr)
                 return 2
+        release_evidence: list[dict] = []
+        for evidence_path in evidence_paths:
+            try:
+                with open(evidence_path, encoding="utf-8") as f:
+                    record = json.load(f)
+            except (OSError, json.JSONDecodeError) as e:
+                print(f"Error: cannot read --release-evidence file: {e}",
+                      file=sys.stderr)
+                return 2
+            if not isinstance(record, dict) or not record.get("kind"):
+                print("Error: --release-evidence file must be a JSON object "
+                      "with a non-empty 'kind'", file=sys.stderr)
+                return 2
+            if record.get("kind") == "dispatch-simulation":
+                # A dispatch report entering release evidence is
+                # re-derived from its own distributions; a hand-edited
+                # verdict cannot be recorded as readiness (arena#76).
+                from agenteval_bench.dispatch_simulation import (
+                    DispatchInputError,
+                    validate_dispatch_report,
+                )
+
+                try:
+                    validate_dispatch_report(record)
+                except DispatchInputError as e:
+                    print(f"Error: invalid dispatch-simulation evidence: {e}",
+                          file=sys.stderr)
+                    return 2
+            release_evidence.append(record)
         suite, recorded, missing, _digest = _load_suite_for_replay(suite_path)
         if _has_triple_regime_recordings(suite):
             # Publishing would silently freeze the clean recording
@@ -3991,6 +4138,7 @@ def _snapshot_publish(args: list[str]) -> int:
             baseline,
             prev_version_id=prev,
             promotions=promotions,
+            release_evidence=release_evidence,
         )
     except SnapshotError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -4006,6 +4154,9 @@ def _snapshot_publish(args: list[str]) -> int:
     print(audit_measured({"pass_rate": True}).summary("snapshot publish"))
     if promotions:
         print(f"Promotions recorded: {len(promotions)}")
+    if release_evidence:
+        kinds = ", ".join(str(r.get("kind")) for r in release_evidence)
+        print(f"Release evidence recorded: {len(release_evidence)} ({kinds})")
     return 0
 
 
@@ -4738,8 +4889,14 @@ def main() -> None:
         print("       agenteval-bench bugsmith --repo <dir> --out <dir> [--procedural 8]")
         print("                                [--seed 42] [--local] [--config curation.json]")
         print("                                [--pr-mirror patch:pr-ref]")
+        print("       agenteval-bench dispatch-simulate --actors N --sample S")
+        print("                                [--threshold 0.5] [--seed 42]")
+        print("                                [--restarts 4] [--json] [--out report.json]")
+        print("                                (exit 0 READY, 1 BLOCKED, 2 bad input;")
+        print("                                 sample carries >=2 embedding views)")
         print("       agenteval-bench snapshot publish --suite <file> --store <dir>")
         print("                                --version <id> --owner <name> --why <text>")
+        print("                                [--release-evidence report.json]")
         print("       agenteval-bench snapshot verify --store <dir> --suite <name> --version <id>")
         print("       agenteval-bench tiered --phase <gate|smoke|expanded|nightly|all>")
         print("                                [--mutants 8] [--min-mutation-score 0.5]")
@@ -4822,6 +4979,8 @@ def main() -> None:
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":
         sys.exit(cmd_bugsmith(rest))
+    elif cmd == "dispatch-simulate":
+        sys.exit(cmd_dispatch_simulate(rest))
     elif cmd == "snapshot":
         sys.exit(cmd_snapshot(rest))
     else:

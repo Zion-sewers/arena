@@ -85,6 +85,13 @@ src/agenteval_bench/
                   #   reviewed examples); aggregate never decides
   error_gates_demo.py # Seeded demo (average up but high-severity
                   #   regression FAIL; clean PASS; unbudgeted UNKNOWN)
+  dispatch_simulation.py # Pre-deployment dispatch simulation: k-means
+                  #   at k = actor count over at least two embedding
+                  #   views, assignment-concentration readiness gate,
+                  #   disagreement reported; report recorded as
+                  #   snapshot release evidence
+  dispatch_simulation_demo.py # Seeded demo (balanced READY;
+                  #   concentrated and view-disagreement BLOCKED)
   expected_cost.py # Expected-cost regression gate: memoization-adjusted
                   #   expected calls per request (StepEvent log -> table,
                   #   CostBudget gate, Pareto frontier, tier-aware)
@@ -308,6 +315,7 @@ table:
 | `call-injection` | pass (zero deviations) | fail (deviation observed) | unknown / bad input | — |
 | `contamination` | pass (no blocking overlap) | blocked (blocking overlap or holdout violation) | unknown / bad input | — |
 | `error-gates` | pass (every class and slice inside gate/budget) | fail (breach or high-severity regression) | unknown / bad input | — |
+| `dispatch-simulate` | READY (every view inside concentration and starvation gates) | BLOCKED (concentration or starvation in any view) | bad input | — |
 
 > The `compare` and `report` subcommands described in earlier drafts are **`planned`**
 > (see §9) and are **not** implemented in v0.1.0; invoking an unknown command exits `1`.
