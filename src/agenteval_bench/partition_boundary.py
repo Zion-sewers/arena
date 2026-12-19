@@ -40,7 +40,17 @@ faithful; provenance rests on the operator, the same limit as every
 replay surface in this repo. Partitions are one-dimensional intervals
 over a recorded position axis; a two-dimensional tile grid must be
 projected onto that axis by the caller, and the projection choice is
-part of the recorded configuration. Evidence level for the mechanism:
+part of the recorded configuration. Overlapping partitions cannot
+be represented: partitions tile contiguously, so an overlapping
+chunker must be projected and that projection changes what counts
+as boundary-crossing. Thresholds travel in the same recorded case
+as the claims; they are operator-declared, not pinned separately,
+and sampling_cadence is recorded, not enforced against wall time.
+Tightening state must be carried by the operator: every report
+emits next_prior_tightening for the next window, and restoration
+keys on the derived config fingerprint, so renaming config_id
+alone cannot restore, but omitting the prior state entirely is
+only detectable by the operator's own process. Evidence level for the mechanism:
 adaptation, from a document-processing source to agent/eval pipelines.
 """
 
@@ -258,6 +268,7 @@ class PartitionGatePolicy:
     max_downstream_rejection_rate: float = 0.2
     leading_delta: float = 0.05
     drift_epsilon: float = 0.02
+    min_boundary_production_samples: int = 5
 
     def __post_init__(self) -> None:
         _require_rate("max_headline_failure_rate", self.max_headline_failure_rate)
@@ -271,6 +282,14 @@ class PartitionGatePolicy:
         epsilon = _require_rate("drift_epsilon", self.drift_epsilon, allow_one=True)
         if epsilon == 0.0:
             raise PartitionBoundaryError("drift_epsilon must be > 0")
+        _require_int(
+            "min_boundary_production_samples",
+            self.min_boundary_production_samples,
+        )
+        if self.min_boundary_production_samples < 1:
+            raise PartitionBoundaryError(
+                "min_boundary_production_samples must be >= 1"
+            )
 
 
 @dataclass(frozen=True)
@@ -379,9 +398,12 @@ class PriorTightening:
 
     config_id: str
     effective: tuple[tuple[QualityStratum, AcceptancePolicy], ...]
+    config_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         _require_identity("config_id", self.config_id)
+        if self.config_fingerprint is not None:
+            _require_identity("config_fingerprint", self.config_fingerprint)
         if not isinstance(self.effective, tuple):
             raise PartitionBoundaryError("effective must be a tuple of pairs")
         seen: set[QualityStratum] = set()
@@ -493,6 +515,47 @@ class PartitionBoundaryCase:
             )
 
 
+def config_fingerprint(case: PartitionBoundaryCase) -> str:
+    """Derived identity of the measured configuration.
+
+    Covers partition kind, intervals, stratum policies, gate policy,
+    and sampling cadence. Renaming config_id alone does not change
+    it, so a renamed configuration cannot restore a tightened
+    stratum; only a contents change can.
+    """
+    canonical = json.dumps(
+        {
+            "partition_kind": case.partition_kind.value,
+            "sampling_cadence": case.sampling_cadence.value,
+            "partitions": [
+                [p.partition_id, p.start, p.end] for p in case.partitions
+            ],
+            "stratum_policies": [
+                [
+                    sp.stratum.value,
+                    sp.base_policy.value,
+                    sp.max_failure_rate,
+                    sp.min_production_samples,
+                ]
+                for sp in sorted(
+                    case.stratum_policies, key=lambda sp: sp.stratum.value
+                )
+            ],
+            "gate_policy": [
+                case.gate_policy.max_headline_failure_rate,
+                case.gate_policy.max_boundary_failure_rate,
+                case.gate_policy.max_downstream_rejection_rate,
+                case.gate_policy.leading_delta,
+                case.gate_policy.drift_epsilon,
+                case.gate_policy.min_boundary_production_samples,
+            ],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def intersects_boundary(claim: ClaimRecord, partitions: tuple[Partition, ...]) -> bool:
     """True when the evidence span strictly crosses a partition boundary.
 
@@ -514,6 +577,7 @@ class MetricSignal:
     value: float | None
     numerator: int
     denominator: int
+    higher_is_worse: bool = True
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -522,6 +586,7 @@ class MetricSignal:
             "value": self.value,
             "numerator": self.numerator,
             "denominator": self.denominator,
+            "higher_is_worse": self.higher_is_worse,
         }
 
 
@@ -573,6 +638,7 @@ class PartitionBoundaryReport:
 
     case: PartitionBoundaryCase
     headline_failure_rate: float | None
+    headline_production_failure_rate: float | None
     boundary_failure_rate: float | None
     boundary_production_failure_rate: float | None
     interior_failure_rate: float | None
@@ -622,6 +688,14 @@ class PartitionBoundaryReport:
             "metrics": [metric.to_dict() for metric in self.metrics],
             "strata": [stratum.to_dict() for stratum in self.strata],
             "drift_findings": [finding.to_dict() for finding in self.drift_findings],
+            "next_prior_tightening": {
+                "config_id": self.case.config_id,
+                "config_fingerprint": config_fingerprint(self.case),
+                "effective": {
+                    s.stratum.value: s.effective_policy.value
+                    for s in self.strata
+                },
+            },
             "fingerprint": self.fingerprint,
             "scope": (
                 "recorded claims only; production provenance, stratum "
@@ -637,6 +711,7 @@ def _fingerprint(case: PartitionBoundaryCase, payload: dict[str, object]) -> str
             "config_id": case.config_id,
             "partition_kind": case.partition_kind.value,
             "sampling_cadence": case.sampling_cadence.value,
+            "config_fingerprint": config_fingerprint(case),
             "partitions": [
                 [p.partition_id, p.start, p.end] for p in case.partitions
             ],
@@ -680,6 +755,12 @@ def analyze_partition_boundary(
         1 for c in boundary_production if not c.passed
     )
     interior_failures = sum(1 for c in interior if not c.passed)
+    production_claims = tuple(
+        c for c in claims if c.source is SampleSource.PRODUCTION
+    )
+    headline_production_failures = sum(
+        1 for c in production_claims if not c.passed
+    )
     downstream = tuple(c for c in claims if c.downstream_rejected is not None)
     rejections = sum(1 for c in downstream if c.downstream_rejected)
     mean_confidence = sum(c.confidence for c in claims) / len(claims)
@@ -713,10 +794,18 @@ def analyze_partition_boundary(
             effective = _tighter(effective, AcceptancePolicy.HUMAN_REVIEW)
         elif case.prior_tightening is not None:
             prior = case.prior_tightening.policy_for(stratum)
+            same_config = (
+                case.prior_tightening.config_id == case.config_id
+                or (
+                    case.prior_tightening.config_fingerprint is not None
+                    and case.prior_tightening.config_fingerprint
+                    == config_fingerprint(case)
+                )
+            )
             if (
                 prior is not None
                 and prior.rank > policy.base_policy.rank
-                and case.prior_tightening.config_id == case.config_id
+                and same_config
             ):
                 # Same configuration: a passing window does not restore.
                 # A new configuration at or under threshold restores base.
@@ -751,6 +840,13 @@ def analyze_partition_boundary(
             len(claims),
         ),
         MetricSignal(
+            "headline_failure_rate_production",
+            SignalTiming.LEADING,
+            _rate(headline_production_failures, len(production_claims)),
+            headline_production_failures,
+            len(production_claims),
+        ),
+        MetricSignal(
             "partition_boundary_failure_rate",
             SignalTiming.LEADING,
             _rate(boundary_failures, len(boundary)),
@@ -777,6 +873,7 @@ def analyze_partition_boundary(
             mean_confidence,
             len(claims),
             len(claims),
+            higher_is_worse=False,
         ),
         MetricSignal(
             "downstream_rejection_rate",
@@ -796,6 +893,15 @@ def analyze_partition_boundary(
                 stratum_report.production_n,
             )
         )
+        metrics.append(
+            MetricSignal(
+                f"stratum_boundary_failure_rate:{stratum_report.stratum.value}",
+                SignalTiming.LEADING,
+                stratum_report.boundary_failure_rate,
+                stratum_report.boundary_production_failures,
+                stratum_report.boundary_production_n,
+            )
+        )
 
     drift_findings = (
         classify_drift(
@@ -812,6 +918,9 @@ def analyze_partition_boundary(
     return PartitionBoundaryReport(
         case=case,
         headline_failure_rate=_rate(failures, len(claims)),
+        headline_production_failure_rate=_rate(
+            headline_production_failures, len(production_claims)
+        ),
         boundary_failure_rate=_rate(boundary_failures, len(boundary)),
         boundary_production_failure_rate=_rate(
             boundary_production_failures, len(boundary_production)
@@ -895,6 +1004,12 @@ def check_partition_boundary_gate(
         unmeasured=True,
     )
     _check_rate(
+        "headline_failure_rate_production",
+        report.headline_production_failure_rate,
+        policy.max_headline_failure_rate,
+        unmeasured=True,
+    )
+    _check_rate(
         "partition_boundary_failure_rate",
         report.boundary_failure_rate,
         policy.max_boundary_failure_rate,
@@ -917,6 +1032,13 @@ def check_partition_boundary_gate(
             "downstream_rejection_rate (lagging) is UNMEASURED: no "
             "downstream labels recorded"
         )
+    if report.boundary_production_n < policy.min_boundary_production_samples:
+        unmeasured_reasons.append(
+            "partition boundary axis is UNMEASURED: "
+            f"{report.boundary_production_n} production boundary claims "
+            f"below the policy minimum "
+            f"{policy.min_boundary_production_samples}"
+        )
     tightened: list[QualityStratum] = []
     for stratum_report in report.strata:
         if not stratum_report.measured:
@@ -933,7 +1055,20 @@ def check_partition_boundary_gate(
                 f"{stratum_report.failure_rate} breached its threshold; "
                 f"policy tightened to {stratum_report.effective_policy.value}"
             )
-        elif stratum_report.held_by_prior:
+        if (
+            stratum_report.boundary_production_n >= 2
+            and stratum_report.boundary_failure_rate is not None
+            and stratum_report.boundary_failure_rate
+            > policy.max_boundary_failure_rate
+        ):
+            fail_reasons.append(
+                f"stratum {stratum_report.stratum.value} boundary failure "
+                f"rate {stratum_report.boundary_failure_rate:.3f} exceeds "
+                f"max {policy.max_boundary_failure_rate:.3f} on "
+                f"{stratum_report.boundary_production_n} production "
+                "boundary claims"
+            )
+        if stratum_report.held_by_prior:
             tightened.append(stratum_report.stratum)
             investigate_reasons.append(
                 f"stratum {stratum_report.stratum.value} tightening held: "
@@ -962,40 +1097,31 @@ def check_partition_boundary_gate(
             raise PartitionBoundaryError(
                 "baseline partition_kind differs: boundary rates are not comparable"
             )
-        delta = policy.leading_delta
-        leading_pairs = (
-            (
-                "partition_boundary_failure_rate",
-                baseline.boundary_failure_rate,
-                report.boundary_failure_rate,
-            ),
-            (
-                "headline_failure_rate",
-                baseline.headline_failure_rate,
-                report.headline_failure_rate,
-            ),
-        )
-        for name, before, after in leading_pairs:
-            if before is not None and after is not None and after - before > delta:
+        delta = min(policy.leading_delta, baseline.case.gate_policy.leading_delta)
+        baseline_metrics = {m.name: m for m in baseline.metrics}
+        for metric in report.metrics:
+            if metric.timing is not SignalTiming.LEADING:
+                continue
+            before_metric = baseline_metrics.get(metric.name)
+            if before_metric is None:
                 investigate_reasons.append(
-                    f"leading signal {name} rose {before:.3f} -> {after:.3f} "
-                    f"(delta {delta:.3f}): investigate before lagging "
-                    "failures arrive"
+                    f"leading signal {metric.name} has no baseline "
+                    "counterpart: investigate"
                 )
-        if baseline.mean_confidence - report.mean_confidence > delta:
-            investigate_reasons.append(
-                "leading signal mean_confidence fell "
-                f"{baseline.mean_confidence:.3f} -> {report.mean_confidence:.3f} "
-                f"(delta {delta:.3f}): investigate"
+                continue
+            before, after = before_metric.value, metric.value
+            if before is None or after is None:
+                continue
+            regressed = (
+                after - before > delta
+                if metric.higher_is_worse
+                else before - after > delta
             )
-        for stratum in STRATA:
-            before = baseline.stratum(stratum).failure_rate
-            after = report.stratum(stratum).failure_rate
-            if before is not None and after is not None and after - before > delta:
+            if regressed:
                 investigate_reasons.append(
-                    f"leading signal stratum_failure_rate:{stratum.value} "
-                    f"rose {before:.3f} -> {after:.3f} (delta {delta:.3f}): "
-                    "investigate"
+                    f"leading signal {metric.name} regressed "
+                    f"{before:.3f} -> {after:.3f} (delta {delta:.3f}): "
+                    "investigate before lagging failures arrive"
                 )
 
     if fail_reasons:
@@ -1019,14 +1145,7 @@ def verify_partition_boundary_report(report: PartitionBoundaryReport) -> bool:
     if not isinstance(report, PartitionBoundaryReport):
         raise PartitionBoundaryError("report must be a PartitionBoundaryReport")
     recomputed = analyze_partition_boundary(report.case)
-    return (
-        recomputed.fingerprint == report.fingerprint
-        and recomputed.metrics == report.metrics
-        and recomputed.strata == report.strata
-        and recomputed.drift_findings == report.drift_findings
-        and recomputed.boundary_failure_rate == report.boundary_failure_rate
-        and recomputed.headline_failure_rate == report.headline_failure_rate
-    )
+    return recomputed == report
 
 
 def _exact_keys(
@@ -1146,7 +1265,8 @@ def partition_boundary_case_from_json(payload: object) -> PartitionBoundaryCase:
             item,
             set(),
             {"max_headline_failure_rate", "max_boundary_failure_rate",
-             "max_downstream_rejection_rate", "leading_delta", "drift_epsilon"},
+             "max_downstream_rejection_rate", "leading_delta", "drift_epsilon",
+             "min_boundary_production_samples"},
         )
         gate_policy = PartitionGatePolicy(
             max_headline_failure_rate=_require_rate(
@@ -1166,6 +1286,10 @@ def partition_boundary_case_from_json(payload: object) -> PartitionBoundaryCase:
             ),
             drift_epsilon=_require_rate(
                 "drift_epsilon", item.get("drift_epsilon", 0.02), allow_one=True
+            ),
+            min_boundary_production_samples=_require_int(
+                "min_boundary_production_samples",
+                item.get("min_boundary_production_samples", 5),
             ),
         )
     drift_signals = None
@@ -1201,10 +1325,20 @@ def partition_boundary_case_from_json(payload: object) -> PartitionBoundaryCase:
     prior_tightening = None
     if doc.get("prior_tightening") is not None:
         item = _as_dict("prior_tightening", doc["prior_tightening"])
-        _exact_keys("prior_tightening", item, {"config_id", "effective"}, set())
+        _exact_keys(
+            "prior_tightening", item, {"config_id", "effective"},
+            {"config_fingerprint"},
+        )
         effective_doc = _as_dict("effective", item["effective"])
         prior_tightening = PriorTightening(
             config_id=_require_identity("config_id", item["config_id"]),
+            config_fingerprint=(
+                None
+                if item.get("config_fingerprint") is None
+                else _require_identity(
+                    "config_fingerprint", item["config_fingerprint"]
+                )
+            ),
             effective=tuple(
                 (
                     _enum_value("stratum", stratum_name, QualityStratum),
