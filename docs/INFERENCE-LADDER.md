@@ -25,7 +25,7 @@ repo's construction.
    preconditions; unrecovered timeout/schema/tool errors; blind
    retry and unattempted fallback; repeated state/action without
    progress; wrong final state; unsafe-state entry; latency/cost
-   budget breach. Adding a signal is adding a table row; the policy
+   budget breach. Adding a signal is adding a table row plus its detector; the policy
    refuses a table that drops a rung or duplicates a name.
 3. Each run emits its rung trace (PASS / FAIL / UNMEASURED per rung,
    with the findings as evidence) and its first failing rung,
