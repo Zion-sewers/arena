@@ -18,6 +18,7 @@ from agenteval_bench.retrieval_eval import (
     Balance,
     CheckKind,
     CorpusItem,
+    GroundingPair,
     Modality,
     QueryCase,
     RetrievalEvalCase,
@@ -49,6 +50,7 @@ def _case(**overrides: object) -> RetrievalEvalCase:
         "corpus": corpus,
         "queries": (query,),
         "baseline_corpus": corpus,
+        "grounding": (GroundingPair("q1", True, False),),
         "policy": RetrievalPolicy(k=2),
     }
     kwargs.update(overrides)
@@ -58,7 +60,7 @@ def _case(**overrides: object) -> RetrievalEvalCase:
 def test_healthy_case_passes_all_checks() -> None:
     report = evaluate_retrieval(_case(), require_all=True)
     assert report.verdict is RetrievalVerdict.PASS, report.summary()
-    assert len(report.checks) == 7
+    assert len(report.checks) == 8
     assert report.queries[0].balance is Balance.BALANCED
     assert report.queries[0].recall_at_k == 1.0
     assert report.queries[0].reciprocal_rank == 1.0
@@ -202,7 +204,7 @@ def test_empty_relevant_refused() -> None:
 
 def test_unknown_and_duplicate_ids_refused() -> None:
     with pytest.raises(ValueError, match="unknown corpus"):
-        _case(queries=(QueryCase("q", (1.0, 0.0), ("ghost",)),))
+        _case(queries=(QueryCase("q", (1.0, 0.0), ("ghost",)),), grounding=())
     case = _case()
     with pytest.raises(ValueError, match="unique"):
         replace(case, corpus=case.corpus + (case.corpus[0],))
@@ -272,3 +274,141 @@ def test_example_case_passes_require_all() -> None:
     ).read_text(encoding="utf-8")
     report = evaluate_retrieval(retrieval_case_from_json(text), require_all=True)
     assert report.verdict is RetrievalVerdict.PASS, report.summary()
+
+
+def test_extreme_magnitude_vectors_do_not_overflow() -> None:
+    # Finite components near 1e308 square to inf if unscaled; the
+    # true cosine of these orthogonal vectors is 0.
+    assert cosine((1e308, 1e308), (1e308, -1e308)) == pytest.approx(0.0)
+    assert cosine((1e-308, 0.0), (1.0, 0.0)) == pytest.approx(1.0)
+    item = CorpusItem("big", (1e308, 1e308))
+    assert item.vector == (1.0, 1.0)
+
+
+def test_attainability_normalization_many_relevant_small_k() -> None:
+    # 20 relevant, K=5: raw recall caps at 0.25 through no fault of
+    # the embeddings. Normalized recall must be 1.0 and PASS.
+    corpus = tuple(
+        CorpusItem(f"rel-{i}", (1.0, 0.01 * i)) for i in range(20)
+    ) + (CorpusItem("noise", (-1.0, 0.0)),)
+    case = RetrievalEvalCase(
+        name="many-relevant",
+        corpus=corpus,
+        queries=(
+            QueryCase("q", (1.0, 0.0), tuple(f"rel-{i}" for i in range(20))),
+        ),
+        policy=RetrievalPolicy(k=5),
+    )
+    report = evaluate_retrieval(case)
+    assert report.queries[0].recall_at_k == pytest.approx(0.25)
+    assert report.queries[0].normalized_recall_at_k == pytest.approx(1.0)
+    ranking = report.check(CheckKind.RANKING)
+    assert ranking is not None and ranking.verdict is RetrievalVerdict.PASS
+    balance = report.check(CheckKind.RETRIEVAL_BALANCE)
+    assert balance is not None and balance.verdict is RetrievalVerdict.PASS
+
+
+def test_attainability_normalization_one_relevant_large_k() -> None:
+    # 1 relevant, K=10: raw precision caps at 0.1; over-retrieval
+    # must not false-fail.
+    corpus = (CorpusItem("rel", (1.0, 0.0)),) + tuple(
+        CorpusItem(f"noise-{i}", (0.0, 1.0)) for i in range(9)
+    )
+    case = RetrievalEvalCase(
+        name="one-relevant",
+        corpus=corpus,
+        queries=(QueryCase("q", (1.0, 0.0), ("rel",)),),
+        policy=RetrievalPolicy(k=10),
+    )
+    report = evaluate_retrieval(case)
+    assert report.queries[0].precision_at_k == pytest.approx(0.1)
+    assert report.queries[0].normalized_precision_at_k == pytest.approx(1.0)
+    assert report.queries[0].balance is Balance.BALANCED
+
+
+def test_mined_hard_negative_displacement_without_declaration() -> None:
+    # Nobody declared the near-miss; mining must still surface it
+    # displacing a relevant item from the top K.
+    corpus = (
+        CorpusItem("rel-a", (1.0, 0.0)),
+        CorpusItem("rel-b", (0.8, 0.6)),
+        CorpusItem("sneaky", (0.999, 0.01)),
+    )
+    case = RetrievalEvalCase(
+        name="mined",
+        corpus=corpus,
+        queries=(QueryCase("q", (1.0, 0.0), ("rel-a", "rel-b")),),
+        policy=RetrievalPolicy(k=2, max_mined_displacement_rate=0.0),
+    )
+    report = evaluate_retrieval(case)
+    assert report.queries[0].mined_displacements == ("sneaky",)
+    check = report.check(CheckKind.HARD_NEGATIVE)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+    assert dict(check.metrics)["mined_displacement_rate"] == 1.0
+
+
+def test_grounding_delta_must_be_positive() -> None:
+    case = _case(grounding=(GroundingPair("q1", True, True),))
+    report = evaluate_retrieval(case)
+    check = report.check(CheckKind.GROUNDING)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+    assert dict(check.metrics)["grounding_delta"] == 0.0
+    with pytest.raises(ValueError, match="unknown query"):
+        _case(grounding=(GroundingPair("ghost", True, False),))
+
+
+def test_cross_modal_vacuous_is_unmeasured_not_perfect() -> None:
+    # Relevant items span text and image, but each query only has
+    # same-modality relevant items: cross-modal recall is unmeasured.
+    corpus = (
+        CorpusItem("text-rel", (1.0, 0.0), Modality.TEXT),
+        CorpusItem("image-rel", (0.0, 1.0), Modality.IMAGE),
+        CorpusItem("filler", (-1.0, 0.0), Modality.TEXT),
+    )
+    case = RetrievalEvalCase(
+        name="no-cross",
+        corpus=corpus,
+        queries=(
+            QueryCase("qt", (1.0, 0.0), ("text-rel",), modality=Modality.TEXT),
+            QueryCase(
+                "qi", (0.0, 1.0), ("image-rel",), modality=Modality.IMAGE
+            ),
+        ),
+        policy=RetrievalPolicy(k=1),
+    )
+    strict = evaluate_retrieval(case, require_all=True)
+    modality = strict.check(CheckKind.MODALITY)
+    assert modality is not None
+    assert modality.verdict is RetrievalVerdict.UNMEASURED
+    assert "cross_modal_recall_at_k" not in dict(modality.metrics)
+
+
+def test_min_queries_refuses_tiny_sample_gate() -> None:
+    case = _case(policy=RetrievalPolicy(k=2, min_queries=10))
+    report = evaluate_retrieval(case)
+    ranking = report.check(CheckKind.RANKING)
+    assert ranking is not None
+    assert ranking.verdict is RetrievalVerdict.UNMEASURED
+    assert report.verdict is RetrievalVerdict.UNMEASURED
+
+
+def test_max_item_drift_gates_minority_damage() -> None:
+    case = _case()
+    baseline = tuple(
+        replace(item, vector=(-1.0, 0.0)) if item.item_id == "far" else item
+        for item in case.corpus
+    )
+    # far flips from (-1,0) baseline... current far is (-1,0) too, so
+    # rotate the baseline copy of one item fully instead.
+    baseline = tuple(
+        replace(item, vector=(0.0, -1.0)) if item.item_id == "far" else item
+        for item in case.corpus
+    )
+    report = evaluate_retrieval(
+        replace(case, baseline_corpus=baseline)
+    )
+    drift = report.check(CheckKind.DRIFT)
+    assert drift is not None
+    metrics = dict(drift.metrics)
+    assert metrics["max_item_drift"] > 0.5
+    assert drift.verdict is RetrievalVerdict.FAIL
