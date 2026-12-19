@@ -67,7 +67,12 @@ caller's attestation, and classifications with their evidence are
 self-attested too: typed means shape-checked, not verified, and a
 cause split into per-agent keys can evade the systemic rule. The
 plan seed is caller-declared, so commit it before recomputing or a
-motivated caller can seed-shop for a clean sample. Agreement is
+motivated caller can seed-shop for a clean sample. Dates are
+attested too: a null `last_run_date` claims a first run, and the
+systemic bar can be declared high enough to near-disable the
+shared-fix rule; both are visible in the plan and case. A shared
+fix must cover the sampled affected agents, not every agent in
+the population. Agreement is
 whitespace-normalized exact match, not semantic equivalence: a
 reworded correct answer counts as a disagreement and must be
 classified, which is the point of the taxonomy.
