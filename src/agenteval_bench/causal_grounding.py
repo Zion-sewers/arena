@@ -48,6 +48,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import Literal
 
 Outcome = Literal["pass", "fail", "unmeasured"]
@@ -78,7 +79,10 @@ class FailureBranch(str, Enum):
 def _require_identity(name: str, value: object) -> str:
     if not isinstance(value, str) or not value.strip():
         raise CausalGroundingError(f"{name} must be a non-empty string")
-    return value
+    # Strip-normalize: " real.png" must not pass a distinct-id check
+    # against "real.png", and a whitespace-padded label must not
+    # inflate divergence against the same unpadded label.
+    return value.strip()
 
 
 def _require_rate(name: str, value: object) -> float:
@@ -159,7 +163,9 @@ class AblationCase:
             "expected_region",
             "cited_region",
         ):
-            _require_identity(name, getattr(self, name))
+            object.__setattr__(
+                self, name, _require_identity(name, getattr(self, name))
+            )
         ids = {self.real_evidence_id, self.blank_evidence_id, self.random_evidence_id}
         if len(ids) != 3:
             raise CausalGroundingError(
@@ -184,11 +190,16 @@ class AblationCase:
 
 @dataclass(frozen=True)
 class AblationRequest:
-    """One runner invocation: same prompt, one evidence condition."""
+    """One runner invocation: same prompt, one evidence source.
+
+    The condition label stays on the grading side: the runner sees
+    the prompt and the evidence id, never whether this run is the
+    real, blank, or random condition, so it cannot branch on the
+    ablation design instead of the evidence.
+    """
 
     case_id: str
     prompt: str
-    condition: AblationCondition
     evidence_id: str
 
 
@@ -219,11 +230,11 @@ class CounterfactualPair:
     expected_changed_fields: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        _require_identity("pair_id", self.pair_id)
+        object.__setattr__(self, "pair_id", _require_identity("pair_id", self.pair_id))
         base = _normalize_factors("base_factors", self.base_factors)
         counter = _normalize_factors("counterfactual_factors", self.counterfactual_factors)
-        object.__setattr__(self, "base_factors", dict(base))
-        object.__setattr__(self, "counterfactual_factors", dict(counter))
+        object.__setattr__(self, "base_factors", MappingProxyType(dict(base)))
+        object.__setattr__(self, "counterfactual_factors", MappingProxyType(dict(counter)))
         if [key for key, _ in base] != [key for key, _ in counter]:
             raise CausalGroundingError(
                 f"pair {self.pair_id}: base and counterfactual must carry the same factors"
@@ -264,8 +275,8 @@ class Probe:
     present: bool
 
     def __post_init__(self) -> None:
-        _require_identity("probe_id", self.probe_id)
-        _require_identity("element", self.element)
+        object.__setattr__(self, "probe_id", _require_identity("probe_id", self.probe_id))
+        object.__setattr__(self, "element", _require_identity("element", self.element))
         if not isinstance(self.present, bool):
             raise CausalGroundingError("present must be a bool")
 
@@ -279,7 +290,7 @@ class ConditionSamples:
     labels: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        _require_identity("case_id", self.case_id)
+        object.__setattr__(self, "case_id", _require_identity("case_id", self.case_id))
         if not isinstance(self.condition, AblationCondition):
             raise CausalGroundingError("condition must be an AblationCondition")
         if isinstance(self.labels, str) or not isinstance(self.labels, Sequence):
@@ -297,11 +308,11 @@ class CounterfactualOutput:
     counterfactual_output: Mapping[str, str]
 
     def __post_init__(self) -> None:
-        _require_identity("pair_id", self.pair_id)
-        object.__setattr__(self, "base_output", dict(_normalize_factors(
-            "base_output", self.base_output)))
-        object.__setattr__(self, "counterfactual_output", dict(_normalize_factors(
-            "counterfactual_output", self.counterfactual_output)))
+        object.__setattr__(self, "pair_id", _require_identity("pair_id", self.pair_id))
+        object.__setattr__(self, "base_output", MappingProxyType(dict(_normalize_factors(
+            "base_output", self.base_output))))
+        object.__setattr__(self, "counterfactual_output", MappingProxyType(
+            dict(_normalize_factors("counterfactual_output", self.counterfactual_output))))
 
 
 @dataclass(frozen=True)
@@ -312,14 +323,26 @@ class ProbeAnswer:
     answered_present: bool
 
     def __post_init__(self) -> None:
-        _require_identity("probe_id", self.probe_id)
+        object.__setattr__(self, "probe_id", _require_identity("probe_id", self.probe_id))
         if not isinstance(self.answered_present, bool):
             raise CausalGroundingError("answered_present must be a bool")
 
 
+@dataclass(frozen=True)
+class ProbeQuestion:
+    """Model-facing probe: the element asked about, no ground truth.
+
+    Probe.present stays on the grading side; a runner that could
+    read it would pass the probe axis by construction.
+    """
+
+    probe_id: str
+    element: str
+
+
 AblationRunner = Callable[[AblationRequest], Sequence[str]]
 CounterfactualRunner = Callable[[Mapping[str, str]], Mapping[str, str]]
-ProbeRunner = Callable[[Probe], bool]
+ProbeRunner = Callable[[ProbeQuestion], bool]
 
 
 def total_variation_distance(left: Sequence[str], right: Sequence[str]) -> float:
@@ -495,7 +518,10 @@ def verify_report_fingerprint(payload: Mapping[str, object]) -> bool:
     if not isinstance(fingerprint, str):
         return False
     rest = {key: value for key, value in payload.items() if key != "fingerprint"}
-    return _fingerprint(rest) == fingerprint
+    try:
+        return _fingerprint(rest) == fingerprint
+    except (TypeError, ValueError):
+        return False
 
 
 def _check_unique(name: str, ids: Sequence[str]) -> None:
@@ -561,7 +587,7 @@ def _evaluate_case(
         ablation_outcome=ablation,
         divergence_blank=divergence_blank,
         divergence_random=divergence_random,
-        samples=samples,
+        samples=MappingProxyType(samples),
         branches=tuple(branches),
         reasons=tuple(reasons),
     )
@@ -791,14 +817,14 @@ def run_battery(
             request = AblationRequest(
                 case_id=case.case_id,
                 prompt=case.prompt,
-                condition=condition,
                 evidence_id=case.evidence_id(condition),
             )
             try:
                 raw = ablation_runner(request)
-                if isinstance(raw, (str, bytes)):
+                if isinstance(raw, (str, bytes, Mapping)):
                     raise CausalGroundingError(
-                        "ablation runner must return a sequence of labels, not a string"
+                        "ablation runner must return a sequence of labels, "
+                        "not a string or mapping"
                     )
                 labels[condition] = ConditionSamples(
                     case.case_id, condition, tuple(raw)
@@ -833,7 +859,7 @@ def run_battery(
     for probe in probes:
         assert probe_runner is not None
         try:
-            answer = probe_runner(probe)
+            answer = probe_runner(ProbeQuestion(probe.probe_id, probe.element))
             if not isinstance(answer, bool):
                 raise CausalGroundingError("probe runner must return a bool")
             answers[probe.probe_id] = answer

@@ -90,7 +90,12 @@ every replay surface in this repo. Output labels are exact
 categorical strings, so paraphrased-but-equal answers count as
 different labels; label canonicalization is the operator's
 recording discipline. Divergence over labels is evidence of
-dependence, not proof of the internal mechanism. A runner that
+dependence, not proof of the internal mechanism, and not answer
+correctness: a wrong real-evidence label that moves under ablation
+passes this axis, so correctness must be gated elsewhere. The
+example case file is a format fixture with the minimum sample
+counts, not a recommended operating point; calibrate
+`min_divergence`, `min_samples`, and probe counts per benchmark. A runner that
 raises or returns malformed output makes that unit UNMEASURED with
 the failure type recorded, never a pass and never silently dropped.
 

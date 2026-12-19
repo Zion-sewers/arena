@@ -77,8 +77,15 @@ def _counterfactual(factors: Mapping[str, str]) -> dict[str, str]:
 def _run(
     ablation_labels: dict[AblationCondition, list[str]], model: str
 ) -> GroundingReport:
+    # The runner sees only prompt + evidence id, never the condition
+    # label; scripted responders key on the evidence they were given.
+    by_evidence = {
+        CASE.evidence_id(condition): labels
+        for condition, labels in ablation_labels.items()
+    }
+
     def runner(request: AblationRequest) -> list[str]:
-        return ablation_labels[request.condition]
+        return by_evidence[request.evidence_id]
 
     return run_battery(
         model=model,
@@ -88,7 +95,7 @@ def _run(
         pairs=[PAIR],
         counterfactual_runner=_counterfactual,
         probes=PROBES,
-        probe_runner=lambda probe: probe.present,
+        probe_runner=lambda question: question.element == "apple",
     )
 
 

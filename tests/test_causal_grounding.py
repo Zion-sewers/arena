@@ -307,10 +307,10 @@ def test_run_battery_holds_prompt_identical_and_varies_only_evidence():
     def ablation_runner(request: AblationRequest) -> list[str]:
         requests.append(request)
         return {
-            AblationCondition.REAL: ["tax=12"] * 4,
-            AblationCondition.BLANK: ["unknown"] * 4,
-            AblationCondition.RANDOM: ["no-tax"] * 4,
-        }[request.condition]
+            "invoice.png": ["tax=12"] * 4,
+            "blank.png": ["unknown"] * 4,
+            "landscape.png": ["no-tax"] * 4,
+        }[request.evidence_id]
 
     report = run_battery(
         model="scripted-live",
@@ -323,7 +323,7 @@ def test_run_battery_holds_prompt_identical_and_varies_only_evidence():
             "object_answer": factors["object"],
         },
         probes=list(PROBES),
-        probe_runner=lambda probe: probe.present,
+        probe_runner=lambda question: question.element == "apple",
     )
     assert report.overall_outcome == "pass"
     assert [request.prompt for request in requests] == [CASE.prompt] * 3
@@ -346,7 +346,7 @@ def test_runner_failure_is_unmeasured_with_type_recorded():
         pairs=[PAIR],
         counterfactual_runner=lambda factors: {"count_answer": factors["count"]},
         probes=list(PROBES),
-        probe_runner=lambda probe: probe.present,
+        probe_runner=lambda question: question.element == "apple",
     )
     assert report.ablation_outcome == "unmeasured"
     assert any("RuntimeError" in reason for reason in report.cases[0].reasons)
@@ -360,7 +360,7 @@ def test_runner_returning_a_string_is_not_a_label_distribution():
         cases=[CASE],
         ablation_runner=lambda request: "tax=12",  # type: ignore[return-value]
         probes=list(PROBES),
-        probe_runner=lambda probe: probe.present,
+        probe_runner=lambda question: question.element == "apple",
     )
     assert report.ablation_outcome == "unmeasured"
 
@@ -433,3 +433,70 @@ def test_tvd_disjoint_support_is_one(left):
 def test_tvd_empty_refused():
     with pytest.raises(CausalGroundingError):
         total_variation_distance([], ["a"])
+
+
+def test_whitespace_cannot_defeat_identity_or_inflate_divergence():
+    with pytest.raises(CausalGroundingError):
+        AblationCase(**{**CASE.__dict__, "blank_evidence_id": " invoice.png"})
+    with pytest.raises(CausalGroundingError):
+        AblationCase(**{**CASE.__dict__, "random_domain": " documents"})
+    report = _grounded(
+        samples=_samples(["tax=12"] * 4, [" tax=12"] * 4, ["tax=12 "] * 4)
+    )
+    assert report.cases[0].divergence_blank == 0.0
+    assert report.ablation_outcome == "fail"
+
+
+def test_validated_pair_state_is_immutable():
+    pair = CounterfactualPair(
+        pair_id="immutable",
+        base_factors={"object": "apple", "count": "2"},
+        counterfactual_factors={"object": "apple", "count": "3"},
+        expected_changed_fields=("count_answer",),
+    )
+    with pytest.raises(TypeError):
+        pair.counterfactual_factors["object"] = "pear"  # type: ignore[index]
+    output = CounterfactualOutput("immutable", {"a": "1"}, {"a": "2"})
+    with pytest.raises(TypeError):
+        output.base_output["a"] = "9"  # type: ignore[index]
+
+
+def test_runner_never_sees_condition_or_probe_ground_truth():
+    seen_requests = []
+    seen_questions = []
+
+    def ablation_runner(request):
+        seen_requests.append(request)
+        return ["tax=12"] * 4
+
+    def probe_runner(question):
+        seen_questions.append(question)
+        return question.element == "apple"
+
+    run_battery(
+        model="scripted-live",
+        config=CONFIG,
+        cases=[CASE],
+        ablation_runner=ablation_runner,
+        probes=list(PROBES),
+        probe_runner=probe_runner,
+    )
+    assert seen_requests and all(
+        not hasattr(request, "condition") for request in seen_requests
+    )
+    assert seen_questions and all(
+        not hasattr(question, "present") for question in seen_questions
+    )
+
+
+def test_dict_returning_runner_and_non_json_fingerprint():
+    report = run_battery(
+        model="scripted-live",
+        config=CONFIG,
+        cases=[CASE],
+        ablation_runner=lambda request: {"a": 1, "b": 1, "c": 1, "d": 1},  # type: ignore[return-value]
+        probes=list(PROBES),
+        probe_runner=lambda question: question.element == "apple",
+    )
+    assert report.ablation_outcome == "unmeasured"
+    assert not verify_report_fingerprint({"fingerprint": "x", "bad": {1, 2}})
