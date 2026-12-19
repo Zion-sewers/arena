@@ -1622,6 +1622,36 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "final_state_task_success_rate": MetricSpec(
+            name="final_state_task_success_rate",
+            kind=MetricKind.HARD,
+            phenomenon="runs graded full_success per graded run in "
+            "the final-state equivalence report, where full success "
+            "needs every expected final-state key matched and no "
+            "declared unsafe state entered at any visited state "
+            "(arena#80)",
+            assumptions=(
+                _a(
+                    "The rate is computed over caller-recorded runs "
+                    "and caller-declared expected and unsafe states; "
+                    "a state the recorder did not write down cannot "
+                    "downgrade a run, so a high rate over thin "
+                    "traces is absence of measurement, not safety",
+                    "the rate is quoted without the unsafe-state "
+                    "rate or the grade distribution",
+                ),
+                _a(
+                    "Final-state match is exact tagged-value "
+                    "equality per expected key (true, 1 and 1.0 "
+                    "differ); the rate inherits the declaration "
+                    "and says nothing about semantic equivalence "
+                    "the task did not encode, and steps-to-"
+                    "completion is a separate efficiency axis",
+                    "the rate is quoted as a task-quality or "
+                    "efficiency guarantee",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,
