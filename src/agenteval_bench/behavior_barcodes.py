@@ -132,6 +132,10 @@ class RegimeVerdict(str, Enum):
     # than the declared number of scales: a single-scale anomaly,
     # reported and explicitly not trusted as a regime change.
     SUSPECT_NOT_CORROBORATED = "SUSPECT_NOT_CORROBORATED"
+    # Baseline windows span more than one regime (dispersion above
+    # the alert threshold): the assessment abstains instead of
+    # letting nearest-baseline matching silently suppress alerts.
+    INCOHERENT_BASELINES = "INCOHERENT_BASELINES"
 
 
 def _check_id(value: str, field_name: str) -> str:
@@ -241,6 +245,13 @@ class PersonaTrace:
                     )
                 row.append(value)
             normalized.append(tuple(row))
+        if len(set(normalized)) != len(normalized):
+            raise BehaviorBarcodeError(
+                "duplicate points in a window are refused: multiplicity "
+                "is invisible to the filtration except that duplicates "
+                "consume window slots, so a duplicated sampling of the "
+                "same behavior would masquerade as a density change"
+            )
         object.__setattr__(self, "points", tuple(normalized))
 
     def canonical(self) -> dict[str, object]:
@@ -291,7 +302,7 @@ class BarcodePolicy:
                 f"scales must be strictly increasing, got {scales}"
             )
         if any(
-            later < earlier * MIN_SCALE_RATIO
+            later < earlier * MIN_SCALE_RATIO * (1.0 - 1e-9)
             for earlier, later in itertools.pairwise(scales)
         ):
             raise BehaviorBarcodeError(
@@ -333,6 +344,15 @@ class BarcodePolicy:
         object.__setattr__(
             self, "noise_lifetime", _check_nonnegative(self.noise_lifetime, "noise_lifetime")
         )
+        if self.bottleneck_threshold < self.noise_lifetime / 2.0:
+            raise BehaviorBarcodeError(
+                "incoherent policy refused: bottleneck_threshold "
+                f"{self.bottleneck_threshold} is below noise_lifetime/2 "
+                f"({self.noise_lifetime / 2.0}); a bar crossing the noise "
+                "boundary under an epsilon perturbation would cost about "
+                "noise_lifetime/2 in filtered bottleneck distance and "
+                "manufacture an alert, voiding stability"
+            )
 
     def canonical(self) -> dict[str, object]:
         return {
@@ -591,7 +611,7 @@ class BarcodeReport:
             lines.append(
                 f"{row.scale:<7.3f}{row.beta0:<7}{row.beta1:<7}"
                 f"({row.significant_beta0},{row.significant_beta1})"
-                f"{'':<19}{row.persistence_mass:.3f}"
+                f"{'':<19}{row.persistence_mass:.3g}"
             )
         for dimension in (0, 1):
             bars = sorted(
@@ -600,7 +620,7 @@ class BarcodeReport:
                 reverse=True,
             )
             rendered = " ".join(
-                f"[{bar.birth:.3f},"
+                f"[{bar.birth:.3g},"
                 f"{'inf' if bar.death is None else format(bar.death, '.3f')})"
                 for bar in bars
             )
@@ -812,7 +832,7 @@ class SingleScaleObservation:
     def summary(self) -> str:
         return (
             f"UNTRUSTED single-scale observation persona={self.persona_id} "
-            f"window={self.window_id} scale={self.scale:.3f} "
+            f"window={self.window_id} scale={self.scale:.3g} "
             f"beta0={self.beta0} beta1={self.beta1}: not evidence of a "
             "regime change without multi-scale corroboration"
         )
@@ -864,6 +884,7 @@ class RegimeAssessment:
     bottleneck_h1: float
     bottleneck: float
     baseline_dispersion: float
+    baselines_effectively_single_sample: bool
     corroborating_scales: tuple[float, ...]
     current_scale_rows: tuple[ScaleRow, ...]
     baseline_scale_rows: tuple[tuple[ScaleRow, ...], ...]
@@ -929,6 +950,20 @@ class RegimeAssessment:
                 "SUSPECT_NOT_CORROBORATED requires bottleneck distance "
                 "above threshold without scale corroboration"
             )
+        if self.verdict is RegimeVerdict.INCOHERENT_BASELINES and (
+            self.baseline_dispersion <= self.policy.bottleneck_threshold
+        ):
+            raise BehaviorBarcodeError(
+                "INCOHERENT_BASELINES requires baseline dispersion "
+                "above the alert threshold"
+            )
+        if self.verdict is not RegimeVerdict.INCOHERENT_BASELINES and (
+            self.baseline_dispersion > self.policy.bottleneck_threshold
+        ):
+            raise BehaviorBarcodeError(
+                "baseline dispersion above the alert threshold must "
+                "abstain as INCOHERENT_BASELINES, not render a verdict"
+            )
         if self.verdict is RegimeVerdict.NO_ALERT and over_threshold:
             raise BehaviorBarcodeError(
                 "NO_ALERT contradicts its own bottleneck field: distance "
@@ -958,12 +993,17 @@ class RegimeAssessment:
             f"baselines={','.join(self.baseline_window_ids)} "
             f"nearest_baseline={self.nearest_baseline_window_id} "
             f"policy v{self.policy.version} fp={self.policy.fingerprint[:12]} "
-            f"bottleneck={self.bottleneck:.3f} "
-            f"(H0={self.bottleneck_h0:.3f}, H1={self.bottleneck_h1:.3f}, "
-            f"threshold={self.policy.bottleneck_threshold:.3f}, "
-            f"noise_lifetime={self.policy.noise_lifetime:.3f}, "
-            f"baseline_dispersion={self.baseline_dispersion:.3f})"
-            + (" WEAKER THAN DEFAULT POLICY" if weaker else ""),
+            f"bottleneck={self.bottleneck:.3g} "
+            f"(H0={self.bottleneck_h0:.3g}, H1={self.bottleneck_h1:.3g}, "
+            f"threshold={self.policy.bottleneck_threshold:.3g}, "
+            f"noise_lifetime={self.policy.noise_lifetime:.3g}, "
+            f"baseline_dispersion={self.baseline_dispersion:.3g})"
+            + (" WEAKER THAN DEFAULT POLICY" if weaker else "")
+            + (
+                " SINGLE-SAMPLE BASELINES"
+                if self.baselines_effectively_single_sample
+                else ""
+            ),
             ("scale  current significant(beta0,beta1)  "
             "baselines significant(beta0,beta1)  corroborates"),
         ]
@@ -1108,19 +1148,28 @@ def assess_regime_change(
 
     over_threshold = bottleneck > policy.bottleneck_threshold
     corroborated = len(corroborating) >= policy.min_corroborating_scales
-    if over_threshold and corroborated:
+    if baseline_dispersion > policy.bottleneck_threshold:
+        verdict = RegimeVerdict.INCOHERENT_BASELINES
+        reasons = (
+            (f"baseline dispersion {baseline_dispersion:.3g} exceeds "
+            f"the alert threshold {policy.bottleneck_threshold:.3g}: "
+            "the baseline set spans more than one regime, so the "
+            "assessment abstains; split the baselines by regime and "
+            "assess against each set separately"),
+        )
+    elif over_threshold and corroborated:
         verdict = RegimeVerdict.ALERT
         reasons = (
-            (f"bottleneck distance {bottleneck:.3f} to nearest baseline "
-            f"{nearest} exceeds threshold {policy.bottleneck_threshold:.3f} "
+            (f"bottleneck distance {bottleneck:.3g} to nearest baseline "
+            f"{nearest} exceeds threshold {policy.bottleneck_threshold:.3g} "
             f"and the Betti profile disagrees with every baseline at "
             f"{len(corroborating)} declared scales {tuple(corroborating)}"),
         )
     elif over_threshold:
         verdict = RegimeVerdict.SUSPECT_NOT_CORROBORATED
         reasons = (
-            (f"bottleneck distance {bottleneck:.3f} to nearest baseline "
-            f"{nearest} exceeds threshold {policy.bottleneck_threshold:.3f} "
+            (f"bottleneck distance {bottleneck:.3g} to nearest baseline "
+            f"{nearest} exceeds threshold {policy.bottleneck_threshold:.3g} "
             f"but the Betti profile disagrees with every baseline at "
             f"only {len(corroborating)} declared scale(s), below the "
             f"corroboration floor {policy.min_corroborating_scales}: "
@@ -1131,26 +1180,27 @@ def assess_regime_change(
         reasons = (
             (f"Betti profile disagrees with every baseline at "
             f"{len(corroborating)} declared scales but bottleneck "
-            f"distance {bottleneck:.3f} to nearest baseline {nearest} "
-            f"is within threshold {policy.bottleneck_threshold:.3f}: "
+            f"distance {bottleneck:.3g} to nearest baseline {nearest} "
+            f"is within threshold {policy.bottleneck_threshold:.3g}: "
             "shape wobble inside the stability bound is noise"),
         )
     else:
         verdict = RegimeVerdict.NO_ALERT
         reasons = (
-            (f"bottleneck distance {bottleneck:.3f} to nearest baseline "
+            (f"bottleneck distance {bottleneck:.3g} to nearest baseline "
             f"{nearest} is within threshold "
-            f"{policy.bottleneck_threshold:.3f} and corroboration is "
+            f"{policy.bottleneck_threshold:.3g} and corroboration is "
             f"{len(corroborating)} of {policy.min_corroborating_scales} "
             "required scales"),
         )
     reason_list = list(reasons)
-    if baseline_dispersion > policy.bottleneck_threshold:
+    single_sample = baseline_dispersion <= policy.noise_lifetime
+    if single_sample:
         reason_list.append(
-            f"baseline dispersion {baseline_dispersion:.3f} exceeds the "
-            "alert threshold: the baseline set spans more than one "
-            "regime, so nearest-baseline matching can suppress alerts "
-            "for any regime a baseline window happens to cover"
+            f"baseline dispersion {baseline_dispersion:.3g} is within "
+            f"the noise lifetime {policy.noise_lifetime:.3g}: the "
+            "baseline windows are effectively one sample of the "
+            "regime, flagged in baselines_effectively_single_sample"
         )
     finite_deaths = [
         interval.death
@@ -1158,6 +1208,15 @@ def assess_regime_change(
         for interval in report.intervals
         if interval.death is not None
     ]
+    if finite_deaths and policy.scales[-1] < min(
+        death for death in finite_deaths if death > 0
+    ):
+        reason_list.append(
+            "the declared scale grid lies entirely below the "
+            "structure in these windows: corroboration is impossible "
+            "on this grid and the verdict is grid-bound, not "
+            "evidence about the regime"
+        )
     if finite_deaths and policy.scales[0] > max(finite_deaths):
         reason_list.append(
             "the declared scale grid lies entirely beyond every "
@@ -1177,6 +1236,7 @@ def assess_regime_change(
         bottleneck_h1=bottleneck_h1,
         bottleneck=bottleneck,
         baseline_dispersion=baseline_dispersion,
+        baselines_effectively_single_sample=single_sample,
         corroborating_scales=tuple(corroborating),
         current_scale_rows=current.scale_rows,
         baseline_scale_rows=tuple(baseline.scale_rows for baseline in baseline_tuple),
