@@ -43,7 +43,9 @@ metrics are omitted, not printed as zeros, when nothing was declared;
 mined displacement is reported separately. Exit codes: 0 PASS with a
 clean metric-ledger audit, 1 FAIL or flagged ledger audit, 2
 UNMEASURED or bad input. The ledger audit counts a metric as measured
-only when its check verdict is PASS or FAIL.
+only when the metric itself is present in a PASS or FAIL check, so a
+mined-only hard-negative FAIL does not certify an intrusion rate that
+was never computed.
 
 ## Policy defaults
 

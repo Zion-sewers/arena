@@ -588,7 +588,7 @@ def test_report_contract_rejects_fabricated_pass() -> None:
     unmeasured = RetrievalCheck(
         CheckKind.DRIFT, RetrievalVerdict.UNMEASURED, "absent"
     )
-    with pytest.raises(ValueError, match="disagrees"):
+    with pytest.raises(ValueError, match="missing check kinds"):
         RetrievalReport(
             name="fake",
             verdict=RetrievalVerdict.PASS,
@@ -612,3 +612,27 @@ def test_report_contract_rejects_fabricated_pass() -> None:
         if entry.verdict is RetrievalVerdict.UNMEASURED
     }
     assert set(report.absent_checks) == unmeasured_kinds
+
+
+def test_report_rejects_pass_by_omission() -> None:
+    from agenteval_bench.retrieval_eval import RetrievalCheck, RetrievalReport
+
+    only_ranking = RetrievalCheck(CheckKind.RANKING, RetrievalVerdict.PASS, "ok")
+    with pytest.raises(ValueError, match="missing check kinds"):
+        RetrievalReport(
+            name="fake",
+            verdict=RetrievalVerdict.PASS,
+            checks=(only_ranking,),
+            queries=(),
+            absent_checks=(),
+        )
+    report = evaluate_retrieval(_case(), require_all=True)
+    with pytest.raises(ValueError, match="absent_checks must equal"):
+        replace(report, absent_checks=(CheckKind.DRIFT,))
+    with pytest.raises(TypeError):
+        replace(report, absent_checks=("drift",))  # type: ignore[arg-type]
+
+
+def test_deeply_nested_json_refused_as_value_error() -> None:
+    with pytest.raises(ValueError, match="nesting too deep"):
+        retrieval_case_from_json("[" * 20000 + "]" * 20000)

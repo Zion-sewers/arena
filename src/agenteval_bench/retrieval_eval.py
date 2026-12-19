@@ -486,6 +486,30 @@ class RetrievalReport:
         kinds = [entry.kind for entry in self.checks]
         if len(set(kinds)) != len(kinds):
             raise ValueError(f"duplicate check kinds in report: {kinds}")
+        # Completeness: a report missing check kinds is a PASS by
+        # omission. Every CheckKind appears exactly once.
+        missing = set(CheckKind) - set(kinds)
+        if missing:
+            raise ValueError(
+                "report is missing check kinds: "
+                f"{sorted(kind.value for kind in missing)}"
+            )
+        if not isinstance(self.absent_checks, tuple) or not all(
+            isinstance(kind, CheckKind) for kind in self.absent_checks
+        ):
+            raise TypeError("absent_checks must be a tuple of CheckKind")
+        expected_absent = tuple(
+            entry.kind
+            for entry in self.checks
+            if entry.verdict is RetrievalVerdict.UNMEASURED
+        )
+        if self.absent_checks != expected_absent:
+            raise ValueError(
+                "absent_checks must equal the UNMEASURED check kinds "
+                f"in check order: expected "
+                f"{[kind.value for kind in expected_absent]}, got "
+                f"{[kind.value for kind in self.absent_checks]}"
+            )
         if any(entry.verdict is RetrievalVerdict.FAIL for entry in self.checks):
             expected = RetrievalVerdict.FAIL
         elif not self.checks or any(
@@ -672,7 +696,6 @@ def evaluate_retrieval(
         raise TypeError("case must be a RetrievalEvalCase")
     policy = case.policy
     checks: list[RetrievalCheck] = []
-    absent: list[CheckKind] = []
 
     # require_all is accepted for compatibility; absent signals are
     # UNMEASURED unconditionally, so no call path can PASS on a
@@ -680,7 +703,6 @@ def evaluate_retrieval(
     _ = require_all
 
     def record_absent(kind: CheckKind, detail: str) -> None:
-        absent.append(kind)
         checks.append(RetrievalCheck(kind, RetrievalVerdict.UNMEASURED, detail))
 
     def coverage(covered: int) -> float:
@@ -1020,6 +1042,12 @@ def evaluate_retrieval(
                 per_modality.items(), key=lambda kv: kv[0].value
             )
         )
+        unattainable_only = relevant_modalities - eligible_modalities
+        if unattainable_only:
+            detail += (
+                "; modalities only in unattainable queries, not judged: "
+                + ", ".join(sorted(m.value for m in unattainable_only))
+            )
         detail += (
             f"; over {len(eligible_queries)} attainable queries "
             f"(K >= |relevant|, coverage "
@@ -1223,7 +1251,6 @@ def evaluate_retrieval(
     # absent_checks is canonical: every UNMEASURED check kind, in
     # check order, whichever branch produced it. Consumers never
     # need to know which branch recorded the absence.
-    _ = absent
     return RetrievalReport(
         name=case.name,
         verdict=verdict,
@@ -1454,6 +1481,8 @@ def retrieval_case_from_json(text: str) -> RetrievalEvalCase:
         raw: object = json.loads(text)
     except json.JSONDecodeError as error:
         raise ValueError(f"invalid JSON: {error}") from error
+    except RecursionError:
+        raise ValueError("invalid JSON: nesting too deep") from None
     data = _as_dict(raw, "retrieval case")
     _reject_unknown(
         data,
