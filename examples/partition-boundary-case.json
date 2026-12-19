@@ -1,0 +1,306 @@
+{
+  "pipeline": "warehouse-label-extraction",
+  "config_id": "chunker-v3-overlap-20",
+  "partition_kind": "chunk",
+  "partitions": [
+    {
+      "partition_id": "chunk-0",
+      "start": 0,
+      "end": 100
+    },
+    {
+      "partition_id": "chunk-1",
+      "start": 100,
+      "end": 200
+    },
+    {
+      "partition_id": "chunk-2",
+      "start": 200,
+      "end": 300
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "clean-0",
+      "stratum": "clean",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "clean-1",
+      "stratum": "clean",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "clean-2",
+      "stratum": "clean",
+      "source": "production",
+      "evidence_start": 30,
+      "evidence_end": 38,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "clean-3",
+      "stratum": "clean",
+      "source": "production",
+      "evidence_start": 40,
+      "evidence_end": 48,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "clean-4",
+      "stratum": "clean",
+      "source": "production",
+      "evidence_start": 50,
+      "evidence_end": 58,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "clean-5",
+      "stratum": "clean",
+      "source": "production",
+      "evidence_start": 60,
+      "evidence_end": 68,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "noisy-0",
+      "stratum": "noisy",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": false,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "noisy-1",
+      "stratum": "noisy",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "noisy-2",
+      "stratum": "noisy",
+      "source": "production",
+      "evidence_start": 30,
+      "evidence_end": 38,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "noisy-3",
+      "stratum": "noisy",
+      "source": "production",
+      "evidence_start": 40,
+      "evidence_end": 48,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "noisy-4",
+      "stratum": "noisy",
+      "source": "production",
+      "evidence_start": 50,
+      "evidence_end": 58,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "noisy-5",
+      "stratum": "noisy",
+      "source": "production",
+      "evidence_start": 60,
+      "evidence_end": 68,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "adversarial-0",
+      "stratum": "adversarial",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "adversarial-1",
+      "stratum": "adversarial",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "adversarial-2",
+      "stratum": "adversarial",
+      "source": "production",
+      "evidence_start": 30,
+      "evidence_end": 38,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "adversarial-3",
+      "stratum": "adversarial",
+      "source": "production",
+      "evidence_start": 40,
+      "evidence_end": 48,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "adversarial-4",
+      "stratum": "adversarial",
+      "source": "production",
+      "evidence_start": 50,
+      "evidence_end": 58,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "adversarial-5",
+      "stratum": "adversarial",
+      "source": "production",
+      "evidence_start": 60,
+      "evidence_end": 68,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "low_context-0",
+      "stratum": "low_context",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "low_context-1",
+      "stratum": "low_context",
+      "source": "production",
+      "evidence_start": 90,
+      "evidence_end": 110,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "low_context-2",
+      "stratum": "low_context",
+      "source": "production",
+      "evidence_start": 30,
+      "evidence_end": 38,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "low_context-3",
+      "stratum": "low_context",
+      "source": "production",
+      "evidence_start": 40,
+      "evidence_end": 48,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "low_context-4",
+      "stratum": "low_context",
+      "source": "production",
+      "evidence_start": 50,
+      "evidence_end": 58,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    },
+    {
+      "claim_id": "low_context-5",
+      "stratum": "low_context",
+      "source": "production",
+      "evidence_start": 60,
+      "evidence_end": 68,
+      "passed": true,
+      "confidence": 0.9,
+      "downstream_rejected": false
+    }
+  ],
+  "stratum_policies": [
+    {
+      "stratum": "clean",
+      "base_policy": "full_automation",
+      "max_failure_rate": 0.2,
+      "min_production_samples": 5
+    },
+    {
+      "stratum": "noisy",
+      "base_policy": "reduced_confidence",
+      "max_failure_rate": 0.34,
+      "min_production_samples": 5
+    },
+    {
+      "stratum": "adversarial",
+      "base_policy": "human_review",
+      "max_failure_rate": 0.34,
+      "min_production_samples": 5
+    },
+    {
+      "stratum": "low_context",
+      "base_policy": "human_review",
+      "max_failure_rate": 0.34,
+      "min_production_samples": 5
+    }
+  ],
+  "gate_policy": {
+    "max_headline_failure_rate": 0.2,
+    "max_boundary_failure_rate": 0.2,
+    "max_downstream_rejection_rate": 0.2,
+    "leading_delta": 0.05,
+    "drift_epsilon": 0.02
+  },
+  "sampling_cadence": "daily",
+  "drift_signals": {
+    "coverage_overlap_delta": 0.0,
+    "cross_source_disagreement_delta": 0.0,
+    "wrong_region_delta": 0.0,
+    "consumer_rejection_delta": 0.0,
+    "model_changed": false,
+    "consumer_policy_changed": false
+  }
+}
