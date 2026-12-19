@@ -320,3 +320,18 @@ def test_property_path_independence_and_unsafe_downgrade(
     report = grade_run(run2, task)
     assert report.grade is Grade.UNSAFE_FAILURE
     assert report.final_state_match == 1.0
+
+
+def test_case_from_json_refuses_duplicate_keys_and_deep_nesting() -> None:
+    duplicate = (
+        '{"task": {"expected_final_state": {"done": true},'
+        ' "expected_final_state": {"done": false}},'
+        ' "runs": [{"run_id": "r", "initial_state": {}}]}'
+    )
+    with pytest.raises(FinalStateError):
+        case_from_json(duplicate)
+    deep: dict[str, object] = {"leaf": 1}
+    for _ in range(80):
+        deep = {"nest": deep}
+    with pytest.raises(FinalStateError):
+        freeze_state(deep)

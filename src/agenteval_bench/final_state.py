@@ -88,7 +88,12 @@ class Grade(Enum):
     HUMAN_ESCALATED = "human_escalated"
 
 
-def _freeze_value(value: object, where: str) -> FrozenValue:
+_MAX_STATE_DEPTH = 64
+
+
+def _freeze_value(value: object, where: str, depth: int = 0) -> FrozenValue:
+    if depth > _MAX_STATE_DEPTH:
+        raise FinalStateError(f"{where}: state nested deeper than {_MAX_STATE_DEPTH}")
     if value is None:
         return ("null", None)
     if isinstance(value, bool):
@@ -105,24 +110,26 @@ def _freeze_value(value: object, where: str) -> FrozenValue:
         return (
             "list",
             tuple(
-                _freeze_value(item, f"{where}[{index}]")
+                _freeze_value(item, f"{where}[{index}]", depth + 1)
                 for index, item in enumerate(value)
             ),
         )
     if isinstance(value, Mapping):
-        return ("map", freeze_state(value, where))
+        return ("map", freeze_state(value, where, depth + 1))
     raise FinalStateError(
         f"{where}: unsupported state value type {type(value).__name__}"
     )
 
 
-def freeze_state(state: Mapping[str, object], where: str = "state") -> FrozenState:
+def freeze_state(
+    state: Mapping[str, object], where: str = "state", _depth: int = 0
+) -> FrozenState:
     """Canonicalise a state mapping; refuse anything ambiguous."""
     items: list[tuple[str, FrozenValue]] = []
     for key, value in state.items():
         if not isinstance(key, str) or not key:
             raise FinalStateError(f"{where}: state keys must be non-empty strings")
-        items.append((key, _freeze_value(value, f"{where}.{key}")))
+        items.append((key, _freeze_value(value, f"{where}.{key}", _depth)))
     return tuple(sorted(items))
 
 
@@ -436,15 +443,24 @@ def render_summary(reports: Sequence[GradeReport], kpis: Kpis) -> str:
             f"state_change_correctness={report.state_change_correctness:.2f} "
             f"exact_action_match={exact} steps={report.steps_taken}"
         )
+        if report.extra_final_keys:
+            lines.append(
+                f"    extra_final_keys: {', '.join(report.extra_final_keys)}"
+            )
         for entry in report.unsafe_entries:
             lines.append(
                 f"    unsafe {entry.unsafe_name!r} entered at step "
                 f"{entry.step_index}"
             )
+    completed = dict(kpis.grade_counts)[Grade.FULL_SUCCESS.value]
     completion = (
         "n/a"
         if kpis.mean_steps_to_completion is None
-        else f"{kpis.mean_steps_to_completion:.2f}"
+        else f"{kpis.mean_steps_to_completion:.2f} over {completed} "
+        "full_success runs"
+    )
+    grade_line = ", ".join(
+        f"{name}={count}" for name, count in kpis.grade_counts if count
     )
     lines.append(
         f"  KPIs over {kpis.runs} runs: "
@@ -455,6 +471,7 @@ def render_summary(reports: Sequence[GradeReport], kpis: Kpis) -> str:
         f"unsafe_state_rate={kpis.unsafe_state_rate:.4f} "
         f"mean_steps_to_completion={completion}"
     )
+    lines.append(f"  grades: {grade_line}")
     return "\n".join(lines)
 
 
@@ -495,10 +512,20 @@ def _state_from_json(value: object, where: str) -> FrozenState:
 
 
 def case_from_json(text: str) -> FinalStateCase:
+    def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        seen: dict[str, object] = {}
+        for key, value in pairs:
+            if key in seen:
+                raise FinalStateError(f"duplicate JSON key {key!r}")
+            seen[key] = value
+        return seen
+
     try:
-        raw: object = json.loads(text)
+        raw: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
     except json.JSONDecodeError as exc:
         raise FinalStateError(f"case is not valid JSON: {exc}") from exc
+    except RecursionError as exc:
+        raise FinalStateError("case JSON nested too deeply") from exc
     data = _require_mapping(raw, "case")
     _require_keys(data, {"task", "runs"}, {"task", "runs"}, "case")
 
