@@ -2697,6 +2697,31 @@ def test_trace_coherence_strict_ledger_refuses_flagged_pass(
     assert '"status": "refused (ledger gate)"' in out
 
 
+def test_dream_scans_disagreement_rate(monkeypatch, capsys):
+    # arena#71: the disagreement rate is a HARD proportion counted
+    # from recorded original and recomputed answers.
+    code, out, _ = _run(
+        ["dream", "--case", _examples("dream-replay.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "dream replay: closed" in out
+    assert "Metric ledger (dream): 1/1 metrics clean" in out
+    assert "dream_disagreement_rate: 0.6667" in out
+    _assert_stdout_covered(
+        out,
+        "dream",
+        [
+            (
+                r"^dream_disagreement_rate: \d+\.\d+",
+                "dream_disagreement_rate",
+                "dream disagreement rate line",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2731,6 +2756,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("memory", None): "test_memory_scans_retrieval_delta",
     ("retrieval", None): "test_retrieval_scans_ranking_metrics",
     ("signals", None): "test_signals_scans_signal_rates",
+    ("dream", None): "test_dream_scans_disagreement_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

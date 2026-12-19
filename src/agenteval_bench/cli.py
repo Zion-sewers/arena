@@ -3095,6 +3095,124 @@ def cmd_signals(args: list[str]) -> int:
     return 0 if audit.ok and segments.complete else 1
 
 
+def cmd_dream(args: list[str]) -> int:
+    """Dream-state replay over sampled historical answers (arena#71).
+
+    Exit 0 = CLOSED (every diff classified, systemic causes shared),
+    1 = OPEN (findings named), 2 = UNMEASURED or bad input.
+    """
+    from agenteval_bench.dream_replay import (
+        DreamVerdict,
+        audit_dream,
+        dream_case_from_json,
+        run_dream_case,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    args, strict_ledger = _has(args, "--strict-ledger")
+    if args or not case_path:
+        print(
+            "Error: dream needs --case <file.json> [--json] "
+            "[--out report.json] [--strict-ledger]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = dream_case_from_json(f.read())
+        report = run_dream_case(case)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Error: cannot run dream replay {case_path}: {e}", file=sys.stderr)
+        return 2
+    audit = audit_dream(case, report)
+    ledger_audit = audit_measured(
+        {"dream_disagreement_rate": report.disagreement_rate is not None}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "dream",
+        "verdict": report.verdict.value,
+        "population_size": report.population_size,
+        "sampled_ids": list(report.sampled_ids),
+        "census": report.census,
+        "disagreements": report.disagreements,
+        "recompute_failures": report.recompute_failures,
+        "dream_disagreement_rate": report.disagreement_rate,
+        "systemic_causes": list(report.systemic_causes),
+        "population_digest": report.population_digest,
+        "plan_digest": report.plan_digest,
+        "unclassified_ids": list(report.unclassified_ids),
+        "diffs": [
+            {
+                "answer_id": d.answer_id,
+                "agent_id": d.agent_id,
+                "agreed": d.agreed,
+                "kind": d.classification.kind.value if d.classification else None,
+                "cause_key": (
+                    d.classification.cause_key if d.classification else None
+                ),
+                "recompute_error": d.recompute_error,
+            }
+            for d in report.diffs
+        ],
+        "findings": list(report.findings),
+        "audit": {"ok": audit.ok, "findings": list(audit.findings)},
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(
+            f"dream replay: {report.verdict.value} sampled={report.sampled} "
+            f"of population={report.population_size} census={report.census}"
+        )
+        for d in report.diffs:
+            kind = d.classification.kind.value if d.classification else "-"
+            cause = d.classification.cause_key if d.classification else "-"
+            print(
+                f"{d.answer_id} agent={d.agent_id} agreed={d.agreed} "
+                f"kind={kind} cause={cause}"
+            )
+        print(f"systemic causes: {list(report.systemic_causes)}")
+        if report.disagreement_rate is not None:
+            print(
+                f"dream_disagreement_rate: {report.disagreement_rate:.4f} "
+                f"(disagreements {report.disagreements}, "
+                f"recomputed {report.sampled - report.recompute_failures}, "
+                f"recompute failures {report.recompute_failures})"
+            )
+        for finding in report.findings:
+            print(f"finding: {finding}")
+        print(f"audit ok: {audit.ok} findings={list(audit.findings)}")
+        print(
+            "note: classifications and evidence are self-attested; "
+            "typed means shape-checked, not verified"
+        )
+        print(ledger_audit.summary("dream"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if strict_ledger and not ledger_audit.all_ok:
+        return 2
+    if not audit.ok:
+        return 1
+    if report.verdict is DreamVerdict.CLOSED:
+        return 0
+    return 1 if report.verdict is DreamVerdict.OPEN else 2
+
+
+
 def cmd_replay(args: list[str]) -> int:
     """Verify a replay log is bit-exact: re-run and byte-compare."""
     args, log_path = _flag(args, "--log")
@@ -4264,6 +4382,11 @@ def main() -> None:
         print("       agenteval-bench signals --conversations <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 audit ok + segmented, 1 flagged, 2 bad input)")
+        print("       agenteval-bench dream --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                [--strict-ledger]")
+        print("                                (exit 0 CLOSED, 1 OPEN,")
+        print("                                 2 UNMEASURED or bad input)")
         print("       agenteval-bench bugsmith --repo <dir> --out <dir> [--procedural 8]")
         print("                                [--seed 42] [--local] [--config curation.json]")
         print("                                [--pr-mirror patch:pr-ref]")
@@ -4339,6 +4462,8 @@ def main() -> None:
         sys.exit(cmd_retrieval(rest))
     elif cmd == "signals":
         sys.exit(cmd_signals(rest))
+    elif cmd == "dream":
+        sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":
         sys.exit(cmd_bugsmith(rest))
     elif cmd == "snapshot":

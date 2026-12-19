@@ -167,7 +167,7 @@ reports; prespec assumptions gate an analysis plan.
 Scope: the ledger covers every metric printed by ``run``, ``decide``,
 ``calibrate``, ``perturb``, ``tiered``, ``simpson``, ``diverge``,
 ``ship``, ``alt-test``, ``snapshot`` (show / publish / compare /
-verify / list / check / repair), ``flywheel``, ``bugsmith``, and
+verify / list / check / repair), ``flywheel``, ``bugsmith``, ``dream``, and
 ``tracebench regress``; each of those commands prints the audit of
 the metrics it measured (or, for ``flywheel`` with no runs yet and
 for a command that measured nothing, says no metric was measured)
@@ -1446,6 +1446,29 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                     "Denominator is conversations in the mined corpus, "
                     "segmented by user, release, prompt version, and time",
                     "the rate is quoted without its segment breakdown",
+                ),
+            ),
+        ),
+        "dream_disagreement_rate": MetricSpec(
+            name="dream_disagreement_rate",
+            kind=MetricKind.HARD,
+            phenomenon="disagreements per successfully recomputed "
+            "historical answer in dream-state replay, counted from "
+            "recorded original and recomputed answers; recompute "
+            "failures are excluded and counted separately (arena#71)",
+            assumptions=(
+                _a(
+                    "Agreement is whitespace-normalized exact match of "
+                    "recorded answers; a reworded correct answer counts "
+                    "as a disagreement and must be classified",
+                    "the rate is quoted as a semantic error rate",
+                ),
+                _a(
+                    "The denominator is the systematic sample drawn "
+                    "under the declared plan, stratified by agent; it "
+                    "measures drift in the sample, not the population",
+                    "the rate is quoted as population drift without "
+                    "the sample size and plan",
                 ),
             ),
         ),
