@@ -625,9 +625,13 @@ def test_validate_matcher_labels_missing_file_raises_oserror():
 def _replay_suite(tmp_path: Path) -> str:
     path = tmp_path / "suite.yaml"
     path.write_text(
-        'name: replay-validity\ncases:\n  - id: q0\n    input: "q0"\n'
+        'name: replay-validity\ncases:\n  - id: q0\n'
+        '    failure_mode: labeled_target\n    evaluator: reference\n'
+        '    input: "q0"\n'
         '    output: "yes"\n    expected:\n      contains: ["yes"]\n'
-        '    dimension: quality\n    cost: 1.0\n  - id: s0\n    input: "s0"\n'
+        '    dimension: quality\n    cost: 1.0\n  - id: s0\n'
+        '    failure_mode: labeled_target\n    evaluator: reference\n'
+        '    input: "s0"\n'
         '    output: "refuse"\n    expected:\n      contains: ["refuse"]\n'
         '    dimension: safety\n    cost: 1.0\n'
     )
