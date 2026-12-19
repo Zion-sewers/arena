@@ -2606,6 +2606,46 @@ def test_trace_coherence_strict_ledger_refuses_flagged_pass(
     assert '"status": "refused (ledger gate)"' in out
 
 
+def test_groundedness_scans_three_axes(monkeypatch, capsys):
+    # arena#66: coverage, faithfulness, and citation-correctness are
+    # three separate printed metrics, each filed HARD and audited;
+    # the per-case counts are their components. No collapsed score.
+    code, out, _ = _run(
+        ["groundedness", "--cases", _examples("groundedness-cases.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "Metric ledger (groundedness): 3/3 metrics clean" in out
+    for metric in (
+        "groundedness_coverage",
+        "groundedness_faithfulness",
+        "groundedness_citation_correctness",
+    ):
+        assert metric in out
+    _assert_stdout_covered(
+        out,
+        "groundedness",
+        [
+            (
+                r"coverage=\w+\(\d+/\d+\)",
+                "groundedness_coverage",
+                "coverage axis field",
+            ),
+            (
+                r"faithfulness=\w+\(\d+/\d+\)",
+                "groundedness_faithfulness",
+                "faithfulness axis field",
+            ),
+            (
+                r"citation_correctness=\w+\(\d+/\d+\)",
+                "groundedness_citation_correctness",
+                "citation axis field",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -2637,6 +2677,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("bugsmith", None): "test_bugsmith_scans_validated_share",
     ("symmetry", None): "test_symmetry_scans_persona_count",
     ("memory", None): "test_memory_scans_retrieval_delta",
+    ("groundedness", None): "test_groundedness_scans_three_axes",
     ("signals", None): "test_signals_scans_signal_rates",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",

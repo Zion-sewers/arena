@@ -1288,6 +1288,72 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "groundedness_coverage": MetricSpec(
+            name="groundedness_coverage",
+            kind=MetricKind.HARD,
+            phenomenon="required docs present in the retrieved set, "
+            "per case (arena#66); one of three separate axes, never "
+            "collapsed into a single groundedness score",
+            assumptions=(
+                _a(
+                    "The rate is a proportion of recorded required "
+                    "doc ids found in the recorded retrieved set",
+                    "a coverage rate is quoted without its required "
+                    "doc count or the missing doc ids",
+                ),
+                _a(
+                    "Required doc ids are declared ground truth; "
+                    "the rate measures retrieval against that "
+                    "declaration, not against true relevance",
+                    "coverage is quoted as proof the retrieved set "
+                    "was relevant",
+                ),
+            ),
+        ),
+        "groundedness_faithfulness": MetricSpec(
+            name="groundedness_faithfulness",
+            kind=MetricKind.HARD,
+            phenomenon="claims with a declared supporting doc in "
+            "the retrieved set, per case (arena#66)",
+            assumptions=(
+                _a(
+                    "The rate is a proportion of recorded claims "
+                    "whose declared supporting docs intersect the "
+                    "retrieved set",
+                    "a faithfulness rate is quoted without its "
+                    "claim count or the unsupported claim ids",
+                ),
+                _a(
+                    "Support is declared, not inferred entailment; "
+                    "whoever labels supporting docs owns that "
+                    "judgment",
+                    "faithfulness is quoted as proof the evidence "
+                    "entails the claims",
+                ),
+            ),
+        ),
+        "groundedness_citation_correctness": MetricSpec(
+            name="groundedness_citation_correctness",
+            kind=MetricKind.HARD,
+            phenomenon="claims whose citations all point at "
+            "declared supporting docs that were retrieved, per "
+            "case (arena#66)",
+            assumptions=(
+                _a(
+                    "The rate is a proportion of recorded claims; "
+                    "an uncited claim counts incorrect, never "
+                    "vacuously correct",
+                    "a citation rate is quoted without its claim "
+                    "count or the badly cited claim ids",
+                ),
+                _a(
+                    "Citation correctness checks the pointer, not "
+                    "the claim: a correctly cited claim can still "
+                    "be unfaithful if support labels are wrong",
+                    "citation correctness is quoted as faithfulness",
+                ),
+            ),
+        ),
         "stop_generation_rate": MetricSpec(
             name="stop_generation_rate",
             kind=MetricKind.HARD,

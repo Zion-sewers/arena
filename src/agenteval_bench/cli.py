@@ -2729,6 +2729,90 @@ def cmd_memory(args: list[str]) -> int:
     return 1 if report.verdict is MemoryVerdict.FAIL else 2
 
 
+def cmd_groundedness(args: list[str]) -> int:
+    """Grade recorded cases on the groundedness triangle (arena#66).
+
+    Coverage, faithfulness, and citation-correctness are reported
+    as three separate axes per case, never one score. Exit 0 = all
+    axes pass on every case and per-axis expectations match, 1 =
+    an axis fails or an expectation mismatches, 2 = an axis is
+    UNMEASURED or the input is unusable.
+    """
+    from agenteval_bench.groundedness import (
+        Axis,
+        AxisVerdict,
+        cases_from_json,
+        evaluate_case,
+    )
+
+    args, cases_path = _flag(args, "--cases")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not cases_path:
+        print(
+            "Error: groundedness needs --cases <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(cases_path, encoding="utf-8") as f:
+            cases = cases_from_json(f.read())
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Error: cannot load groundedness cases {cases_path}: {e}", file=sys.stderr)
+        return 2
+    reports = [evaluate_case(case) for case in cases]
+    # The three axis rates are printed metrics (arena#66): audit
+    # each axis that at least one case actually measured.
+    ledger_audit = audit_measured(
+        {
+            f"groundedness_{axis.value}": any(
+                r.for_axis(axis).verdict is not AxisVerdict.UNMEASURED
+                for r in reports
+            )
+            for axis in Axis
+        }
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "groundedness",
+        "cases": [r.to_dict() for r in reports],
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        for report in reports:
+            axes = " ".join(
+                f"{axis.value}={report.for_axis(axis).verdict.value}"
+                f"({report.for_axis(axis).numerator}/"
+                f"{report.for_axis(axis).denominator})"
+                for axis in Axis
+            )
+            print(f"{report.case_id} [{report.slice_name}] {axes}")
+            if report.expected_mismatches:
+                named = ", ".join(a.value for a in report.expected_mismatches)
+                print(f"  expected-verdict mismatches: {named}")
+        print(ledger_audit.summary("groundedness"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if any(r.unmeasured_axes for r in reports):
+        return 2
+    if any(not r.all_axes_pass or r.expected_mismatches for r in reports):
+        return 1
+    return 0
+
+
 def cmd_signals(args: list[str]) -> int:
     """Mine conversational failure signals into eval gate inputs (arena#60).
 
@@ -4017,6 +4101,12 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
         print("                                 2 UNMEASURED or bad input)")
+        print("       agenteval-bench groundedness --cases <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 all axes pass, 1 axis fail,")
+        print("                                 2 UNMEASURED or bad input; three")
+        print("                                 axes reported separately, never")
+        print("                                 one groundedness score)")
         print("       agenteval-bench signals --conversations <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 audit ok + segmented, 1 flagged, 2 bad input)")
@@ -4089,6 +4179,8 @@ def main() -> None:
         sys.exit(cmd_cost(rest))
     elif cmd == "memory":
         sys.exit(cmd_memory(rest))
+    elif cmd == "groundedness":
+        sys.exit(cmd_groundedness(rest))
     elif cmd == "signals":
         sys.exit(cmd_signals(rest))
     elif cmd == "bugsmith":
