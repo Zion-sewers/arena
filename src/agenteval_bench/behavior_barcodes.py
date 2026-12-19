@@ -12,8 +12,10 @@ What this module enforces, in code rather than prose:
   behavior step, coordinates over declared named features. The
   barcode is computed exactly, stdlib only: Vietoris-Rips filtration
   over the window, boundary-matrix reduction over GF(2) for homology
-  dimensions 0 (connected components of behavior) and 1 (loops:
-  behavior cycles that no triangle fills). No sampling, no learned
+  dimensions 0 (connected components of behavior) and 1 (loops in
+  feature occupancy that no triangle fills; a loop here is not a
+  cycle in time, because step order is invisible to a point cloud).
+  No sampling, no learned
   model, no approximation of the pairing. Windows above the policy
   point cap are refused, because exact reduction is cubic-ish and a
   silent truncation would change the topology being reported.
@@ -344,14 +346,19 @@ class BarcodePolicy:
         object.__setattr__(
             self, "noise_lifetime", _check_nonnegative(self.noise_lifetime, "noise_lifetime")
         )
-        if self.bottleneck_threshold < self.noise_lifetime / 2.0:
+        if self.bottleneck_threshold <= self.noise_lifetime / 2.0:
             raise BehaviorBarcodeError(
                 "incoherent policy refused: bottleneck_threshold "
-                f"{self.bottleneck_threshold} is below noise_lifetime/2 "
+                f"{self.bottleneck_threshold} is at or below "
+                "noise_lifetime/2 "
                 f"({self.noise_lifetime / 2.0}); a bar crossing the noise "
-                "boundary under an epsilon perturbation would cost about "
-                "noise_lifetime/2 in filtered bottleneck distance and "
-                "manufacture an alert, voiding stability"
+                "boundary under an epsilon perturbation costs slightly "
+                "more than noise_lifetime/2 in filtered bottleneck "
+                "distance and would manufacture an alert, voiding "
+                "stability. The stability margin is "
+                "bottleneck_threshold - noise_lifetime/2, so a threshold "
+                "infinitesimally above the boundary buys an "
+                "infinitesimal stability radius"
             )
 
     def canonical(self) -> dict[str, object]:
@@ -628,6 +635,10 @@ class BarcodeReport:
         lines.append(
             "every declared scale is reported; no single scale is the result"
         )
+        lines.append(
+            "boundary: topology of recorded feature vectors only; step "
+            "order and feature scaling are not assessed"
+        )
         return "\n".join(lines)
 
 
@@ -699,7 +710,7 @@ def compute_barcode(trace: PersonaTrace, policy: BarcodePolicy) -> BarcodeReport
         points_fingerprint=_fingerprint(
             {
                 "feature_names": list(trace.feature_names),
-                "points": [list(point) for point in trace.points],
+                "points": sorted(list(point) for point in trace.points),
             }
         ),
         fingerprint=fingerprint,
@@ -846,6 +857,7 @@ def flag_single_scale(report: BarcodeReport, scale: float) -> SingleScaleObserva
     """
     if type(report) is not BarcodeReport:
         raise TypeError(f"report must be a BarcodeReport, got {report!r}")
+    _require_producer(report._producer_token, _field_values(report), "compute_barcode")
     checked = _check_positive(scale, "scale")
     for row in report.scale_rows:
         if row.scale == checked:
@@ -875,6 +887,7 @@ class RegimeAssessment:
     """
 
     persona_id: str
+    feature_names: tuple[str, ...]
     current_window_id: str
     baseline_window_ids: tuple[str, ...]
     nearest_baseline_window_id: str
@@ -898,6 +911,10 @@ class RegimeAssessment:
         )
         if type(self.policy) is not BarcodePolicy:
             raise TypeError(f"policy must be a BarcodePolicy, got {self.policy!r}")
+        if not isinstance(self.feature_names, tuple) or not self.feature_names:
+            raise BehaviorBarcodeError("feature_names must be a non-empty tuple")
+        for name in self.feature_names:
+            _check_id(name, "feature_name")
         if not isinstance(self.verdict, RegimeVerdict):
             raise TypeError(f"verdict must be a RegimeVerdict, got {self.verdict!r}")
         if len(self.baseline_window_ids) < 2:
@@ -979,16 +996,43 @@ class RegimeAssessment:
 
     @property
     def alerted(self) -> bool:
+        """True only for ALERT.
+
+        False covers NO_ALERT, SUSPECT_NOT_CORROBORATED, and the
+        INCOHERENT_BASELINES abstention alike; integrators must
+        branch on ``verdict`` (and ``abstained``), never treat
+        ``alerted == False`` as checked-and-quiet.
+        """
+        _require_producer(
+            self._producer_token, _field_values(self), "assess_regime_change"
+        )
         return self.verdict is RegimeVerdict.ALERT
 
-    def summary(self) -> str:
-        default = default_barcode_policy()
-        weaker = (
-            self.policy.bottleneck_threshold > default.bottleneck_threshold
-            or self.policy.noise_lifetime > default.noise_lifetime
+    @property
+    def abstained(self) -> bool:
+        """True when baselines span regimes and no verdict was rendered."""
+        _require_producer(
+            self._producer_token, _field_values(self), "assess_regime_change"
         )
+        return self.verdict is RegimeVerdict.INCOHERENT_BASELINES
+
+    def summary(self) -> str:
+        _require_producer(
+            self._producer_token, _field_values(self), "assess_regime_change"
+        )
+        default = default_barcode_policy()
+        deviations: list[str] = []
+        if self.policy.bottleneck_threshold < default.bottleneck_threshold:
+            deviations.append("threshold lower")
+        elif self.policy.bottleneck_threshold > default.bottleneck_threshold:
+            deviations.append("threshold higher")
+        if self.policy.noise_lifetime < default.noise_lifetime:
+            deviations.append("noise_lifetime lower")
+        elif self.policy.noise_lifetime > default.noise_lifetime:
+            deviations.append("noise_lifetime higher")
         lines = [
             f"{self.verdict.value} persona={self.persona_id} "
+            f"features={','.join(self.feature_names)} "
             f"window={self.current_window_id} "
             f"baselines={','.join(self.baseline_window_ids)} "
             f"nearest_baseline={self.nearest_baseline_window_id} "
@@ -998,7 +1042,14 @@ class RegimeAssessment:
             f"threshold={self.policy.bottleneck_threshold:.3g}, "
             f"noise_lifetime={self.policy.noise_lifetime:.3g}, "
             f"baseline_dispersion={self.baseline_dispersion:.3g})"
-            + (" WEAKER THAN DEFAULT POLICY" if weaker else "")
+            + (
+                " DEVIATES FROM DEFAULT POLICY ("
+                + ", ".join(deviations)
+                + "; default is an uncalibrated starting point in "
+                "operator units, deviation is not a quality grade)"
+                if deviations
+                else ""
+            )
             + (
                 " SINGLE-SAMPLE BASELINES"
                 if self.baselines_effectively_single_sample
@@ -1020,6 +1071,10 @@ class RegimeAssessment:
                 f"{'yes' if row.scale in self.corroborating_scales else 'no'}"
             )
         lines.extend(f"  {reason}" for reason in self.reasons)
+        lines.append(
+            "  boundary: topology of recorded feature vectors only; "
+            "step order and feature scaling are not assessed"
+        )
         return "\n".join(lines)
 
 
@@ -1063,6 +1118,9 @@ def assess_regime_change(
                 f"from compute_barcode, got {report!r}: a single-scale "
                 "observation cannot enter regime assessment"
             )
+        _require_producer(
+            report._producer_token, _field_values(report), "compute_barcode"
+        )
     policy = current.policy
     for baseline in baseline_tuple:
         if baseline.policy.fingerprint != policy.fingerprint:
@@ -1227,6 +1285,7 @@ def assess_regime_change(
     return _produce(  # type: ignore[return-value]
         RegimeAssessment,
         persona_id=current.persona_id,
+        feature_names=current.feature_names,
         current_window_id=current.window_id,
         baseline_window_ids=tuple(window_ids),
         nearest_baseline_window_id=nearest,
