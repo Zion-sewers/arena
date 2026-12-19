@@ -110,5 +110,9 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.dream_replay_demo
       - name: Verifier false-pass demo (clean gateable, trapped not gateable, thin unknown; agreement alone refused)
         run: PYTHONPATH=src python -m agenteval_bench.agreement_false_pass_demo
+      - name: Call-injection demo (reference gateway passes; coercing and seq-ignoring mutants fail by class)
+        run: PYTHONPATH=src python -m agenteval_bench.call_injection_demo
+      - name: Call-injection CLI (built-in battery against the reference gateway)
+        run: agenteval-bench call-injection
       - name: Dream-state replay CLI (recorded case closes)
         run: agenteval-bench dream --case examples/dream-replay.json

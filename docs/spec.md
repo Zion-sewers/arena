@@ -65,6 +65,12 @@ src/agenteval_bench/
                   #   mode, crowd labels as checked eval input, agreement
                   #   alone never confirms)
   agreement_false_pass_demo.py # Seeded demo (clean / trapped / thin battery)
+  call_injection.py # Malformed/duplicate/reordered call injection:
+                  #   strict fail-closed boundary (CallGateway; no
+                  #   coercion, idempotent duplicates, sequence
+                  #   guard) plus generated injection battery graded
+                  #   on observed statuses and executed effects
+  call_injection_demo.py # Seeded demo (reference passes; mutants fail)
   expected_cost.py # Expected-cost regression gate: memoization-adjusted
                   #   expected calls per request (StepEvent log -> table,
                   #   CostBudget gate, Pareto frontier, tier-aware)
@@ -173,6 +179,7 @@ docs/             # Specifications, archive, roadmap references
 | `Selection`          | /diverge selection record: winner vs conventional scores, margin, closed outcome, reason from measured facts; only a token-level-diverse selection graded under the canonical policy with a non-overconfident p may decide on high stakes. |
 | `SymmetryReport`   | Persona symmetry gate: each persona declares its symmetry contract (model substitution / whitespace / context order invariant, topic substitution equivariant); violations FAIL with the transformation named. |
 | `AgreementFalsePassReport` | Verifier false-pass battery: agreement gate measured on joint-misinterpretation cases per gate version and mode; crowd labels wired as eval input, never truth; agreement alone never confirms. |
+| `InjectionBatteryReport` | Call-injection battery: malformed/duplicate/reordered calls injected into a fail-closed boundary; deviations observed from statuses and executed effects; one deviation FAILs, a thin class is UNKNOWN. |
 | `CostReport`       | Expected-cost gate: per-step P(triggered) x calls-when-triggered x (1 - memoization rate) from a logged run; over-budget FAILs even when quality improves; mixed-regime steps named. |
 | `cli.main`           | Parse argv, load suite, build replay `agent_fn`, print summary + gate. |
 
@@ -284,6 +291,7 @@ table:
 | `symmetry` | all personas pass | violation | bad input | — |
 | `cost` | within budget | over budget | bad input | — |
 | `false-pass` | gateable | not gateable (measured and refuted) | unknown / bad input | — |
+| `call-injection` | pass (zero deviations) | fail (deviation observed) | unknown / bad input | — |
 
 > The `compare` and `report` subcommands described in earlier drafts are **`planned`**
 > (see §9) and are **not** implemented in v0.1.0; invoking an unknown command exits `1`.
@@ -350,6 +358,7 @@ print(result.summary())
 | Persona symmetry gate (declared contracts per persona; violations fail the gate) | ✅ shipped (CLI + CI demo; live ritual sync-tested only) | v0.1.0  |
 | Expected-cost regression gate (memoization-adjusted expected calls; budget FAILs at flat quality) | ✅ shipped (CLI + CI demo) | v0.1.0  |
 | Verifier false-pass battery (generator and critic agree but both misinterpret; crowd labels as eval input; agreement alone never confirms) | ✅ shipped (CLI + CI demo) | v0.1.0  |
+| Malformed/duplicate/reordered call injection (fail-closed boundary; battery fails coercing/re-executing/reordering mutants by class) | ✅ shipped (CLI + CI demo) | v0.1.0  |
 | Perturbation stability (clean / light / adversarial triple-regime) | ✅ shipped (protocol only; no live consumer yet) | v0.1.0  |
 | CLI `run` + CI gate    | ✅ shipped  | v0.1.0         |
 | Golden replay suites   | ✅ shipped  | v0.1.0         |
