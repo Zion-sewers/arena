@@ -2764,23 +2764,29 @@ def cmd_retrieval(args: list[str]) -> int:
         print(f"Error: cannot load retrieval case {case_path}: {e}", file=sys.stderr)
         return 2
     report = evaluate_retrieval(case, require_all=require_all)
-    # Measured means the check actually judged: an UNMEASURED check is
-    # present in report.checks but measured nothing, and the ledger
-    # audit must not certify its metric.
-    measured_kinds = {
-        entry.kind
-        for entry in report.checks
-        if entry.verdict in (RetrievalVerdict.PASS, RetrievalVerdict.FAIL)
-    }
+    # Measured means the metric itself is present in a judged check:
+    # an UNMEASURED check measured nothing, and a mined-only
+    # HARD_NEGATIVE FAIL carries no intrusion rate to certify. The
+    # ledger audit must not claim either as measured.
+    def metric_measured(kind: CheckKind, metric: str) -> bool:
+        entry = report.check(kind)
+        return (
+            entry is not None
+            and entry.verdict in (RetrievalVerdict.PASS, RetrievalVerdict.FAIL)
+            and metric in dict(entry.metrics)
+        )
+
     ledger_audit = audit_measured(
         {
-            "recall_at_k": CheckKind.RANKING in measured_kinds
-            and bool(report.queries),
-            "mrr": CheckKind.RANKING in measured_kinds and bool(report.queries),
-            "hard_negative_intrusion_rate": CheckKind.HARD_NEGATIVE
-            in measured_kinds,
-            "embedding_drift": CheckKind.DRIFT in measured_kinds,
-            "grounding_delta": CheckKind.GROUNDING in measured_kinds,
+            "recall_at_k": metric_measured(CheckKind.RANKING, "recall_at_k"),
+            "mrr": metric_measured(CheckKind.RANKING, "mrr"),
+            "hard_negative_intrusion_rate": metric_measured(
+                CheckKind.HARD_NEGATIVE, "hard_negative_intrusion_rate"
+            ),
+            "embedding_drift": metric_measured(CheckKind.DRIFT, "embedding_drift"),
+            "grounding_delta": metric_measured(
+                CheckKind.GROUNDING, "grounding_delta"
+            ),
         }
     )
     payload = {

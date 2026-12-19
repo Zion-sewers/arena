@@ -262,6 +262,17 @@ class RetrievalPolicy:
                 raise TypeError(f"policy {name} must be an integer")
             if value < 1:
                 raise ValueError(f"policy {name} must be >= 1")
+        # Integer fields are bounded too: an unbounded k from JSON
+        # (10**400) parses, then overflows float division inside the
+        # evaluator and escapes the CLI exit-code contract.
+        for name in ("k", "min_queries", "collapse_max_items"):
+            if getattr(self, name) > 1_000_000:
+                raise ValueError(f"policy {name} must be <= 1000000")
+        if self.collapse_max_items < 2:
+            raise ValueError(
+                "policy collapse_max_items must be >= 2: a cap of 1 "
+                "samples one item, zero pairs, and erases the signal"
+            )
 
 
 @dataclass(frozen=True)
@@ -366,6 +377,31 @@ class QueryResult:
     mined_hard_negative_ids: tuple[str, ...] = ()
     mined_displacements: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        _require_text(self.query_id, "query result id")
+        _require_id_tuple(self.top_k_ids, "top_k_ids")
+        _require_id_tuple(self.hard_negative_intrusions, "hard_negative_intrusions")
+        _require_id_tuple(self.mined_hard_negative_ids, "mined_hard_negative_ids")
+        _require_id_tuple(self.mined_displacements, "mined_displacements")
+        for name in (
+            "recall_at_k",
+            "precision_at_k",
+            "reciprocal_rank",
+            "normalized_recall_at_k",
+            "normalized_precision_at_k",
+        ):
+            _require_unit(getattr(self, name), name)
+        if self.hard_negative_margin is not None:
+            margin = self.hard_negative_margin
+            if isinstance(margin, bool) or not isinstance(margin, (int, float)):
+                raise TypeError("hard_negative_margin must be a number or None")
+            if not math.isfinite(_as_float(margin, "hard_negative_margin")):
+                raise ValueError("hard_negative_margin must be finite")
+            if not -2.0 <= _as_float(margin, "hard_negative_margin") <= 2.0:
+                raise ValueError("hard_negative_margin must be in [-2, 2]")
+        if not isinstance(self.balance, Balance):
+            raise TypeError("balance must be a Balance")
+
     def to_dict(self) -> dict[str, object]:
         return {
             "query_id": self.query_id,
@@ -395,6 +431,22 @@ class RetrievalCheck:
             raise TypeError("check kind must be a CheckKind")
         if not isinstance(self.verdict, RetrievalVerdict):
             raise TypeError("check verdict must be a RetrievalVerdict")
+        if not isinstance(self.detail, str):
+            raise TypeError("check detail must be a string")
+        if not isinstance(self.metrics, tuple):
+            raise TypeError("check metrics must be a tuple of (name, value) pairs")
+        for entry in self.metrics:
+            if (
+                not isinstance(entry, tuple)
+                or len(entry) != 2
+                or not isinstance(entry[0], str)
+                or isinstance(entry[1], bool)
+                or not isinstance(entry[1], (int, float))
+            ):
+                raise TypeError(
+                    "check metrics must be (str, number) pairs, "
+                    f"got {entry!r}"
+                )
         names = [name for name, _ in self.metrics]
         if len(set(names)) != len(names):
             raise ValueError(f"duplicate metric names in check: {names}")
@@ -418,6 +470,45 @@ class RetrievalReport:
     checks: tuple[RetrievalCheck, ...]
     queries: tuple[QueryResult, ...]
     absent_checks: tuple[CheckKind, ...]
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "report name")
+        if not isinstance(self.verdict, RetrievalVerdict):
+            raise TypeError("report verdict must be a RetrievalVerdict")
+        if not isinstance(self.checks, tuple) or not all(
+            isinstance(entry, RetrievalCheck) for entry in self.checks
+        ):
+            raise TypeError("checks must be a tuple of RetrievalCheck")
+        if not isinstance(self.queries, tuple) or not all(
+            isinstance(entry, QueryResult) for entry in self.queries
+        ):
+            raise TypeError("queries must be a tuple of QueryResult")
+        kinds = [entry.kind for entry in self.checks]
+        if len(set(kinds)) != len(kinds):
+            raise ValueError(f"duplicate check kinds in report: {kinds}")
+        if any(entry.verdict is RetrievalVerdict.FAIL for entry in self.checks):
+            expected = RetrievalVerdict.FAIL
+        elif not self.checks or any(
+            entry.verdict is RetrievalVerdict.UNMEASURED for entry in self.checks
+        ):
+            expected = RetrievalVerdict.UNMEASURED
+        else:
+            expected = RetrievalVerdict.PASS
+        if self.verdict is not expected:
+            raise ValueError(
+                f"report verdict {self.verdict.value} disagrees with "
+                f"check verdicts (expected {expected.value})"
+            )
+        measured = {
+            entry.kind
+            for entry in self.checks
+            if entry.verdict is not RetrievalVerdict.UNMEASURED
+        }
+        overlap = measured & set(self.absent_checks)
+        if overlap:
+            raise ValueError(
+                f"absent_checks overlap measured checks: {sorted(k.value for k in overlap)}"
+            )
 
     def check(self, kind: CheckKind) -> RetrievalCheck | None:
         for entry in self.checks:
@@ -627,7 +718,8 @@ def evaluate_retrieval(
     else:
         mean_recall = _mean([r.recall_at_k for r in results])
         mean_normalized = _mean([r.normalized_recall_at_k for r in results])
-        worst_normalized = min(r.normalized_recall_at_k for r in results)
+        worst_result = min(results, key=lambda r: r.normalized_recall_at_k)
+        worst_normalized = worst_result.normalized_recall_at_k
         mean_precision = _mean([r.precision_at_k for r in results])
         mean_rr = _mean([r.reciprocal_rank for r in results])
         ok = mean_normalized >= policy.min_recall_at_k and mean_rr >= policy.min_mrr
@@ -638,7 +730,8 @@ def evaluate_retrieval(
                 f"floors normalized_recall@{policy.k}>={policy.min_recall_at_k} "
                 f"(raw recall divided by its achievable ceiling when "
                 f"|relevant| != K) mrr>={policy.min_mrr} over "
-                f"{len(results)} queries",
+                f"{len(results)} queries; worst query "
+                f"{worst_result.query_id!r}",
                 (
                     ("recall_at_k", mean_recall),
                     ("normalized_recall_at_k", mean_normalized),
@@ -922,7 +1015,7 @@ def evaluate_retrieval(
         }
         gap = max(per_modality.values()) - min(per_modality.values())
         detail = " ".join(
-            f"{modality.value}_recall={value:.4f}"
+            f"{modality.value}_recall={value:.4f} (n={totals[modality]})"
             for modality, value in sorted(
                 per_modality.items(), key=lambda kv: kv[0].value
             )
@@ -990,17 +1083,28 @@ def evaluate_retrieval(
         # corpus still occupies one line).
         mean_abs_pairwise = _mean([abs(value) for value in pairwise])
         per_modality_pairwise: dict[Modality, float] = {}
+        per_modality_abs_pairwise: dict[Modality, float] = {}
         for modality in Modality:
             group = [item for item in sampled if item.modality is modality]
             if len(group) >= 2:
-                per_modality_pairwise[modality] = _mean(
-                    [
-                        cosine(a.vector, b.vector)
-                        for a, b in itertools.combinations(group, 2)
-                    ]
+                values = [
+                    cosine(a.vector, b.vector)
+                    for a, b in itertools.combinations(group, 2)
+                ]
+                per_modality_pairwise[modality] = _mean(values)
+                # Absolute per modality too: a modality split between
+                # opposed clusters cancels in its signed mean while
+                # occupying one line.
+                per_modality_abs_pairwise[modality] = _mean(
+                    [abs(value) for value in values]
                 )
         worst_modality_pairwise = (
             max(per_modality_pairwise.values()) if per_modality_pairwise else None
+        )
+        worst_modality_abs_pairwise = (
+            max(per_modality_abs_pairwise.values())
+            if per_modality_abs_pairwise
+            else None
         )
         dimension = len(sampled[0].vector)
         centroid = [0.0] * dimension
@@ -1016,6 +1120,10 @@ def evaluate_retrieval(
                 worst_modality_pairwise is None
                 or worst_modality_pairwise <= policy.max_collapse_cosine
             )
+            and (
+                worst_modality_abs_pairwise is None
+                or worst_modality_abs_pairwise <= policy.max_collapse_cosine
+            )
         )
         collapse_metrics: list[tuple[str, float]] = [
             ("mean_pairwise_cosine", mean_pairwise),
@@ -1024,6 +1132,13 @@ def evaluate_retrieval(
         if worst_modality_pairwise is not None:
             collapse_metrics.append(
                 ("worst_modality_pairwise_cosine", worst_modality_pairwise)
+            )
+        if worst_modality_abs_pairwise is not None:
+            collapse_metrics.append(
+                (
+                    "worst_modality_abs_pairwise_cosine",
+                    worst_modality_abs_pairwise,
+                )
             )
         collapse_metrics.append(("centroid_norm", centroid_norm))
         checks.append(
@@ -1105,12 +1220,20 @@ def evaluate_retrieval(
         verdict = RetrievalVerdict.UNMEASURED
     else:
         verdict = RetrievalVerdict.PASS
+    # absent_checks is canonical: every UNMEASURED check kind, in
+    # check order, whichever branch produced it. Consumers never
+    # need to know which branch recorded the absence.
+    _ = absent
     return RetrievalReport(
         name=case.name,
         verdict=verdict,
         checks=tuple(checks),
         queries=results,
-        absent_checks=tuple(absent),
+        absent_checks=tuple(
+            entry.kind
+            for entry in checks
+            if entry.verdict is RetrievalVerdict.UNMEASURED
+        ),
     )
 
 

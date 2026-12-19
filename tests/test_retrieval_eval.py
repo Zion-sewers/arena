@@ -542,3 +542,73 @@ def test_balance_check_present_when_ranking_unmeasured() -> None:
     report = evaluate_retrieval(case)
     balance = report.check(CheckKind.RETRIEVAL_BALANCE)
     assert balance is not None and balance.verdict is RetrievalVerdict.UNMEASURED
+
+
+def test_huge_integer_policy_fields_refused() -> None:
+    with pytest.raises(ValueError):
+        RetrievalPolicy(k=10**400)
+    payload = {
+        "name": "huge-k",
+        "corpus": [{"id": "a", "vector": [1, 0]}],
+        "queries": [{"id": "q", "vector": [1, 0], "relevant_ids": ["a"]}],
+        "policy": {"k": 10**400},
+    }
+    with pytest.raises(ValueError):
+        retrieval_case_from_json(json.dumps(payload))
+    with pytest.raises(ValueError):
+        RetrievalPolicy(collapse_max_items=1)
+
+
+def test_per_modality_bimodal_collapse_fails() -> None:
+    # Diverse text dilutes the global mean; the image modality sits
+    # on one line split between opposed clusters.
+    text = tuple(
+        CorpusItem(f"t{i}", (math.cos(i), math.sin(i), 0.0), Modality.TEXT)
+        for i in range(30)
+    )
+    image = tuple(
+        CorpusItem(f"ip{i}", (1.0, 0.0, 0.0), Modality.IMAGE) for i in range(5)
+    ) + tuple(
+        CorpusItem(f"im{i}", (-1.0, 0.0, 0.0), Modality.IMAGE) for i in range(5)
+    )
+    case = RetrievalEvalCase(
+        name="modality-collapse",
+        corpus=text + image,
+        queries=(QueryCase("q", (1.0, 0.0, 0.0), ("t0",)),),
+        policy=RetrievalPolicy(k=1),
+    )
+    check = evaluate_retrieval(case).check(CheckKind.COLLAPSE)
+    assert check is not None and check.verdict is RetrievalVerdict.FAIL
+    assert dict(check.metrics)["worst_modality_abs_pairwise_cosine"] > 0.95
+
+
+def test_report_contract_rejects_fabricated_pass() -> None:
+    from agenteval_bench.retrieval_eval import RetrievalCheck, RetrievalReport
+
+    unmeasured = RetrievalCheck(
+        CheckKind.DRIFT, RetrievalVerdict.UNMEASURED, "absent"
+    )
+    with pytest.raises(ValueError, match="disagrees"):
+        RetrievalReport(
+            name="fake",
+            verdict=RetrievalVerdict.PASS,
+            checks=(unmeasured,),
+            queries=(),
+            absent_checks=(CheckKind.DRIFT,),
+        )
+    with pytest.raises(TypeError):
+        RetrievalCheck(
+            CheckKind.DRIFT,
+            RetrievalVerdict.PASS,
+            "x",
+            [("embedding_drift", 0.1)],  # type: ignore[arg-type]
+        )
+    # absent_checks is canonical: every UNMEASURED kind is listed,
+    # whichever branch produced it.
+    report = evaluate_retrieval(RetrievalEvalCase(name="e", corpus=(), queries=()))
+    unmeasured_kinds = {
+        entry.kind
+        for entry in report.checks
+        if entry.verdict is RetrievalVerdict.UNMEASURED
+    }
+    assert set(report.absent_checks) == unmeasured_kinds

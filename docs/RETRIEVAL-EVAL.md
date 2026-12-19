@@ -103,3 +103,13 @@ balance class are in the `--json` report under `queries`.
 Headline metrics (recall_at_k, mrr, hard_negative_intrusion_rate,
 embedding_drift, grounding_delta) are registered in the metric ledger with their
 assumptions and falsifiers; the CLI audits them on every run.
+- Collapse readings are pairwise-cosine readings. They catch
+  same-direction and bimodal (opposed-cluster) collapse, globally
+  and per modality, but multi-cluster low-rank collapse (many
+  orthogonal lines, each internally collapsed) keeps pairwise means
+  low and is not detected. Above `collapse_max_items` the
+  deterministic id-stride sample has a predictable blind spot:
+  items whose ids sort between sampled positions are not paired.
+- Coverage is query-count coverage, not evidence mass. Per-modality
+  recall prints its relevant-item count (`n=`) so a modality resting
+  on one relevant item is visible in the detail line.
