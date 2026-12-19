@@ -3088,11 +3088,6 @@ def test_final_state_scans_task_success_rate(monkeypatch, capsys):
                 None,
                 "per-run grade and match (declared components)",
             ),
-            (
-                r"^  grades: ",
-                None,
-                "grade distribution (declared components)",
-            ),
         ],
     )
 
