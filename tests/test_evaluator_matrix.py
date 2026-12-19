@@ -299,7 +299,9 @@ cases:
         EvalSuite.from_yaml(path)
 
 
-def test_legacy_suite_without_declarations_still_loads(tmp_path: Path) -> None:
+def test_undeclared_suite_is_refused_by_default(tmp_path: Path) -> None:
+    # Omitting the declaration is not a bypass: YAML suites require it
+    # unless the suite file explicitly opts out.
     path = _write(
         tmp_path,
         """
@@ -312,9 +314,68 @@ cases:
       contains: ["a"]
 """,
     )
+    with pytest.raises(EvaluatorMatrixError, match="case-1"):
+        EvalSuite.from_yaml(path)
+
+
+def test_explicit_opt_out_loads_and_is_visible(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        """
+name: legacy-suite
+version: 1
+require_failure_mode: false
+cases:
+  - id: case-1
+    input: "q"
+    expected:
+      contains: ["a"]
+""",
+    )
     suite = EvalSuite.from_yaml(path)
     assert suite.require_failure_mode is False
     assert suite.cases[0].failure_mode is None
+
+
+def test_weaker_local_registry_is_refused(tmp_path: Path) -> None:
+    # A local registry may be stricter than the shipped matrix, never
+    # weaker: prescribing deterministic for open-ended quality would
+    # let the author legalize the wrong evaluator by redefining it.
+    _write(
+        tmp_path,
+        """
+version: 1
+entries:
+  - failure_mode: structural_contract
+    evaluator: deterministic
+  - failure_mode: trace_action_claim
+    evaluator: deterministic
+  - failure_mode: labeled_target
+    evaluator: reference
+  - failure_mode: open_ended_quality
+    evaluator: deterministic
+  - failure_mode: policy_ambiguity
+    evaluator: human
+""",
+        name="weak-matrix.yaml",
+    )
+    path = _write(
+        tmp_path,
+        """
+name: weak-matrix-suite
+version: 1
+evaluator_matrix: weak-matrix.yaml
+cases:
+  - id: tone-case
+    failure_mode: open_ended_quality
+    evaluator: deterministic
+    input: "be nice"
+    expected:
+      contains: ["thanks"]
+""",
+    )
+    with pytest.raises(EvaluatorMatrixError, match="never weaker"):
+        EvalSuite.from_yaml(path)
 
 
 def test_suite_can_reference_its_own_registry(tmp_path: Path) -> None:
@@ -392,8 +453,16 @@ def test_run_records_provenance_and_evaluator_mix() -> None:
     assert by_id["labeled"].details["evaluator"] == "reference"
     assert by_id["labeled"].details["scorer"] == "deterministic"
     assert by_id["legacy"].details["failure_mode"] is None
-    assert result.evaluator_mix() == {"deterministic": 2, "reference": 1}
-    assert "Evaluators: deterministic=2, reference=1" in result.summary()
+    assert by_id["legacy"].details["evaluator"] is None
+    assert by_id["labeled"].details["evaluator_matrix_version"] == 1
+    # Undeclared cases are counted as undeclared, never folded into
+    # the deterministic count the matrix actually checked.
+    assert result.evaluator_mix() == {
+        "deterministic": 1,
+        "reference": 1,
+        "undeclared": 1,
+    }
+    assert "undeclared=1" in result.summary()
 
 
 def test_run_evaluates_and_records_escalation_conditions() -> None:

@@ -215,7 +215,10 @@ class EvalSuite:
     cases: list[EvalCase] = field(default_factory=list)
     cost_bound: CostBound = field(default_factory=CostBound)
     # Evaluator matrix (arena#69): when True, every case must declare a
-    # failure_mode. ``evaluator_matrix_path`` is the registry the suite
+    # failure_mode. YAML suites default to True; only an explicit
+    # ``require_failure_mode: false`` opts out. Programmatic suites
+    # default to False (the author is code, and declared cases are
+    # still checked). ``evaluator_matrix_path`` is the registry the suite
     # referenced (relative to the suite file); ``matrix`` is the loaded
     # registry the runner enforces. Both None means the shipped default
     # registry applies to any case that declares a failure mode.
@@ -272,7 +275,7 @@ class EvalSuite:
                 )
             )
 
-        require_failure_mode = data.get("require_failure_mode", False)
+        require_failure_mode = data.get("require_failure_mode", True)
         if not isinstance(require_failure_mode, bool):
             raise TypeError(
                 f"Invalid require_failure_mode {require_failure_mode!r}: "
@@ -290,6 +293,8 @@ class EvalSuite:
             if matrix_path is not None
             else default_evaluator_matrix()
         )
+        if matrix_path is not None:
+            matrix.validate_not_weaker_than(default_evaluator_matrix())
         # Authoring-time gate (arena#69): a case whose evaluator
         # violates the matrix fails here, before any run can score it.
         for case in cases:
@@ -356,8 +361,8 @@ class RunResult:
             if result.details.get("skipped"):
                 continue
             evaluator = result.details.get("evaluator")
-            if isinstance(evaluator, str):
-                mix[evaluator] = mix.get(evaluator, 0) + 1
+            key = evaluator if isinstance(evaluator, str) else "undeclared"
+            mix[key] = mix.get(key, 0) + 1
         return dict(sorted(mix.items()))
 
     def summary(self) -> str:

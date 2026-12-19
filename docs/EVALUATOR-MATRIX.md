@@ -30,9 +30,21 @@ reliably detect it, with explicit escalation conditions:
 | `open_ended_quality` | `llm_judge` | judge variance above band, high-risk slice, or policy ambiguity, to `human` |
 | `policy_ambiguity` | `human` | never (top of the ladder) |
 
-A case declares `failure_mode:` and optionally `evaluator:`. Omitting
-`evaluator:` assigns the prescribed class. The check runs at suite
-load (authoring time) and again before a run scores anything, so
+A case declares `failure_mode:` and optionally `evaluator:`:
+
+```yaml
+cases:
+  - id: order-status-json
+    failure_mode: structural_contract
+    evaluator: deterministic
+    input: "Return the status of order 5512 as JSON."
+    expected:
+      json_schema:
+        required: ["order_id", "status"]
+```
+
+Omitting `evaluator:` assigns the prescribed class. The check runs at
+suite load (authoring time) and again before a run scores anything, so
 programmatically built suites get the same gate:
 
 - Lighter than prescribed: refused outright, justification or not. A
@@ -44,14 +56,17 @@ programmatically built suites get the same gate:
 - Unknown failure mode or evaluator names: refused at the YAML
   boundary, never silently defaulted.
 
-A suite sets `require_failure_mode: true` to make the declaration
-mandatory for every case (the golden `examples/support-agent.yaml`
-does). Suites that do not set it keep loading unchanged; any case that
-does declare a failure mode is still checked. A suite may reference
-its own registry with `evaluator_matrix: <path>` (relative to the
-suite file); the registry must cover every failure mode exactly once,
-escalations must go to a heavier class, and the variance condition
-must carry a threshold band.
+YAML suites require the declaration by default: omitting it is not a
+bypass. Opting out takes an explicit `require_failure_mode: false` in
+the suite file, visible in review, and undeclared cases are recorded
+as `undeclared` in the evaluator mix, never folded into the
+deterministic count. A suite may reference its own registry with
+`evaluator_matrix: <path>` (relative to the suite file); the registry
+must cover every failure mode exactly once, escalations must go to a
+heavier class, the variance condition must carry a threshold band, and
+no row may prescribe a lighter evaluator than the shipped matrix: a
+local registry may be stricter than the shipped floor, never weaker,
+or the author could legalize the wrong evaluator by redefining it.
 
 ## Run time
 

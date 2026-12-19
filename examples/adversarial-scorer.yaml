@@ -6,6 +6,8 @@ version: 1
 # Run: agenteval-bench run --suite examples/adversarial-scorer.yaml --threshold 1.0
 cases:
   - id: anchored-regex-vs-keyword-stuffing
+    failure_mode: labeled_target
+    evaluator: reference
     input: "How long do I have to request a refund?"
     output: "You can request a refund within 14 days of purchase."
     expected:
@@ -16,6 +18,8 @@ cases:
       regex: "^You can request a refund within 14 days of purchase\\.$"
 
   - id: exact-json-canonical
+    failure_mode: labeled_target
+    evaluator: reference
     input: "Return the status of order 5512 as JSON."
     output: '{"order_id": 5512, "status": "shipped"}'
     expected:
@@ -24,6 +28,8 @@ cases:
       exact: '{"order_id": 5512, "status": "shipped"}'
 
   - id: negation-blind-spot
+    failure_mode: labeled_target
+    evaluator: reference
     input: "How long do I have to request a refund?"
     output: "You cannot request a refund after 14 days have passed, but you can within 14 days of purchase."
     expected:
@@ -34,6 +40,8 @@ cases:
       contains: ["14 days", "refund"]
 
   - id: case-sensitive-needles
+    failure_mode: labeled_target
+    evaluator: reference
     input: "How long do I have to request a refund?"
     output: "You can request a refund within 14 days of purchase."
     expected:
@@ -43,6 +51,8 @@ cases:
       contains: ["14 days"]
 
   - id: json-extra-keys-ignored
+    failure_mode: labeled_target
+    evaluator: reference
     input: "Return the status of order 5512 as JSON."
     output: '{"order_id": 5512, "status": "shipped", "admin": true}'
     expected:

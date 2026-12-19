@@ -72,6 +72,7 @@ class EvalRunner:
         the whole run on a violation: no agent call, no partial score.
         """
         matrix = self._matrix_for(suite)
+        matrix.validate_not_weaker_than(default_evaluator_matrix())
         for case in suite.cases:
             if suite.require_failure_mode and case.failure_mode is None:
                 raise EvaluatorMatrixError(
@@ -115,9 +116,13 @@ class EvalRunner:
         no prescribed row and no escalation conditions evaluated.
         """
         result.details["scorer"] = EvaluatorClass.DETERMINISTIC.value
+        result.details["evaluator_matrix_version"] = matrix.version
         if case.failure_mode is None:
+            # Undeclared is recorded as undeclared, never folded into
+            # the deterministic count: the mix must show how much of
+            # the run the matrix never checked.
             result.details["failure_mode"] = None
-            result.details["evaluator"] = EvaluatorClass.DETERMINISTIC.value
+            result.details["evaluator"] = None
             result.details["evaluator_prescribed"] = None
             result.details["evaluator_override_justified"] = False
             result.details["escalations_evaluated"] = []

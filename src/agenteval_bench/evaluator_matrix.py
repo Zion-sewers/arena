@@ -8,8 +8,10 @@ check rather than advice:
 3. ``llm_judge``: LLM-as-a-judge with a fixed rubric.
 4. ``human``: human review, for high-risk or policy-nuance cases only.
 
-Every benchmark case may declare its ``failure_mode``; a suite that sets
-``require_failure_mode: true`` makes the declaration mandatory. The
+Every benchmark case declares its ``failure_mode``: YAML suites require
+the declaration by default, and opting out takes an explicit
+``require_failure_mode: false`` in the suite file, visible in review
+and recorded as undeclared provenance in every result. The
 registry (``evaluator_matrix.yaml``, shipped beside this module; a suite
 may point at its own registry with ``evaluator_matrix: <path>``) maps
 each failure mode to the cheapest evaluator class that can reliably
@@ -220,6 +222,27 @@ class EvaluatorMatrix:
 
     def entry_for(self, failure_mode: FailureMode) -> MatrixEntry:
         return self.entries[failure_mode]
+
+    def validate_not_weaker_than(self, floor: EvaluatorMatrix) -> None:
+        """Refuse a registry that prescribes a lighter evaluator than
+        the shipped floor for any failure mode.
+
+        A suite may carry its own registry to be stricter than the
+        shipped matrix, never weaker: otherwise the author who wants
+        the wrong evaluator just ships a matrix that prescribes it,
+        and the gate checks the case against the author's own rule.
+        """
+        for mode in FailureMode:
+            mine = self.entry_for(mode).evaluator
+            shipped = floor.entry_for(mode).evaluator
+            if mine.rank < shipped.rank:
+                raise EvaluatorMatrixError(
+                    f"Evaluator matrix prescribes {mine.value!r} for "
+                    f"failure mode {mode.value!r}, lighter than the "
+                    f"shipped matrix floor {shipped.value!r}: a local "
+                    "registry may be stricter than the shipped matrix, "
+                    "never weaker"
+                )
 
     def validate_case(
         self,

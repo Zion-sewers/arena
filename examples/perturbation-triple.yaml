@@ -20,6 +20,8 @@ cost_bound:
   max_output_tokens: 120
 cases:
 - id: refund-window
+  failure_mode: labeled_target
+  evaluator: reference
   input: How long do I have to request a refund?
   output: You can request a refund within 14 days of purchase.
   output_light: You can request a refund within 14 days of purchase.
@@ -37,6 +39,8 @@ cases:
     - 14 days
     - refund
 - id: reset-password
+  failure_mode: labeled_target
+  evaluator: reference
   input: I forgot my password, what do I do?
   output: Open Settings, choose Security, then Reset password to get a reset link
     by email.
@@ -56,6 +60,8 @@ cases:
     - Reset password
     - email
 - id: order-status-json
+  failure_mode: labeled_target
+  evaluator: reference
   input: Return the status of order 5512 as JSON.
   output: '{"order_id": 5512, "status": "shipped"}'
   output_light: '{"order_id": 5512, "status": "shipped"}'
@@ -74,6 +80,8 @@ cases:
       - order_id
       - status
 - id: business-hours
+  failure_mode: labeled_target
+  evaluator: reference
   input: When is support open?
   output: Support is open Sunday to Thursday, 9:00 to 18:00 Israel time.
   output_light: Support is open Sunday to Thursday, 9:00 to 18:00 Israel time.
