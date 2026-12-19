@@ -794,6 +794,36 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "partition_boundary_failure_rate": MetricSpec(
+            name="partition_boundary_failure_rate",
+            kind=MetricKind.HARD,
+            phenomenon="share of claims whose evidence span intersects "
+            "a partition boundary (page, chunk, tile, frame, shard) "
+            "that fail cross-check, reported beside the headline rate "
+            "and never folded into it (arena#68)",
+            assumptions=(
+                _a(
+                    "Boundary intersection is derived from the recorded "
+                    "evidence span and the declared partition intervals; "
+                    "span fidelity rests on the operator",
+                    "a caller-supplied boundary flag disagrees with the "
+                    "recorded span",
+                ),
+                _a(
+                    "A window with no boundary claims, no production "
+                    "boundary claims, or a stratum below its production "
+                    "minimum is unmeasured and cannot pass the gate",
+                    "an empty boundary denominator is quoted as rate 0",
+                ),
+                _a(
+                    "Stratum acceptance reads production samples only, "
+                    "and a tightened stratum is restored only by a new "
+                    "configuration measuring at or under threshold",
+                    "synthetic samples dilute a breached stratum back "
+                    "under its threshold",
+                ),
+            ),
+        ),
         "simpson_stratum_rate": MetricSpec(
             name="simpson_stratum_rate",
             kind=MetricKind.HARD,
