@@ -517,3 +517,48 @@ def test_duplicate_keys_after_normalization_refused():
             expected_changed_fields=("count_answer",),
         )
     assert total_variation_distance(["tax=12"], [" tax=12"]) == 0.0
+
+
+def test_cli_exit_codes_and_report_file(tmp_path, capsys):
+    from agenteval_bench.cli import cmd_causal_grounding
+
+    example = Path(__file__).resolve().parents[1] / "examples" / "causal-grounding-case.json"
+    payload = json.loads(example.read_text(encoding="utf-8"))
+
+    assert cmd_causal_grounding(["--help"]) == 0
+    assert cmd_causal_grounding([]) == 2
+    assert cmd_causal_grounding(["--case", str(example), "--bogus"]) == 2
+    assert cmd_causal_grounding(["--case", str(example), "--case", str(example)]) == 2
+    assert cmd_causal_grounding(["--case", "--json"]) == 2
+    assert cmd_causal_grounding(["--case", str(tmp_path / "missing.json")]) == 2
+
+    out = tmp_path / "report.json"
+    assert cmd_causal_grounding(["--case", str(example), "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "overall=pass" in printed
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["report"]["axes"]["perceptual"] == "pass"
+    assert report["report"]["axes"]["causal"] == "pass"
+    assert "correctness" in report["scope"]
+
+    failing = json.loads(json.dumps(payload))
+    for sample in failing["samples"]:
+        sample["labels"] = ["tax=12"] * 4
+    failing_path = tmp_path / "failing.json"
+    failing_path.write_text(json.dumps(failing), encoding="utf-8")
+    assert cmd_causal_grounding(["--case", str(failing_path), "--json"]) == 1
+    assert "evidence_ignored" in capsys.readouterr().out
+
+    thin = json.loads(json.dumps(payload))
+    for sample in thin["samples"]:
+        sample["labels"] = sample["labels"][:1]
+    thin_path = tmp_path / "thin.json"
+    thin_path.write_text(json.dumps(thin), encoding="utf-8")
+    assert cmd_causal_grounding(["--case", str(thin_path)]) == 2
+
+
+def test_demo_main_holds(capsys):
+    from agenteval_bench.causal_grounding_demo import main
+
+    main()
+    assert "prior-driven: perceptual PASS, causal FAIL" in capsys.readouterr().out
