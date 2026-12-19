@@ -136,3 +136,10 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.dispatch_simulation_demo
       - name: Dispatch simulation CLI (recorded balanced sample, 8 actors)
         run: agenteval-bench dispatch-simulate --actors 8 --sample examples/dispatch-sample.json
+      - name: Inference-ladder demo (seeded loop attributes to loop detection; blind retry to recovery; recovered error passes)
+        run: PYTHONPATH=src python -m agenteval_bench.inference_ladder_demo
+      - name: Inference-ladder CLI (recorded case with failures must exit 1 and attribute each rung)
+        run: |
+          set +e
+          agenteval-bench ladder --case examples/ladder-case.json
+          test $? -eq 1 || { echo "ladder on examples/ladder-case.json must exit 1 (failures attributed)" >&2; exit 1; }
