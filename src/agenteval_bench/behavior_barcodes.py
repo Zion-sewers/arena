@@ -40,6 +40,16 @@ What this module enforces, in code rather than prose:
   single-scale observation type carries ``trusted=False`` and
   cannot be passed where a barcode report is required, so no code
   path converts a one-scale flag into an alert.
+* Corroboration counts separated scales only: adjacent declared
+  scales must differ by a factor of at least 1.5, so a dense cluster
+  of grid points around one transition cannot manufacture
+  multi-scale agreement, and corroboration is computed on the
+  significant-bar Betti profile, so a bar the policy declares noise
+  cannot supply corroboration through a side door. Baseline windows
+  must be distinct samples (duplicate trace fingerprints refused),
+  baseline dispersion is reported, and windows must carry matched
+  point counts, because sampling density alone moves beta0 and H0
+  death times.
 * Short bars are noise by declared policy: finite intervals with
   lifetime at or below ``noise_lifetime`` are excluded from the
   bottleneck computation on both sides. Essential bars are never
@@ -73,7 +83,7 @@ from enum import Enum
 _VERSION_RE: re.Pattern[str] = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 _ID_RE: re.Pattern[str] = re.compile(r"^[a-z][a-z0-9_]*$")
 _SHA256_RE: re.Pattern[str] = re.compile(r"^[0-9a-f]{64}$")
-_EPS = 1e-9
+MIN_SCALE_RATIO = 1.5
 
 # Result types are factory-only and content-bound, following the
 # sabotage_detection pattern in this repo: the producer token is a
@@ -144,7 +154,10 @@ def _check_int(value: int, field_name: str) -> int:
 def _check_positive(value: float, field_name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{field_name} must be a number, got {value!r}")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise BehaviorBarcodeError(f"{field_name} is out of range: {value!r}") from None
     if not math.isfinite(number) or number <= 0.0:
         raise BehaviorBarcodeError(
             f"{field_name} must be a positive finite number, got {number!r}"
@@ -155,7 +168,10 @@ def _check_positive(value: float, field_name: str) -> float:
 def _check_nonnegative(value: float, field_name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{field_name} must be a number, got {value!r}")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise BehaviorBarcodeError(f"{field_name} is out of range: {value!r}") from None
     if not math.isfinite(number) or number < 0.0:
         raise BehaviorBarcodeError(
             f"{field_name} must be a nonnegative finite number, got {number!r}"
@@ -212,7 +228,12 @@ class PersonaTrace:
                     raise TypeError(
                         f"coordinates must be numbers, got {coordinate!r}"
                     )
-                value = float(coordinate)
+                try:
+                    value = float(coordinate)
+                except OverflowError:
+                    raise BehaviorBarcodeError(
+                        f"coordinate out of range: {coordinate!r}"
+                    ) from None
                 if not math.isfinite(value):
                     raise BehaviorBarcodeError(
                         f"coordinates must be finite, got {value!r}: a "
@@ -268,6 +289,16 @@ class BarcodePolicy:
         if any(later <= earlier for earlier, later in itertools.pairwise(scales)):
             raise BehaviorBarcodeError(
                 f"scales must be strictly increasing, got {scales}"
+            )
+        if any(
+            later < earlier * MIN_SCALE_RATIO
+            for earlier, later in itertools.pairwise(scales)
+        ):
+            raise BehaviorBarcodeError(
+                f"adjacent scales must differ by a factor of at least "
+                f"{MIN_SCALE_RATIO}, got {scales}: a dense cluster of "
+                "grid points around one transition is one scale wearing "
+                "multi-scale clothing and cannot corroborate an alert"
             )
         object.__setattr__(self, "scales", scales)
         object.__setattr__(
@@ -337,8 +368,9 @@ class BarcodeInterval:
     """One barcode bar: born at ``birth``, dead at ``death``.
 
     ``death`` is None exactly for essential bars that never die in
-    the filtration (the surviving component in dimension 0, a loop
-    no triangle fills in dimension 1).
+    the filtration (the surviving component in dimension 0; in
+    dimension 1 only for hand-built intervals, since the full
+    Vietoris-Rips filtration fills every loop).
     """
 
     dimension: int
@@ -355,7 +387,7 @@ class BarcodeInterval:
         object.__setattr__(self, "birth", _check_nonnegative(self.birth, "birth"))
         if self.death is not None:
             death = _check_nonnegative(self.death, "death")
-            if death < self.birth - _EPS:
+            if death < self.birth:
                 raise BehaviorBarcodeError(
                     f"death {death} precedes birth {self.birth}"
                 )
@@ -386,6 +418,8 @@ class ScaleRow:
     scale: float
     beta0: int
     beta1: int
+    significant_beta0: int
+    significant_beta1: int
     persistence_mass: float
     _producer_token: object = field(default=None, repr=False, compare=False)
 
@@ -394,6 +428,19 @@ class ScaleRow:
         object.__setattr__(self, "scale", _check_positive(self.scale, "scale"))
         _check_int(self.beta0, "beta0")
         _check_int(self.beta1, "beta1")
+        _check_int(self.significant_beta0, "significant_beta0")
+        _check_int(self.significant_beta1, "significant_beta1")
+        if (
+            self.significant_beta0 < 1
+            or self.significant_beta1 < 0
+            or self.significant_beta0 > self.beta0
+            or self.significant_beta1 > self.beta1
+        ):
+            raise BehaviorBarcodeError(
+                "significant Betti numbers must lie within the full "
+                f"Betti numbers, got significant=({self.significant_beta0},"
+                f"{self.significant_beta1}) full=({self.beta0},{self.beta1})"
+            )
         if self.beta0 < 1 or self.beta1 < 0:
             raise BehaviorBarcodeError(
                 f"Betti numbers must satisfy beta0 >= 1 and beta1 >= 0, "
@@ -407,7 +454,13 @@ class ScaleRow:
 
 
 def _distance(a: tuple[float, ...], b: tuple[float, ...]) -> float:
-    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b, strict=True)))
+    distance = math.dist(a, b)
+    if not math.isfinite(distance):
+        raise BehaviorBarcodeError(
+            "point distance is not finite at these coordinate magnitudes; "
+            "rescale features into a representable range"
+        )
+    return distance
 
 
 def _persistent_intervals(
@@ -465,7 +518,7 @@ def _persistent_intervals(
             intervals.append(BarcodeInterval(dimension, value, None))
         else:
             death = simplices[death_position][0]
-            if death - value > _EPS:
+            if death > value:
                 intervals.append(BarcodeInterval(dimension, value, death))
     intervals.sort(
         key=lambda interval: (
@@ -494,6 +547,7 @@ class BarcodeReport:
     intervals: tuple[BarcodeInterval, ...]
     scale_rows: tuple[ScaleRow, ...]
     trace_fingerprint: str
+    points_fingerprint: str
     fingerprint: str
     _producer_token: object = field(default=None, repr=False, compare=False)
 
@@ -517,7 +571,7 @@ class BarcodeReport:
         for interval in self.intervals:
             if type(interval) is not BarcodeInterval:
                 raise TypeError(f"intervals must hold BarcodeInterval, got {interval!r}")
-        for name in ("trace_fingerprint", "fingerprint"):
+        for name in ("trace_fingerprint", "points_fingerprint", "fingerprint"):
             value = getattr(self, name)
             if not isinstance(value, str) or _SHA256_RE.match(value) is None:
                 raise BehaviorBarcodeError(f"{name} must be a sha256 hex digest")
@@ -531,12 +585,13 @@ class BarcodeReport:
             f"points={self.n_points} features={','.join(self.feature_names)} "
             f"policy v{self.policy.version} fp={self.policy.fingerprint[:12]} "
             f"trace_fp={self.trace_fingerprint[:12]}"),
-            "scale  beta0  beta1  persistence_mass",
+            "scale  beta0  beta1  significant(beta0,beta1)  persistence_mass",
         ]
         for row in self.scale_rows:
             lines.append(
                 f"{row.scale:<7.3f}{row.beta0:<7}{row.beta1:<7}"
-                f"{row.persistence_mass:.3f}"
+                f"({row.significant_beta0},{row.significant_beta1})"
+                f"{'':<19}{row.persistence_mass:.3f}"
             )
         for dimension in (0, 1):
             bars = sorted(
@@ -577,9 +632,17 @@ def compute_barcode(trace: PersonaTrace, policy: BarcodePolicy) -> BarcodeReport
             "or declare a larger cap in a new policy version"
         )
     intervals = _persistent_intervals(trace.points)
+    significant = [
+        interval
+        for interval in intervals
+        if interval.is_essential or interval.lifetime > policy.noise_lifetime
+    ]
     rows: list[ScaleRow] = []
     for scale in policy.scales:
         alive = [interval for interval in intervals if interval.alive_at(scale)]
+        alive_significant = [
+            interval for interval in significant if interval.alive_at(scale)
+        ]
         mass = sum(
             min(scale, interval.death) - interval.birth
             for interval in alive
@@ -591,6 +654,12 @@ def compute_barcode(trace: PersonaTrace, policy: BarcodePolicy) -> BarcodeReport
                 scale=scale,
                 beta0=sum(1 for interval in alive if interval.dimension == 0),
                 beta1=sum(1 for interval in alive if interval.dimension == 1),
+                significant_beta0=sum(
+                    1 for interval in alive_significant if interval.dimension == 0
+                ),
+                significant_beta1=sum(
+                    1 for interval in alive_significant if interval.dimension == 1
+                ),
                 persistence_mass=mass,
             )
         )
@@ -607,6 +676,12 @@ def compute_barcode(trace: PersonaTrace, policy: BarcodePolicy) -> BarcodeReport
         intervals=intervals,
         scale_rows=tuple(rows),
         trace_fingerprint=trace.fingerprint,
+        points_fingerprint=_fingerprint(
+            {
+                "feature_names": list(trace.feature_names),
+                "points": [list(point) for point in trace.points],
+            }
+        ),
         fingerprint=fingerprint,
     )
 
@@ -618,7 +693,7 @@ def _matching_exists(costs: list[list[float]], threshold: float) -> bool:
 
     def augment(left: int, seen: list[bool]) -> bool:
         for right in range(size):
-            if costs[left][right] > threshold + _EPS or seen[right]:
+            if costs[left][right] > threshold or seen[right]:
                 continue
             seen[right] = True
             if match_right[right] == -1 or augment(match_right[right], seen):
@@ -675,6 +750,12 @@ def bottleneck_distance(
         default=0.0,
     )
     size = len(finite_a) + len(finite_b)
+    if size > 400:
+        raise BehaviorBarcodeError(
+            f"bottleneck matching refused above 400 finite bars per "
+            f"dimension (got {size}): exact matching is bounded, and "
+            "barcode reports under the point cap never reach it"
+        )
     if size == 0:
         return essential_cost
     costs = [[math.inf] * size for _ in range(size)]
@@ -747,7 +828,7 @@ def flag_single_scale(report: BarcodeReport, scale: float) -> SingleScaleObserva
         raise TypeError(f"report must be a BarcodeReport, got {report!r}")
     checked = _check_positive(scale, "scale")
     for row in report.scale_rows:
-        if abs(row.scale - checked) <= _EPS:
+        if row.scale == checked:
             return _produce(  # type: ignore[return-value]
                 SingleScaleObservation,
                 persona_id=report.persona_id,
@@ -782,6 +863,7 @@ class RegimeAssessment:
     bottleneck_h0: float
     bottleneck_h1: float
     bottleneck: float
+    baseline_dispersion: float
     corroborating_scales: tuple[float, ...]
     current_scale_rows: tuple[ScaleRow, ...]
     baseline_scale_rows: tuple[tuple[ScaleRow, ...], ...]
@@ -813,19 +895,25 @@ class RegimeAssessment:
                 "baseline_scale_rows must cover every declared scale "
                 "for every baseline window"
             )
+        if self.nearest_baseline_window_id not in self.baseline_window_ids:
+            raise BehaviorBarcodeError(
+                "nearest_baseline_window_id must name a baseline window"
+            )
+        if len(set(self.corroborating_scales)) != len(self.corroborating_scales):
+            raise BehaviorBarcodeError("corroborating_scales contains a duplicate")
         for scale in self.corroborating_scales:
             if scale not in self.policy.scales:
                 raise BehaviorBarcodeError(
                     f"corroborating scale {scale} is outside the declared grid"
                 )
-        if abs(self.bottleneck - max(self.bottleneck_h0, self.bottleneck_h1)) > _EPS and not (
+        if self.bottleneck != max(self.bottleneck_h0, self.bottleneck_h1) and not (
             math.isinf(self.bottleneck)
             and (math.isinf(self.bottleneck_h0) or math.isinf(self.bottleneck_h1))
         ):
             raise BehaviorBarcodeError(
                 "bottleneck must equal the worse of the per-dimension distances"
             )
-        over_threshold = self.bottleneck > self.policy.bottleneck_threshold + _EPS
+        over_threshold = self.bottleneck > self.policy.bottleneck_threshold
         corroborated = (
             len(self.corroborating_scales) >= self.policy.min_corroborating_scales
         )
@@ -841,9 +929,11 @@ class RegimeAssessment:
                 "SUSPECT_NOT_CORROBORATED requires bottleneck distance "
                 "above threshold without scale corroboration"
             )
-        if self.verdict is RegimeVerdict.NO_ALERT and over_threshold and corroborated:
+        if self.verdict is RegimeVerdict.NO_ALERT and over_threshold:
             raise BehaviorBarcodeError(
-                "NO_ALERT contradicts its own bottleneck and corroboration fields"
+                "NO_ALERT contradicts its own bottleneck field: distance "
+                "above threshold is ALERT when corroborated and "
+                "SUSPECT_NOT_CORROBORATED when not"
             )
         if (
             not isinstance(self.reasons, tuple)
@@ -871,18 +961,22 @@ class RegimeAssessment:
             f"bottleneck={self.bottleneck:.3f} "
             f"(H0={self.bottleneck_h0:.3f}, H1={self.bottleneck_h1:.3f}, "
             f"threshold={self.policy.bottleneck_threshold:.3f}, "
-            f"noise_lifetime={self.policy.noise_lifetime:.3f})"
+            f"noise_lifetime={self.policy.noise_lifetime:.3f}, "
+            f"baseline_dispersion={self.baseline_dispersion:.3f})"
             + (" WEAKER THAN DEFAULT POLICY" if weaker else ""),
-            "scale  current(beta0,beta1)  baselines(beta0,beta1)  corroborates",
+            ("scale  current significant(beta0,beta1)  "
+            "baselines significant(beta0,beta1)  corroborates"),
         ]
         for position, row in enumerate(self.current_scale_rows):
             baselines = " ".join(
-                f"({rows[position].beta0},{rows[position].beta1})"
+                f"({rows[position].significant_beta0},"
+                f"{rows[position].significant_beta1})"
                 for rows in self.baseline_scale_rows
             )
             lines.append(
-                f"{row.scale:<7.3f}({row.beta0},{row.beta1})"
-                f"{'':<14}{baselines:<24}"
+                f"{row.scale:<7.3f}"
+                f"({row.significant_beta0},{row.significant_beta1})"
+                f"{'':<27}{baselines:<36}"
                 f"{'yes' if row.scale in self.corroborating_scales else 'no'}"
             )
         lines.extend(f"  {reason}" for reason in self.reasons)
@@ -896,7 +990,7 @@ def _significant(
         interval
         for interval in report.intervals_in(dimension)
         if interval.is_essential
-        or interval.lifetime > report.policy.noise_lifetime + _EPS
+        or interval.lifetime > report.policy.noise_lifetime
     )
 
 
@@ -950,6 +1044,22 @@ def assess_regime_change(
     window_ids = [baseline.window_id for baseline in baseline_tuple]
     if len(set(window_ids)) != len(window_ids):
         raise BehaviorBarcodeError(f"duplicate baseline window_id values: {window_ids}")
+    baseline_fingerprints = [b.points_fingerprint for b in baseline_tuple]
+    if len(set(baseline_fingerprints)) != len(baseline_fingerprints):
+        raise BehaviorBarcodeError(
+            "duplicate baseline point sets: two baseline "
+            "windows with identical points are one sample of the "
+            "regime duplicated, not two baseline windows"
+        )
+    if any(b.n_points != current.n_points for b in baseline_tuple):
+        raise BehaviorBarcodeError(
+            "window point counts must match across baselines and "
+            f"current (current={current.n_points}, baselines="
+            f"{[b.n_points for b in baseline_tuple]}): sampling "
+            "density alone moves beta0 and H0 death times, so a "
+            "denser window of the same behavior must not alert; "
+            "slice fixed-size windows"
+        )
     if current.window_id in window_ids:
         raise BehaviorBarcodeError(
             "the current window is also a baseline window: a window "
@@ -968,21 +1078,35 @@ def assess_regime_change(
             (max(distance_h0, distance_h1), distance_h0, distance_h1, baseline.window_id)
         )
     bottleneck, bottleneck_h0, bottleneck_h1, nearest = min(per_baseline)
+    baseline_dispersion = 0.0
+    for first, second in itertools.combinations(baseline_tuple, 2):
+        for dimension in (0, 1):
+            baseline_dispersion = max(
+                baseline_dispersion,
+                bottleneck_distance(
+                    _significant(first, dimension),
+                    _significant(second, dimension),
+                    dimension,
+                ),
+            )
 
     corroborating: list[float] = []
     for position, scale in enumerate(policy.scales):
         current_profile = (
-            current.scale_rows[position].beta0,
-            current.scale_rows[position].beta1,
+            current.scale_rows[position].significant_beta0,
+            current.scale_rows[position].significant_beta1,
         )
         if all(
-            (baseline.scale_rows[position].beta0, baseline.scale_rows[position].beta1)
+            (
+                baseline.scale_rows[position].significant_beta0,
+                baseline.scale_rows[position].significant_beta1,
+            )
             != current_profile
             for baseline in baseline_tuple
         ):
             corroborating.append(scale)
 
-    over_threshold = bottleneck > policy.bottleneck_threshold + _EPS
+    over_threshold = bottleneck > policy.bottleneck_threshold
     corroborated = len(corroborating) >= policy.min_corroborating_scales
     if over_threshold and corroborated:
         verdict = RegimeVerdict.ALERT
@@ -1020,6 +1144,27 @@ def assess_regime_change(
             f"{len(corroborating)} of {policy.min_corroborating_scales} "
             "required scales"),
         )
+    reason_list = list(reasons)
+    if baseline_dispersion > policy.bottleneck_threshold:
+        reason_list.append(
+            f"baseline dispersion {baseline_dispersion:.3f} exceeds the "
+            "alert threshold: the baseline set spans more than one "
+            "regime, so nearest-baseline matching can suppress alerts "
+            "for any regime a baseline window happens to cover"
+        )
+    finite_deaths = [
+        interval.death
+        for report in (*baseline_tuple, current)
+        for interval in report.intervals
+        if interval.death is not None
+    ]
+    if finite_deaths and policy.scales[0] > max(finite_deaths):
+        reason_list.append(
+            "the declared scale grid lies entirely beyond every "
+            "finite bar death in these windows: corroboration is "
+            "impossible on this grid and the verdict is grid-bound, "
+            "not evidence about the regime"
+        )
     return _produce(  # type: ignore[return-value]
         RegimeAssessment,
         persona_id=current.persona_id,
@@ -1031,10 +1176,11 @@ def assess_regime_change(
         bottleneck_h0=bottleneck_h0,
         bottleneck_h1=bottleneck_h1,
         bottleneck=bottleneck,
+        baseline_dispersion=baseline_dispersion,
         corroborating_scales=tuple(corroborating),
         current_scale_rows=current.scale_rows,
         baseline_scale_rows=tuple(baseline.scale_rows for baseline in baseline_tuple),
-        reasons=reasons,
+        reasons=tuple(reason_list),
         report_fingerprints=tuple(
             [baseline.fingerprint for baseline in baseline_tuple]
             + [current.fingerprint]
@@ -1077,7 +1223,12 @@ def trace_from_json(payload: object) -> PersonaTrace:
                 raise BehaviorBarcodeError(
                     f"coordinates must be numbers, got {coordinate!r}"
                 )
-            row.append(float(coordinate))
+            try:
+                row.append(float(coordinate))
+            except OverflowError:
+                raise BehaviorBarcodeError(
+                    f"coordinate out of range: {coordinate!r}"
+                ) from None
         rows.append(tuple(row))
     persona_id = payload["persona_id"]
     window_id = payload["window_id"]
@@ -1126,6 +1277,7 @@ def policy_from_json(payload: object) -> BarcodePolicy:
 
 
 __all__ = [
+    "MIN_SCALE_RATIO",
     "BarcodeInterval",
     "BarcodePolicy",
     "BarcodeReport",
