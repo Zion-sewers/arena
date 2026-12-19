@@ -4103,6 +4103,81 @@ def cmd_dispatch_simulate(args: list[str]) -> int:
     return 0 if report.verdict == "READY" else 1
 
 
+def cmd_ladder(args: list[str]) -> int:
+    """Inference-ladder failure attribution over recorded runs (arena#79).
+
+    Attribute every failed run to its first failing ladder rung
+    (input validation, action selection, step execution, recovery,
+    loop detection, task completion, safety, latency/cost) and
+    report the failure distribution beside the success rate.
+    Exit 0 PASS, 1 FAIL, 2 UNMEASURED or bad input.
+    """
+    from agenteval_bench.inference_ladder import (
+        DEFAULT_LOOP_THRESHOLD,
+        LadderInputError,
+        LadderPolicy,
+        attribute_runs,
+        ladder_case_from_json,
+        render_ladder_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, threshold_s = _flag(
+        args, "--loop-threshold", str(DEFAULT_LOOP_THRESHOLD)
+    )
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: ladder takes --case <file.json> "
+            "[--loop-threshold N] [--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        policy = LadderPolicy(loop_threshold=int(threshold_s or 0))
+    except (ValueError, LadderInputError) as e:
+        print(f"Error: bad ladder policy: {e}", file=sys.stderr)
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            report = attribute_runs(ladder_case_from_json(f.read()), policy)
+    except (OSError, LadderInputError) as e:
+        print(f"Error: cannot run ladder case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"ladder_task_success_rate": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "ladder",
+        "ladder_task_success_rate": report.success_rate,
+        **report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_ladder_summary(report))
+        print(f"ladder_task_success_rate: {report.success_rate:.4f}")
+        print(ledger_audit.summary("ladder"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict == "PASS":
+        return 0
+    if report.verdict == "FAIL":
+        return 1
+    return 2
+
+
 def cmd_snapshot(args: list[str]) -> int:
     """Immutable benchmark snapshots: publish / verify / list / check.
 
@@ -5150,6 +5225,13 @@ def main() -> None:
         print("                                [--restarts 4] [--json] [--out report.json]")
         print("                                (exit 0 READY, 1 BLOCKED, 2 bad input;")
         print("                                 sample carries >=2 embedding views)")
+        print("       agenteval-bench ladder --case <file.json>")
+        print("                                [--loop-threshold N] [--json]")
+        print("                                [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 UNMEASURED or bad input;")
+        print("                                 failures attributed to the")
+        print("                                 first failing ladder rung)")
         print("       agenteval-bench snapshot publish --suite <file> --store <dir>")
         print("                                --version <id> --owner <name> --why <text>")
         print("                                [--release-evidence report.json]")
@@ -5241,6 +5323,8 @@ def main() -> None:
         sys.exit(cmd_bugsmith(rest))
     elif cmd == "dispatch-simulate":
         sys.exit(cmd_dispatch_simulate(rest))
+    elif cmd == "ladder":
+        sys.exit(cmd_ladder(rest))
     elif cmd == "snapshot":
         sys.exit(cmd_snapshot(rest))
     else:
