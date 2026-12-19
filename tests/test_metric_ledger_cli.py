@@ -2653,6 +2653,52 @@ def test_signals_scans_signal_rates(monkeypatch, capsys):
         ],
     )
 
+
+def test_positional_scans_positional_rate(monkeypatch, capsys):
+    # arena#78: the positional hallucination rate is audited against
+    # the ledger. Verification labels carry provenance but no
+    # independent hard backup is measured, so it flags SOFT/UNBACKED
+    # in every report, and --strict-ledger refuses the pass.
+    code, out, _ = _run(
+        ["positional", "--claims", _examples("positional-case.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "Metric ledger (positional): 0/1 metrics clean" in out
+    assert "positional_hallucination_rate" in out
+    assert "complex: verdict=tail-degradation" in out
+    assert "simple: verdict=no-signal" in out
+    _assert_stdout_covered(
+        out,
+        "positional",
+        [
+            (r"^positional hallucination probe: \d+ claims", None,
+             "probe header counts and declared test"),
+            (r"^complex: verdict=tail-degradation", "positional_hallucination_rate",
+             "complex slice curve"),
+            (r"^simple: verdict=no-signal", "positional_hallucination_rate",
+             "simple slice curve"),
+            (r"^aggregate \(context only\): verdict=unmeasured", None,
+             "aggregate context curve, never gated"),
+            (r"^  complex: within-case permutation p=", None,
+             "declared test result for the flagged slice"),
+            (r"^  simple: within-case permutation p=", None,
+             "declared test result for the clean slice"),
+            (r"^  simple: tail-head ", None, "tail-head margin comparison"),
+            (r"^  simple: resolution: with \d+ claims", None,
+             "resolution statement for the clean slice"),
+        ],
+    )
+    code, out, err = _run(
+        ["positional", "--claims", _examples("positional-case.json"),
+         "--strict-ledger"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 2, out
+    assert "refused (ledger gate)" in err
+
 def test_trace_coherence_scans_coherence_metrics(monkeypatch, capsys):
     # arena#62: the five coherence metrics are audited against the
     # ledger. Symbol consistency is HARD (recorded bindings); the two
@@ -2968,6 +3014,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("memory", None): "test_memory_scans_retrieval_delta",
     ("retrieval", None): "test_retrieval_scans_ranking_metrics",
     ("signals", None): "test_signals_scans_signal_rates",
+    ("positional", None): "test_positional_scans_positional_rate",
     ("dream", None): "test_dream_scans_disagreement_rate",
     ("false-pass", None): "test_false_pass_scans_agreement_rate",
     ("call-injection", None): "test_call_injection_scans_fail_open_rate",

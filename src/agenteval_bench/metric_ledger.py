@@ -1856,6 +1856,31 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "positional_hallucination_rate": MetricSpec(
+            name="positional_hallucination_rate",
+            kind=MetricKind.SOFT,
+            phenomenon="unverified claims per evaluated claim by "
+            "normalized output position, per slice, with a within-case "
+            "permutation slope test (arena#78)",
+            assumptions=(
+                _a(
+                    "Unverified means checked and failed verification "
+                    "under the recorded verification_source, not "
+                    "unchecked; labels carry provenance but no "
+                    "independent hard backup is measured in the report",
+                    "the rate is quoted as a human-verified "
+                    "hallucination rate",
+                ),
+                _a(
+                    "Normalized position mixes absolute output lengths "
+                    "and claims within one case may cascade; the "
+                    "declared test permutes labels within cases and "
+                    "measures association, not cause",
+                    "a rising tail is quoted as proof of conditioning "
+                    "weakening or any other single mechanism",
+                ),
+            ),
+        ),
     }
 )
 

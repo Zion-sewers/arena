@@ -110,6 +110,10 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.conversational_signals_demo
       - name: Conversational signals CLI (sample conversations, segmented, audit ok)
         run: agenteval-bench signals --conversations examples/conversations.json
+      - name: Positional hallucination demo (complex slice flags, decision recorded, dropping it fails review)
+        run: PYTHONPATH=src python -m agenteval_bench.positional_hallucination_demo
+      - name: Positional hallucination CLI (recorded case, per-slice curve, review pass)
+        run: agenteval-bench positional --claims examples/positional-case.json
       - name: Dream-state replay demo (systematic sample, taxonomy, systemic shared fix; unclassified stays open)
         run: PYTHONPATH=src python -m agenteval_bench.dream_replay_demo
       - name: Verifier false-pass demo (clean gateable, trapped not gateable, thin unknown; agreement alone refused)

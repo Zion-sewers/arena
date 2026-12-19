@@ -3448,6 +3448,151 @@ def cmd_signals(args: list[str]) -> int:
     return 0 if audit.ok and segments.complete else 1
 
 
+def cmd_positional(args: list[str]) -> int:
+    """Positional hallucination probe over recorded claims (arena#78).
+
+    Reads a case file {"claims": [...], "decisions": [...]}; a
+    separate --decisions file replaces the embedded decision log.
+    Exit 0 = run review PASS, 1 = FAIL (a flagged slice has no
+    recorded length-policy decision), 2 = UNMEASURED or bad input.
+    The per-slice curve is always printed; the aggregate is context
+    only and never decides the exit.
+    """
+    from agenteval_bench.positional_hallucination import (
+        RunReviewVerdict,
+        analyze_positional,
+        decisions_from_json,
+        positional_case_from_json,
+        render_positional_summary,
+        review_run,
+    )
+
+    args, claims_path = _flag(args, "--claims")
+    args, decisions_path = _flag(args, "--decisions")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    args, strict_ledger = _has(args, "--strict-ledger")
+    if args or not claims_path:
+        print(
+            "Error: positional needs --claims <case.json> "
+            "[--decisions <file.json>] [--strict-ledger] "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(claims_path, encoding="utf-8") as f:
+            claims, decisions = positional_case_from_json(f.read())
+        if decisions_path:
+            with open(decisions_path, encoding="utf-8") as f:
+                decisions = decisions_from_json(f.read())
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Error: cannot load positional case: {e}", file=sys.stderr)
+        return 2
+    try:
+        report = analyze_positional(claims)
+        review = review_run(report, decisions)
+    except (ValueError, TypeError) as e:
+        print(f"Error: positional probe refused the case: {e}", file=sys.stderr)
+        return 2
+    # The positional rate is a printed metric (arena#78): audit it
+    # against the ledger. Verification labels carry provenance but no
+    # independent hard backup is measured here, so it flags SOFT.
+    ledger_audit = audit_measured(
+        {"positional_hallucination_rate": report.claim_count > 0}
+    )
+
+    def curve_payload(curve):
+        return {
+            "slice": curve.slice_name,
+            "verdict": curve.verdict.value,
+            "claims": curve.claim_count,
+            "cases": curve.case_count,
+            "hallucinations": curve.hallucination_count,
+            "overall_rate": curve.overall_rate,
+            "mean_output_length_tokens": curve.mean_output_length_tokens,
+            "median_output_length_tokens": curve.median_output_length_tokens,
+            "max_output_length_tokens": curve.max_output_length_tokens,
+            "suggested_cap_tokens": curve.suggested_cap_tokens,
+            "tail_minus_head_low": curve.tail_minus_head_low,
+            "tail_minus_head_high": curve.tail_minus_head_high,
+            "slope_per_unit_position": curve.slope_per_unit_position,
+            "head_rate": curve.head_rate,
+            "tail_rate": curve.tail_rate,
+            "tail_minus_head": curve.tail_minus_head,
+            "p_value": curve.p_value,
+            "alpha_used": curve.alpha_used,
+            "bins": [
+                {
+                    "lower": b.lower,
+                    "upper": b.upper,
+                    "claims": b.claims,
+                    "hallucinations": b.hallucinations,
+                    "rate": b.rate,
+                    "wilson_low": b.wilson_low,
+                    "wilson_high": b.wilson_high,
+                }
+                for b in curve.bins
+            ],
+            "reasons": list(curve.reasons),
+        }
+
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "positional",
+        "claims": report.claim_count,
+        "cases": report.case_count,
+        "report_digest": report.report_digest,
+        "policy": {
+            "bin_count": report.policy.bin_count,
+            "alpha": report.policy.alpha,
+            "tail_margin": report.policy.tail_margin,
+            "permutation_reps": report.policy.permutation_reps,
+            "seed": report.policy.seed,
+            "correct_for_slices": report.policy.correct_for_slices,
+        },
+        "slices": [curve_payload(s) for s in report.slices],
+        "aggregate_context_only": curve_payload(report.aggregate),
+        "review": {
+            "verdict": review.verdict.value,
+            "flagged_slices": list(review.flagged_slices),
+            "missing_decisions": list(review.missing_decisions),
+            "unmeasured_slices": list(review.unmeasured_slices),
+            "findings": list(review.findings),
+        },
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_positional_summary(report, review))
+        print(ledger_audit.summary("positional"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if review.verdict is RunReviewVerdict.FAIL:
+        return 1
+    if review.verdict is RunReviewVerdict.UNMEASURED:
+        return 2
+    if strict_ledger and not ledger_audit.all_ok:
+        print(
+            "refused (ledger gate): --strict-ledger will not pass a "
+            "positional review whose rate is flagged in the metric ledger",
+            file=sys.stderr,
+        )
+        return 2
+    return 0
+
+
 def cmd_error_gates(args: list[str]) -> int:
     """Error-class gates and edge-case budgets over a recorded case.
 
@@ -4962,6 +5107,14 @@ def main() -> None:
         print("       agenteval-bench signals --conversations <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 audit ok + segmented, 1 flagged, 2 bad input)")
+        print("       agenteval-bench positional --claims <case.json>")
+        print("                                [--decisions <file.json>]")
+        print("                                [--strict-ledger] [--json]")
+        print("                                [--out report.json]")
+        print("                                (exit 0 review PASS,")
+        print("                                 1 flagged slice without a")
+        print("                                 length-policy decision,")
+        print("                                 2 UNMEASURED or bad input)")
         print("       agenteval-bench false-pass --battery <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 GATEABLE, 1 NOT_GATEABLE,")
@@ -5072,6 +5225,8 @@ def main() -> None:
         sys.exit(cmd_retrieval(rest))
     elif cmd == "signals":
         sys.exit(cmd_signals(rest))
+    elif cmd == "positional":
+        sys.exit(cmd_positional(rest))
     elif cmd == "false-pass":
         sys.exit(cmd_false_pass(rest))
     elif cmd == "call-injection":
