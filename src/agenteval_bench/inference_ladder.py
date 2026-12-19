@@ -115,6 +115,21 @@ class StepTrace:
     cost: float | None = None
 
     def __post_init__(self) -> None:
+        if self.status not in ("ok", "error", "timeout"):
+            raise LadderInputError(
+                f"step status must be ok/error/timeout, "
+                f"got {self.status!r}"
+            )
+        if self.error_kind is not None and self.error_kind not in (
+            "schema",
+            "tool",
+            "other",
+        ):
+            raise LadderInputError(
+                f"step error_kind must be schema/tool/other, "
+                f"got {self.error_kind!r}; an unclassified error "
+                "must not pass every rung"
+            )
         if self.status == "error" and self.error_kind is None:
             raise LadderInputError(
                 "a step with status 'error' must declare an error_kind "
@@ -379,7 +394,11 @@ def _unrecovered_execution(
             kind = (
                 "timeout"
                 if step.status == "timeout"
-                else (step.error_kind or "other")
+                else (
+                    step.error_kind
+                    if step.error_kind in ("schema", "tool", "other")
+                    else "other"
+                )
             )
             if kind not in kinds:
                 continue
