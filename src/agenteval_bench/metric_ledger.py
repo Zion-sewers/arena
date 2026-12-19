@@ -1452,9 +1452,10 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
         "dream_disagreement_rate": MetricSpec(
             name="dream_disagreement_rate",
             kind=MetricKind.HARD,
-            phenomenon="disagreements per sampled historical answer in "
-            "dream-state replay, counted from recorded original and "
-            "recomputed answers (arena#71)",
+            phenomenon="disagreements per successfully recomputed "
+            "historical answer in dream-state replay, counted from "
+            "recorded original and recomputed answers; recompute "
+            "failures are excluded and counted separately (arena#71)",
             assumptions=(
                 _a(
                     "Agreement is whitespace-normalized exact match of "
