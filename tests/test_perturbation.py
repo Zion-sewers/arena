@@ -17,6 +17,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from agenteval_bench import cli
+from agenteval_bench.evaluator_matrix import EvaluatorClass, FailureMode
 from agenteval_bench.models import EvalCase, EvalSuite, ExpectedOutput, RunResult
 from agenteval_bench.perturbation import (
     ADVERSARIAL_MARKER,
@@ -39,21 +40,29 @@ SUITE = EvalSuite(
     cases=[
         EvalCase(
             id="refund",
+            failure_mode=FailureMode.LABELED_TARGET,
+            evaluator=EvaluatorClass.REFERENCE,
             input="How long do I have to request a refund?",
             expected=ExpectedOutput(contains=["14 days", "refund"]),
         ),
         EvalCase(
             id="password",
+            failure_mode=FailureMode.LABELED_TARGET,
+            evaluator=EvaluatorClass.REFERENCE,
             input="I forgot my password, what do I do?",
             expected=ExpectedOutput(contains=["Reset password", "email"]),
         ),
         EvalCase(
             id="order",
+            failure_mode=FailureMode.STRUCTURAL_CONTRACT,
+            evaluator=EvaluatorClass.DETERMINISTIC,
             input="Return the status of order 5512 as JSON.",
             expected=ExpectedOutput(json_schema={"required": ["order_id", "status"]}),
         ),
         EvalCase(
             id="hours",
+            failure_mode=FailureMode.LABELED_TARGET,
+            evaluator=EvaluatorClass.REFERENCE,
             input="When is support open?",
             expected=ExpectedOutput(regex="9:00.*18:00"),
         ),
@@ -1603,6 +1612,8 @@ def test_cli_invalid_regex_exits_three(monkeypatch, capsys):
                     id="a",
                     input="q",
                     expected=ExpectedOutput(regex="[invalid"),
+                    failure_mode=FailureMode.LABELED_TARGET,
+                    evaluator=EvaluatorClass.REFERENCE,
                 )
             ],
         ),
