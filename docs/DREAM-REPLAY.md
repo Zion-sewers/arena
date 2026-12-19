@@ -3,8 +3,8 @@
 Source: offline replay of sampled historical answers, diffed against a
 fresh recomputation (adaptation). The mechanism: on a declared
 cadence, recompute a systematic sample of what agents answered before,
-classify every disagreement, and land generalizable fixes as shared
-changes instead of per-agent patches.
+classify every disagreement, and record generalizable fixes as shared
+changes with a checkable reference, instead of per-agent patches.
 
 ## The contract
 
@@ -33,7 +33,7 @@ changes instead of per-agent patches.
   keeps the verdict OPEN and is named in the findings. Nothing is
   dropped to make the report green. An empty population is
   UNMEASURED, never a vacuous close.
-- **Systemic causes land shared.** A cause key classified across at
+- **Systemic causes need shared fixes.** A cause key classified across at
   least `systemic_min_agents` distinct agents is systemic. Its fix
   must be SHARED, cover every affected agent, and name a checkable
   `reference` (the PR or artifact it lands as); a summary alone
