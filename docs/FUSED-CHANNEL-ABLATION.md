@@ -50,7 +50,18 @@ trusted: it is recomputed from the scores and grades.
   not dead. Undeclared redundancy fails, because the eval cannot
   see a channel the system pays for. Declare
   `"declared_backup": true` for an intentional backup and it
-  passes with the redundancy named in the report.
+  passes with the redundancy named in the report, but only if it
+  is an effective backup: under some single other channel's
+  failure, ablating it must degrade that coalition by more than
+  epsilon (`backup_effective` in the report). Solo credit alone
+  does not prove failover, because rank-based value is invariant
+  to a negligible weight that can never express itself in the
+  served fusion; such a channel fails as
+  `redundant_backup_ineffective`. The fused score itself must
+  also beat the random-ranking baseline by more than epsilon, or
+  the case fails as `fused_below_random_baseline`: pass means no
+  dead channel and a fusion above chance, never fusion health in
+  general.
 - `harmful`: marginal below minus epsilon. Ablating the channel
   improves the fused score; fusion is paying to be hurt.
 
@@ -62,8 +73,9 @@ presence fails by name. A `k` past the longest candidate list
 fails: the cutoff cannot bind, so the declared nDCG@k is not what
 was measured. Exact Shapley needs every subset, so cases are
 capped at ten channels and refused past that rather than sampled
-and called exact. Ranking ties break by candidate id ascending,
-so input order can never inflate a score.
+and called exact. Ranking ties are averaged (expected nDCG under
+uniform tie-breaking), so candidate ids and input order can never
+inflate a score.
 
 ## Run it
 

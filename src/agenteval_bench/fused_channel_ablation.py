@@ -29,8 +29,13 @@ deterministically and with no judge in the core path:
      A duplicate or backup channel: removing it alone changes
      nothing because its twin covers it, yet it carries real
      signal. Undeclared redundancy fails (the eval cannot see a
-     channel the system pays for); a channel declared as an
-     intentional backup passes with the redundancy named.
+     channel the system pays for). A channel declared as an
+     intentional backup passes only if it is an effective backup:
+     under some single other channel's failure, ablating it must
+     degrade that coalition by more than epsilon. Solo-coalition
+     credit alone does not prove failover, because rank-based
+     value is invariant to a negligible weight that can never
+     express itself in the served fusion.
    - HARMFUL: marginal below minus epsilon. Removing the channel
      improves the fused score; fusion is paying to be hurt.
    Shapley values sum to fused minus empty (all channels zeroed),
@@ -85,6 +90,10 @@ MAX_GRADE = 30.0
 # tie order through inf or NaN.
 MAX_WEIGHT = 1e6
 MAX_ABS_SCORE = 1e6
+# Volume caps bound worst-case work: 1024 subset scorings over at
+# most this many recorded candidate rows.
+MAX_QUERIES = 10_000
+MAX_TOTAL_CANDIDATES = 100_000
 
 
 class AblationError(ValueError):
@@ -107,6 +116,8 @@ class ChannelClass(Enum):
 class FindingKind(Enum):
     DEAD_CHANNEL = "dead_channel"
     REDUNDANT_CHANNEL_UNDECLARED = "redundant_channel_undeclared"
+    REDUNDANT_BACKUP_INEFFECTIVE = "redundant_backup_ineffective"
+    FUSED_BELOW_RANDOM_BASELINE = "fused_below_random_baseline"
     HARMFUL_CHANNEL = "harmful_channel"
     ZERO_WEIGHT_CHANNEL = "zero_weight_channel"
     REPORTED_VALUE_MISMATCH = "reported_value_mismatch"
@@ -119,16 +130,24 @@ class FindingKind(Enum):
 def _check_number(value: float, where: str) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise AblationError(f"{where}: {value!r} is not a number")
-    if not math.isfinite(value):
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite:
         raise AblationError(f"{where}: {value!r} is not finite")
 
 
 def _check_name(value: str, where: str) -> None:
-    # Names are rendered into summary rows; control characters
-    # would let a name forge extra rows in the text report.
-    if not value or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    # Names are rendered into summary rows; control characters,
+    # whitespace, or "=" would let a name forge extra rows or
+    # tokens in the text report.
+    if not value or any(
+        ord(ch) <= 32 or ord(ch) == 127 or ch == "=" for ch in value
+    ):
         raise AblationError(
-            f"{where} must be non-empty with no control characters"
+            f"{where} must be non-empty with no whitespace, "
+            "control characters, or '='"
         )
 
 
@@ -256,6 +275,17 @@ class Case:
         query_ids = [q.query_id for q in self.queries]
         if len(set(query_ids)) != len(query_ids):
             raise AblationError("duplicate query_id")
+        if len(self.queries) > MAX_QUERIES:
+            raise AblationError(
+                f"{len(self.queries)} queries exceeds the cap "
+                f"{MAX_QUERIES}; split the case"
+            )
+        total_candidates = sum(len(q.candidates) for q in self.queries)
+        if total_candidates > MAX_TOTAL_CANDIDATES:
+            raise AblationError(
+                f"{total_candidates} candidate rows exceeds the cap "
+                f"{MAX_TOTAL_CANDIDATES}; split the case"
+            )
         expected = set(names)
         for query in self.queries:
             for candidate in query.candidates:
@@ -283,6 +313,9 @@ class ChannelReport:
     marginal: float
     solo_ndcg: float
     shapley: float
+    # Best marginal under a single other channel's failure: the
+    # failover-effectiveness measure a declared backup must pass.
+    backup_effective_marginal: float
     classification: ChannelClass
     constant: bool
     per_query_marginal: tuple[float, ...]
@@ -304,6 +337,7 @@ class ChannelReport:
             "marginal": self.marginal,
             "solo_ndcg": self.solo_ndcg,
             "shapley": self.shapley,
+            "backup_effective_marginal": self.backup_effective_marginal,
             "classification": self.classification.value,
             "constant": self.constant,
             "per_query_marginal": list(self.per_query_marginal),
@@ -525,6 +559,14 @@ def audit_case(case: Case) -> Report:
         empty = values[frozenset()]
         shapley = _shapley(names, values)
 
+        check(
+            fused - empty > case.epsilon,
+            FindingKind.FUSED_BELOW_RANDOM_BASELINE,
+            f"fused nDCG@{case.k} {fused:.6f} does not beat the "
+            f"random-ranking baseline {empty:.6f} by more than "
+            f"epsilon {case.epsilon:g}; no channel attribution can "
+            "certify a fusion that ranks at or below chance",
+        )
         if case.reported_fused_ndcg is not None:
             check(
                 abs(fused - case.reported_fused_ndcg) <= VALUE_TOLERANCE,
@@ -539,6 +581,12 @@ def audit_case(case: Case) -> Report:
             marginal = fused - ablated
             solo = values[frozenset({channel.name})]
             phi = shapley[channel.name]
+            backup_effective = max(
+                values[full - {other}]
+                - values[full - {other, channel.name}]
+                for other in names
+                if other != channel.name
+            )
             constant = _is_constant(case, channel.name)
             if marginal < -case.epsilon:
                 classification = ChannelClass.HARMFUL
@@ -562,6 +610,7 @@ def audit_case(case: Case) -> Report:
                     marginal=marginal,
                     solo_ndcg=solo,
                     shapley=phi,
+                    backup_effective_marginal=backup_effective,
                     classification=classification,
                     constant=constant,
                     per_query_marginal=per_query,
@@ -604,15 +653,28 @@ def audit_case(case: Case) -> Report:
                     "is paying to be hurt",
                 )
             elif classification is ChannelClass.REDUNDANT:
-                check(
-                    channel.declared_backup,
-                    FindingKind.REDUNDANT_CHANNEL_UNDECLARED,
-                    f"{attribution}, redundant: ablating it alone "
-                    "changes nothing because another channel covers "
-                    "it, yet it carries real signal; declare it an "
-                    "intentional backup or remove it, an undeclared "
-                    "redundant channel is one the eval cannot see",
-                )
+                if not channel.declared_backup:
+                    check(
+                        False,
+                        FindingKind.REDUNDANT_CHANNEL_UNDECLARED,
+                        f"{attribution}, redundant: ablating it alone "
+                        "changes nothing because another channel covers "
+                        "it, yet it carries real signal; declare it an "
+                        "intentional backup or remove it, an undeclared "
+                        "redundant channel is one the eval cannot see",
+                    )
+                else:
+                    check(
+                        backup_effective > case.epsilon,
+                        FindingKind.REDUNDANT_BACKUP_INEFFECTIVE,
+                        f"{attribution}, redundant declared backup "
+                        f"but ineffective: best marginal under a "
+                        f"single other channel's failure is "
+                        f"{backup_effective:.6f}, at or below epsilon; "
+                        "solo credit does not prove failover when the "
+                        "channel's weight or scale can never express "
+                        "itself in the served fusion",
+                    )
             else:
                 check(True, FindingKind.DEAD_CHANNEL, attribution)
 
@@ -662,9 +724,18 @@ def _as_number(value: object, where: str) -> float:
         raise AblationError(f"{where} is too large to represent") from exc
 
 
+def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    obj: dict[str, object] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise AblationError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
 def case_from_json(text: str) -> Case:
     try:
-        raw = json.loads(text)
+        raw = json.loads(text, object_pairs_hook=_no_duplicate_keys)
     except json.JSONDecodeError as exc:
         raise AblationError(f"invalid JSON: {exc}") from exc
     if not isinstance(raw, dict):
@@ -786,6 +857,7 @@ def render_summary(report: Report) -> str:
             f"class={channel.classification.value} "
             f"marginal={channel.marginal:.6f} "
             f"shapley={channel.shapley:.6f} "
+            f"backup_effective={channel.backup_effective_marginal:.6f} "
             f"solo_ndcg={channel.solo_ndcg:.6f} "
             f"ablated_ndcg={channel.ablated_ndcg:.6f} "
             f"weight={channel.weight:g} "

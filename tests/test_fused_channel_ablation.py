@@ -589,6 +589,78 @@ def test_unknown_subset_channel_and_control_names_refused() -> None:
         Channel("text\nCHANNEL name=forged", 0.4)
 
 
+def test_huge_int_direct_construction_and_duplicate_json_keys() -> None:
+    with pytest.raises(AblationError):
+        Channel("visual", 10**400)  # type: ignore[arg-type]
+    text = json.dumps(_healthy_json()).replace(
+        '"k": 3', '"k": 3, "k": 3', 1
+    )
+    with pytest.raises(AblationError, match="duplicate JSON key"):
+        case_from_json(text)
+
+
+def test_tiny_weight_declared_backup_is_ineffective() -> None:
+    # Regression: a negligible-weight duplicate earns solo-coalition
+    # Shapley credit (rank value is scale-invariant) yet can never
+    # express itself in the served fusion. Declared backup must
+    # prove failover effectiveness, not just solo signal.
+    queries = tuple(
+        Query(
+            query_id=f"q{i + 1}",
+            candidates=tuple(
+                Candidate(
+                    candidate_id=IDS[pos],
+                    grade=GRADES[pos],
+                    scores=(
+                        ("text", TEXT[i][pos]),
+                        ("visual", VISUAL[i][pos]),
+                        ("visual2", VISUAL[i][pos]),
+                    ),
+                )
+                for pos in range(len(IDS))
+            ),
+        )
+        for i in range(4)
+    )
+    channels = (
+        Channel("visual", 0.6),
+        Channel("text", 0.4),
+        Channel("visual2", 1e-9, declared_backup=True),
+    )
+    report = audit_case(make_case(queries=queries, channels=channels))
+    assert report.verdict is Verdict.FAIL
+    assert FindingKind.REDUNDANT_BACKUP_INEFFECTIVE in {
+        f.kind for f in report.findings
+    }
+    backup = next(c for c in report.channels if c.name == "visual2")
+    assert backup.classification is ChannelClass.REDUNDANT
+    assert backup.backup_effective_marginal <= 0.01
+
+
+def test_equal_weight_declared_backup_is_effective() -> None:
+    channels = (
+        Channel("visual", 0.5, declared_backup=True),
+        Channel("text", 0.5, declared_backup=True),
+    )
+    report = audit_case(
+        make_case(queries=make_queries(text=VISUAL), channels=channels)
+    )
+    assert report.verdict is Verdict.PASS
+    assert all(
+        c.backup_effective_marginal > 0.01 for c in report.channels
+    )
+
+
+def test_fused_below_random_baseline_fails() -> None:
+    bad = tuple((0.05, 0.15, 0.25, 0.95, 0.85, 0.75) for _ in VISUAL)
+    case = make_case(queries=make_queries(visual=bad, text=bad))
+    report = audit_case(case)
+    assert report.verdict is Verdict.FAIL
+    assert FindingKind.FUSED_BELOW_RANDOM_BASELINE in {
+        f.kind for f in report.findings
+    }
+
+
 def test_render_summary_names_every_channel() -> None:
     summary = render_summary(audit_case(make_case()))
     assert "CHANNEL name=visual class=live" in summary
