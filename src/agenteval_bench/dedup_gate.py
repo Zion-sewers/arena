@@ -24,7 +24,10 @@ Rules enforced here:
    (simulated retries and redelivery, interleaved out of order) and
    requires every aggregated score, per-task mean, and the gate
    decision to be invariant within floating-point noise. A score that
-   moves under duplication FAILs the audit.
+   moves under duplication FAILs the audit. The dedup stage emits
+   events in canonical key order, because floating-point summation
+   follows stream order: without it, redelivery reordering alone
+   would move scores in the last bits.
 4. Key conflicts are not duplicates. Two events sharing a dedup key
    but disagreeing on task or score are identity reuse, not
    redelivery: silently keeping the first would hide a producer bug
@@ -373,6 +376,11 @@ def _dedup(
                 f"recorded as task={prior.task} score={prior.score} "
                 f"and again as task={event.task} score={event.score}"
             )
+    # Canonical key order: aggregation sums in stream order, and
+    # floating-point addition is not associative, so delivery order
+    # alone would move scores in the last bits. Sorting here makes
+    # the aggregate a function of the event set, not its arrival.
+    kept.sort(key=lambda event: event.key)
     stream = DedupedStream(
         events=tuple(kept),
         input_count=len(events),
