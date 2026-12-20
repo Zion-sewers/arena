@@ -9,8 +9,8 @@ Shapley attribution proves they carry signal, so they are not
 dead); an anti-correlated text channel fails as harmful because
 ablating it improves the fused score. Synthetic fixture, disclosed
 as such; it proves the battery mechanics, not any real system's
-quality. Candidate ids run against relevance order so the
-id-ascending tie-break can never inflate a score.
+quality. Coalition value is tie-averaged expected nDCG, so
+candidate ids and input order cannot inflate a score.
 """
 
 from __future__ import annotations

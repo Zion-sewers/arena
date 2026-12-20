@@ -152,7 +152,7 @@ def test_duplicate_channels_are_redundant_not_dead() -> None:
     for channel in report.channels:
         assert channel.classification is ChannelClass.REDUNDANT
         assert channel.marginal == pytest.approx(0.0, abs=1e-12)
-        assert channel.shapley > 0.4
+        assert channel.shapley > 0.2
     # Identical channels split the Shapley credit exactly.
     assert report.channels[0].shapley == pytest.approx(
         report.channels[1].shapley
@@ -482,6 +482,111 @@ def test_json_nan_score_refused() -> None:
     text = json.dumps(_healthy_json()).replace("0.95", "NaN", 1)
     with pytest.raises(AblationError):
         case_from_json(text)
+
+
+def test_empty_baseline_is_random_ranking_expectation() -> None:
+    # Coalition value is expected nDCG under uniform tie-breaking:
+    # the empty coalition scores the random-ranking expectation,
+    # and a constant channel's solo score equals it exactly.
+    constant = tuple((0.5,) * len(IDS) for _ in VISUAL)
+    report = audit_case(make_case(queries=make_queries(text=constant)))
+    assert report.empty_ndcg == pytest.approx(0.415926, abs=1e-6)
+    text = next(c for c in report.channels if c.name == "text")
+    assert text.solo_ndcg == pytest.approx(report.empty_ndcg or 0.0)
+    assert text.shapley == pytest.approx(0.0, abs=1e-12)
+
+
+def test_renaming_candidate_ids_cannot_change_classification() -> None:
+    # Regression: with an id-order baseline, identical duplicate
+    # channels classified REDUNDANT under anti-relevance ids but
+    # DEAD under relevance-aligned ids. Tie-averaged value makes
+    # classification a function of signal only.
+    def renamed(ids: tuple[str, ...]) -> tuple[Query, ...]:
+        return tuple(
+            Query(
+                query_id=f"q{i + 1}",
+                candidates=tuple(
+                    Candidate(
+                        candidate_id=ids[pos],
+                        grade=GRADES[pos],
+                        scores=(
+                            ("text", VISUAL[i][pos]),
+                            ("visual", VISUAL[i][pos]),
+                        ),
+                    )
+                    for pos in range(len(IDS))
+                ),
+            )
+            for i in range(4)
+        )
+
+    channels = (Channel("visual", 0.5), Channel("text", 0.5))
+    anti = audit_case(
+        make_case(queries=renamed(IDS), channels=channels)
+    )
+    aligned = audit_case(
+        make_case(
+            queries=renamed(("a1", "b2", "c3", "x4", "y5", "z6")),
+            channels=channels,
+        )
+    )
+    assert [c.classification for c in anti.channels] == [
+        c.classification for c in aligned.channels
+    ]
+    assert [c.shapley for c in anti.channels] == pytest.approx(
+        [c.shapley for c in aligned.channels]
+    )
+    assert anti.empty_ndcg == pytest.approx(aligned.empty_ndcg or 0.0)
+
+
+def test_worse_than_random_duplicates_are_dead_not_backup() -> None:
+    # Regression: identical worse-than-random channels once earned
+    # positive Shapley credit against a zero id-order baseline and
+    # passed as declared backups. Against the random expectation
+    # their credit is negative and they fail as dead.
+    bad = tuple((0.05, 0.15, 0.25, 0.95, 0.85, 0.75) for _ in VISUAL)
+    channels = (
+        Channel("visual", 0.5, declared_backup=True),
+        Channel("text", 0.5, declared_backup=True),
+    )
+    case = make_case(
+        queries=make_queries(visual=bad, text=bad), channels=channels
+    )
+    report = audit_case(case)
+    assert report.verdict is Verdict.FAIL
+    assert {c.classification for c in report.channels} == {
+        ChannelClass.DEAD
+    }
+    assert all(c.shapley < 0 for c in report.channels)
+
+
+def test_overflow_magnitudes_refused_at_boundary() -> None:
+    with pytest.raises(AblationError, match="magnitude cap"):
+        Channel("visual", 1e308)
+    with pytest.raises(AblationError, match="magnitude cap"):
+        Candidate("a", 1.0, (("visual", 1e308),))
+    with pytest.raises(AblationError, match="magnitude cap"):
+        Candidate("a", 1.0, (("visual", -1e308),))
+
+
+def test_huge_json_integer_is_bad_input_not_traceback() -> None:
+    text = json.dumps(_healthy_json()).replace("0.95", "1" + "0" * 400, 1)
+    with pytest.raises(AblationError):
+        case_from_json(text)
+
+
+def test_epsilon_at_or_below_recompute_tolerance_refused() -> None:
+    with pytest.raises(AblationError, match="epsilon"):
+        make_case(epsilon=1e-12)
+    with pytest.raises(AblationError, match="epsilon"):
+        make_case(epsilon=1e-6)
+
+
+def test_unknown_subset_channel_and_control_names_refused() -> None:
+    with pytest.raises(AblationError, match="unknown channels"):
+        subset_ndcg(make_case(), frozenset({"visual", "nope"}))
+    with pytest.raises(AblationError, match="control"):
+        Channel("text\nCHANNEL name=forged", 0.4)
 
 
 def test_render_summary_names_every_channel() -> None:

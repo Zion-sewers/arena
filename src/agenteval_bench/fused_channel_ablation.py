@@ -23,7 +23,8 @@ deterministically and with no judge in the core path:
    subsets, so attribution separates three cases a leave-one-out
    number alone confuses:
    - DEAD: marginal and Shapley both at or below epsilon. The
-     channel contributes in no coalition; it is decoration.
+     channel earns no net credit in any coalition; it is
+     decoration.
    - REDUNDANT: marginal at or below epsilon but Shapley above it.
      A duplicate or backup channel: removing it alone changes
      nothing because its twin covers it, yet it carries real
@@ -33,12 +34,23 @@ deterministically and with no judge in the core path:
    - HARMFUL: marginal below minus epsilon. Removing the channel
      improves the fused score; fusion is paying to be hurt.
    Shapley values sum to fused minus empty (all channels zeroed),
-   so the attribution accounts for the whole headline number.
+   so the attribution accounts for the whole headline number
+   above the no-signal baseline.
+
+Coalition value is expected nDCG under uniform tie-breaking:
+candidates tied on fused score contribute their mean gain at each
+rank they could occupy. The empty coalition therefore scores the
+random-ranking expectation, never a candidate-id ordering, so
+renaming ids cannot change any classification, a constant channel
+has exactly zero Shapley value, and input order can never inflate
+a score. This is scoring-layer fusion over a shared recorded
+pool: a channel whose contribution is candidate generation or
+recall outside the pool is invisible here, and the ideal is built
+from pool grades, so the pool must be the pool the claim is about.
 
 Declarations are not trusted: a reported fused nDCG is recomputed
-from the scores and grades, and a mismatch fails by name. Ranking
-ties break by candidate id ascending, so input order can never
-inflate a score. Exact Shapley needs every subset, so a case is
+from the scores and grades, and a mismatch fails by name. Exact
+Shapley needs every subset, so a case is
 capped at ten channels; past that the attribution this battery
 promises is not computable exactly and the case is refused rather
 than approximated silently.
@@ -66,6 +78,13 @@ MAX_CHANNELS = 10
 MIN_QUERIES = 3
 # Same grade cap as the metric-claim gate: keeps 2**grade finite.
 MAX_GRADE = 30.0
+# Magnitude bounds keep every fused sum finite and exact enough to
+# rank: ten channels at these caps sum below 1e13, far from
+# overflow. Scores outside this are a recording or scale error,
+# refused at the boundary instead of collapsing the ranking to
+# tie order through inf or NaN.
+MAX_WEIGHT = 1e6
+MAX_ABS_SCORE = 1e6
 
 
 class AblationError(ValueError):
@@ -104,6 +123,15 @@ def _check_number(value: float, where: str) -> None:
         raise AblationError(f"{where}: {value!r} is not finite")
 
 
+def _check_name(value: str, where: str) -> None:
+    # Names are rendered into summary rows; control characters
+    # would let a name forge extra rows in the text report.
+    if not value or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise AblationError(
+            f"{where} must be non-empty with no control characters"
+        )
+
+
 @dataclass(frozen=True)
 class Channel:
     name: str
@@ -111,9 +139,14 @@ class Channel:
     declared_backup: bool = False
 
     def __post_init__(self) -> None:
-        if not self.name:
-            raise AblationError("channel name must be non-empty")
+        _check_name(self.name, "channel name")
         _check_number(self.weight, f"channel {self.name} weight")
+        if self.weight > MAX_WEIGHT:
+            raise AblationError(
+                f"channel {self.name}: weight {self.weight} exceeds "
+                f"the magnitude cap {MAX_WEIGHT:g}; rescale the "
+                "fusion weights instead of overflowing the sum"
+            )
         if self.weight < 0:
             raise AblationError(
                 f"channel {self.name}: weight {self.weight} is negative; "
@@ -130,8 +163,7 @@ class Candidate:
     scores: tuple[tuple[str, float], ...]
 
     def __post_init__(self) -> None:
-        if not self.candidate_id:
-            raise AblationError("candidate_id must be non-empty")
+        _check_name(self.candidate_id, "candidate_id")
         _check_number(self.grade, f"candidate {self.candidate_id} grade")
         if not 0.0 <= self.grade <= MAX_GRADE:
             raise AblationError(
@@ -144,9 +176,17 @@ class Candidate:
                 f"candidate {self.candidate_id}: duplicate channel score"
             )
         for name, score in self.scores:
+            _check_name(name, "score channel name")
             _check_number(
                 score, f"candidate {self.candidate_id} channel {name} score"
             )
+            if abs(score) > MAX_ABS_SCORE:
+                raise AblationError(
+                    f"candidate {self.candidate_id} channel {name}: "
+                    f"score {score} exceeds the magnitude cap "
+                    f"{MAX_ABS_SCORE:g}; normalize the channel scale "
+                    "instead of overflowing the fused sum"
+                )
 
     def score(self, channel: str) -> float:
         for name, value in self.scores:
@@ -164,8 +204,7 @@ class Query:
     candidates: tuple[Candidate, ...]
 
     def __post_init__(self) -> None:
-        if not self.query_id:
-            raise AblationError("query_id must be non-empty")
+        _check_name(self.query_id, "query_id")
         if len(self.candidates) < 2:
             raise AblationError(
                 f"query {self.query_id}: at least two candidates are "
@@ -188,16 +227,17 @@ class Case:
     reported_fused_ndcg: float | None = None
 
     def __post_init__(self) -> None:
-        if not self.name:
-            raise AblationError("case name must be non-empty")
+        _check_name(self.name, "case name")
         if isinstance(self.k, bool) or not isinstance(self.k, int) or self.k < 1:
             raise AblationError("k must be a positive integer")
         _check_number(self.epsilon, "epsilon")
-        if not 0.0 < self.epsilon < 1.0:
+        if not VALUE_TOLERANCE < self.epsilon < 1.0:
             raise AblationError(
-                f"epsilon {self.epsilon} must be in (0, 1); it is the "
-                "smallest nDCG degradation that counts as a channel "
-                "being alive"
+                f"epsilon {self.epsilon} must be in "
+                f"({VALUE_TOLERANCE:g}, 1); below the recompute "
+                "tolerance a live/dead distinction is float noise, "
+                "and epsilon is the smallest nDCG degradation that "
+                "counts as a channel being alive"
             )
         if len(self.channels) < 2:
             raise AblationError(
@@ -317,15 +357,29 @@ class Report:
 
 
 def _query_ndcg(case: Case, query: Query, active: frozenset[str]) -> float:
-    """nDCG@k of one query with only the active channels fused."""
-    weights = {c.name: c.weight for c in case.channels}
-    ranked = sorted(
-        query.candidates,
-        key=lambda cand: (
-            -sum(weights[name] * cand.score(name) for name in active),
-            cand.candidate_id,
-        ),
-    )
+    """Expected nDCG@k of one query, active channels fused.
+
+    Ties contribute their mean gain at every rank the tied group
+    could occupy under uniform tie-breaking, so the value depends
+    on channel signal only: never on candidate ids, input order,
+    or set iteration order. The fused sum runs in declared channel
+    order with math.fsum, so cancellation cannot flip a ranking
+    between processes.
+    """
+    scored: list[tuple[float, float]] = []
+    for cand in query.candidates:
+        fused = math.fsum(
+            channel.weight * cand.score(channel.name)
+            for channel in case.channels
+            if channel.name in active
+        )
+        if not math.isfinite(fused):
+            raise AblationError(
+                f"query {query.query_id} candidate "
+                f"{cand.candidate_id}: fused score is not finite"
+            )
+        scored.append((fused, math.pow(2.0, cand.grade) - 1.0))
+    scored.sort(key=lambda item: -item[0])
     ideal = sorted((c.grade for c in query.candidates), reverse=True)[: case.k]
     idcg = math.fsum(
         (math.pow(2.0, grade) - 1.0) / math.log2(rank + 1)
@@ -335,10 +389,21 @@ def _query_ndcg(case: Case, query: Query, active: frozenset[str]) -> float:
         raise AblationError(
             f"query {query.query_id}: no relevant candidate; nDCG undefined"
         )
-    dcg = math.fsum(
-        (math.pow(2.0, cand.grade) - 1.0) / math.log2(rank + 1)
-        for rank, cand in enumerate(ranked[: case.k], start=1)
-    )
+    dcg = 0.0
+    rank = 1
+    index = 0
+    while index < len(scored) and rank <= case.k:
+        end = index
+        while end < len(scored) and scored[end][0] == scored[index][0]:
+            end += 1
+        group = scored[index:end]
+        mean_gain = math.fsum(gain for _, gain in group) / len(group)
+        dcg += mean_gain * math.fsum(
+            1.0 / math.log2(r + 1)
+            for r in range(rank, min(rank + len(group), case.k + 1))
+        )
+        rank += len(group)
+        index = end
     return dcg / idcg
 
 
@@ -349,6 +414,9 @@ def subset_ndcg(case: Case, active: frozenset[str]) -> float:
     audit_case turns their presence into a named finding instead of
     silently dropping them from the mean.
     """
+    unknown = active - {c.name for c in case.channels}
+    if unknown:
+        raise AblationError(f"unknown channels in subset: {sorted(unknown)}")
     scored = [
         q for q in case.queries if any(c.grade > 0 for c in q.candidates)
     ]
@@ -525,7 +593,7 @@ def audit_case(case: Case) -> Report:
                     FindingKind.DEAD_CHANNEL,
                     f"{attribution}, dead: ablating it does not "
                     f"degrade the fused score by more than epsilon "
-                    f"and it contributes in no coalition{suffix}",
+                    f"and it earns no net credit in any coalition{suffix}",
                 )
             elif classification is ChannelClass.HARMFUL:
                 check(
@@ -588,7 +656,10 @@ def _as_str(value: object, where: str) -> str:
 def _as_number(value: object, where: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise AblationError(f"{where} must be a number")
-    return float(value)
+    try:
+        return float(value)
+    except OverflowError as exc:
+        raise AblationError(f"{where} is too large to represent") from exc
 
 
 def case_from_json(text: str) -> Case:

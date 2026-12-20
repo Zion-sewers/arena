@@ -1,9 +1,9 @@
 # Fused-channel ablation eval (arena#89)
 
 No dead channels hiding behind the fusion layer. A fused system
-merges independent channels (visual ANN plus text search, candidate
-generators plus a ranker, ensemble judges, multi-retriever RAG) in a
-weighted-sum fusion layer. When channels fuse, one channel can go
+merges independent channels (visual ANN plus text search, ensemble
+judges, multi-retriever RAG reranking) in a weighted-sum fusion
+layer over a shared candidate pool. When channels fuse, one channel can go
 dead, through a stale index, a drifted embedding space, or a
 silently broken text pipeline, and the aggregate score hides it:
 "overall nDCG dipped slightly" instead of "half the system is off".
@@ -28,8 +28,13 @@ trusted: it is recomputed from the scores and grades.
 - The dead-channel tripwire: ablating a live channel must degrade
   the fused score by more than epsilon.
 - The exact Shapley value of each channel over all channel
-  subsets. Shapley values sum to fused minus empty (all channels
-  zeroed), so the attribution accounts for the whole headline.
+  subsets. Coalition value is expected nDCG@k under uniform
+  tie-breaking, so the empty coalition (all channels zeroed)
+  scores the random-ranking expectation, never a candidate-id
+  ordering: renaming ids cannot change a classification, and a
+  constant channel has exactly zero Shapley value. Shapley values
+  sum to fused minus that no-signal baseline, so the attribution
+  accounts for the whole headline above random.
 
 ## Classification
 
@@ -75,13 +80,27 @@ prove the battery mechanics, not any real system's quality.
 
 The battery attributes the recorded scores; it cannot check that
 the scores were recorded from the live channels, that the grades
-are honest, or that weighted-sum fusion is the right fusion. A
-channel can be live on this query set and dead on traffic the set
-does not cover, so the query set carries the same burden as any
-eval set. Epsilon is declared by the case: set it from the noise
-floor of the query set, not from the answer wanted. Per-channel
-numbers feed ladder-style failure attribution (arena#79) with
-channel-level evidence instead of an aggregate dip.
+are honest, or that weighted-sum fusion is the right fusion. It
+is scoring-layer fusion over a shared recorded pool: every
+candidate needs a score from every channel, so a channel whose
+contribution is candidate generation or recall outside the pool
+is invisible here, the ideal is built from pool grades, and
+"dead" means dead for nDCG@k on this pool, not dead for recall
+below k or on tail traffic. A channel can be live on this query
+set and dead on traffic the set does not cover, so the query set
+carries the same burden as any eval set. Classification gates on
+mean marginal and mean Shapley; per-query marginals and
+helped/hurt counts are reported beside them, and a channel that
+helps half the queries and hurts half needs those rows read, not
+just the verdict. One declared k is gated; check the operating
+cutoff, not a flattering one. Epsilon is declared by the case:
+set it from the noise floor of the query set, not from the answer
+wanted. Channel score scales are taken as recorded; unnormalized
+scales make marginals reflect units as well as signal, so
+normalize upstream or read weight times scale beside the
+attribution. Per-channel numbers feed ladder-style failure
+attribution (arena#79) with channel-level evidence instead of an
+aggregate dip.
 
 Evidence level: adaptation. The two-channel plus fusion shape is
 the standard serving architecture; the dead-channel failure mode
