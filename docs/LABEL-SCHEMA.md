@@ -30,7 +30,9 @@ before any model-side remediation.
    (merge, split, or clarify labels) with a measured rerun target:
    pooled confusion for the pair must fall to at most
    `rerun_target_fraction` of its baseline count, checked by
-   `verify_rerun`. Model fault routes to prompt tuning or
+   `verify_rerun`, which also requires comparable rerun volume
+   (baseline pair total) so the target cannot be met by shrinking
+   the eval. Model fault routes to prompt tuning or
    fine-tuning. Model-side remediation is blocked while a schema
    fault (or an unclassified cluster) is open on the same pair;
    `check_remediation` enforces the block.
