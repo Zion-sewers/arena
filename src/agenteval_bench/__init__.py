@@ -563,14 +563,13 @@ from agenteval_bench.metric_claim_alignment import (
 from agenteval_bench.metric_claim_alignment import (
     Report as MetricClaimReport,
 )
-from agenteval_bench.metric_claim_alignment import ReportedMetric
+from agenteval_bench.metric_claim_alignment import ReportedMetric, audit_scorecard
 from agenteval_bench.metric_claim_alignment import (
     Scorecard as MetricScorecard,
 )
 from agenteval_bench.metric_claim_alignment import (
     Verdict as MetricClaimVerdict,
 )
-from agenteval_bench.metric_claim_alignment import audit_scorecard
 from agenteval_bench.metric_claim_alignment import (
     case_from_json as metric_claim_case_from_json,
 )
@@ -904,6 +903,7 @@ __all__ = [
     "AgreementFalsePassReport",
     "AgreementGatePolicy",
     "AgreementNotGateableError",
+    "AlignmentMetricName",
     "AllocationReport",
     "ArgType",
     "ArgumentSpec",
@@ -1159,7 +1159,7 @@ __all__ = [
     "MemoryDecision",
     "MemoryReport",
     "MemoryVerdict",
-    "AlignmentMetricName",
+    "MetricAssumption",
     "MetricClaim",
     "MetricClaimAlignmentError",
     "MetricClaimFinding",
@@ -1167,11 +1167,9 @@ __all__ = [
     "MetricClaimQuery",
     "MetricClaimReport",
     "MetricClaimVerdict",
+    "MetricKind",
     "MetricRelevanceKind",
     "MetricScorecard",
-    "ReportedMetric",
-    "MetricAssumption",
-    "MetricKind",
     "MetricSignal",
     "MetricSpec",
     "MetricValidity",
@@ -1239,6 +1237,7 @@ __all__ = [
     "RemediationRequest",
     "ReportClaim",
     "ReportStatus",
+    "ReportedMetric",
     "RequiredResponse",
     "RerunRequirement",
     "RerunResult",
@@ -1396,6 +1395,7 @@ __all__ = [
     "audit_measured",
     "audit_report",
     "audit_run",
+    "audit_scorecard",
     "audit_token_drop_case",
     "batch_from_json",
     "battery_digest",
@@ -1431,6 +1431,7 @@ __all__ = [
     "compare_ladders",
     "compare_reports",
     "compare_to_fixture",
+    "compute_alignment_metric",
     "config_fingerprint",
     "confirm_case",
     "content_hash",
@@ -1514,10 +1515,7 @@ __all__ = [
     "measure_description_bits",
     "memory_case_from_dict",
     "memory_case_from_json",
-    "audit_scorecard",
-    "compute_alignment_metric",
     "metric_claim_case_from_json",
-    "render_metric_claim_summary",
     "normalize_tokens",
     "normalize_trace",
     "normalized_similarity",
@@ -1551,6 +1549,7 @@ __all__ = [
     "render_final_state_summary",
     "render_label_schema_summary",
     "render_ladder_summary",
+    "render_metric_claim_summary",
     "render_positional_summary",
     "render_ranked",
     "render_report_summary",
