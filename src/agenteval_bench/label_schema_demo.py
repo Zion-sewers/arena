@@ -96,7 +96,8 @@ def main() -> None:
     rerun = verify_rerun(
         requirement,
         (
-            ConfusionObservation("TOTAL_PRICE", "TOTAL_PRICE", 100),
+            ConfusionObservation("TOTAL_PRICE", "TOTAL_PRICE", 180),
+            ConfusionObservation("PAYABLE_AMOUNT", "PAYABLE_AMOUNT", 20),
             ConfusionObservation("TOTAL_PRICE", "PAYABLE_AMOUNT", 6),
             ConfusionObservation("PAYABLE_AMOUNT", "TOTAL_PRICE", 4),
         ),
