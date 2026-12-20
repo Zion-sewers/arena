@@ -1,36 +1,54 @@
 """Bounded fan-out gate and runner (arena#90).
 
 Every parallel fan-out point in an eval harness declares an explicit
-ceiling, the resource axis that bounds it, and a rationale, before any
-case runs. Judge-call fan-out (bound by API rate limits and cost) and
-compute fan-out (bound by CPU and memory) carry separate ceilings with
-separate rationales: one global ceiling cannot serve both, and the
-config schema has no global-ceiling shape to hide in.
+ceiling, the resource axis that bounds it, its scope, and a rationale,
+before any case runs. Judge-call fan-out (bound by API rate limits
+and cost) and compute fan-out (bound by CPU and memory) carry separate
+ceilings with separate rationales: one global ceiling cannot serve
+both, and the config schema has no global-ceiling shape to hide in.
+
+Scope is explicit because it decides what a ceiling means. A GLOBAL
+ceiling caps concurrent work at that point across the whole run: 4
+concurrent judge calls per provider key stays 4 no matter how many
+case workers ask. A PER_PARENT ceiling caps each parent worker's
+fan-out, so it multiplies: 8 case workers each spawning 4 judge calls
+is 32 judge calls, and the audit prices that product into the total.
 
 Declarations are not trusted as prose. ``audit_plan`` checks them
-deterministically, including the multiplicative worst case of nested
-fan-out (8 case workers each spawning 4 judge calls is 40 workers in
-flight, not 12), against a declared total ceiling. ``run_bounded``
-refuses to run a plan that fails the audit, then executes through a
-pool sized exactly at the declared ceiling and measures peak in-flight
-work, so a 10x case count cannot grow the worker count.
+deterministically against a declared total ceiling.
+``audit_source_tree`` ties declarations to reality: every executor
+construction in the source tree must carry a ``# fanout: <point>``
+marker naming a declared point (or be this runner itself), so an
+undeclared fan-out site fails the gate instead of staying invisible.
+``FanoutRuntime`` enforces ceilings at runtime with shared semaphores
+per global point plus one for the total, refuses a failing plan
+before any item runs, and submits work in a bounded window so queued
+futures do not grow with case count. A 10x case count cannot grow
+the worker count anywhere: not at one point, not nested, not under
+concurrent invocation of the same point.
 
 Mechanism source: Fluent Python 2e, ch.20 "Concurrent Executors"
 (established: the stdlib default ``min(32, os.cpu_count() + 4)`` and
-its stated rationale; adaptation: the declaration schema, the
-judge/compute separation, and the nested-product total are this
+its stated rationale; adaptation: the declaration schema, scope
+semantics, judge/compute separation, and discovery audit are this
 harness's own). Synthetic fixtures prove the gate mechanics; they do
 not prove any real provider's rate limit.
 """
 
 from __future__ import annotations
 
+import ast
+import contextvars
+import io
 import json
 import threading
+import tokenize
+from collections import deque
 from collections.abc import Callable, Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Generic, TypeVar
 
 T = TypeVar("T")
@@ -57,6 +75,18 @@ class BoundAxis(Enum):
     MEMORY = "memory"
 
 
+class CeilingScope(Enum):
+    """What a ceiling caps.
+
+    GLOBAL: concurrent work at the point across the whole run.
+    PER_PARENT: fan-out per parent worker; multiplies under nesting
+    and is priced as a product in the worst case.
+    """
+
+    GLOBAL = "global"
+    PER_PARENT = "per_parent"
+
+
 # The axis must match the resource the kind actually consumes. A judge
 # call bounded "by CPU" is a rationale that cannot be true, and a
 # compute point bounded "by rate limit" hides the real constraint.
@@ -71,10 +101,10 @@ _ALLOWED_AXES: dict[FanoutKind, frozenset[BoundAxis]] = {
     ),
 }
 
-# Kinds that must be accounted for in every plan, either declared as a
-# fan-out point or declared absent with a rationale. Silence about
-# judge calls is how an unbounded judge fan-out ships.
-_REQUIRED_KINDS: tuple[FanoutKind, ...] = (FanoutKind.JUDGE_CALL, FanoutKind.COMPUTE)
+# Every kind must be accounted for in every plan, either declared as a
+# fan-out point or declared absent with a rationale. Silence about a
+# kind is how an unbounded fan-out ships.
+_REQUIRED_KINDS: tuple[FanoutKind, ...] = tuple(FanoutKind)
 
 
 class Verdict(Enum):
@@ -94,6 +124,18 @@ class FindingKind(Enum):
     UNKNOWN_PARENT = "unknown_parent"
     PARENT_CYCLE = "parent_cycle"
     TOTAL_EXCEEDED = "total_exceeded"
+    UNDECLARED_FANOUT_SITE = "undeclared_fanout_site"
+    UNBOUNDED_EXECUTOR_SITE = "unbounded_executor_site"
+
+
+def _check_ceiling_type(value: object, what: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise BoundedFanoutError(f"{what} must be an integer ceiling")
+
+
+def _check_text_type(value: object, what: str) -> None:
+    if not isinstance(value, str):
+        raise BoundedFanoutError(f"{what} must be a string")
 
 
 @dataclass(frozen=True)
@@ -106,22 +148,42 @@ class FanoutPoint:
     rationale: str
     bound_axis: BoundAxis
     parent: str | None = None
+    scope: CeilingScope = CeilingScope.GLOBAL
+
+    def __post_init__(self) -> None:
+        _check_text_type(self.name, "point name")
+        _check_ceiling_type(self.ceiling, f"ceiling of {self.name!r}")
+        _check_text_type(self.rationale, f"rationale of {self.name!r}")
+        if not isinstance(self.kind, FanoutKind):
+            raise BoundedFanoutError(f"kind of {self.name!r} must be a FanoutKind")
+        if not isinstance(self.bound_axis, BoundAxis):
+            raise BoundedFanoutError(f"bound_axis of {self.name!r} must be a BoundAxis")
+        if not isinstance(self.scope, CeilingScope):
+            raise BoundedFanoutError(f"scope of {self.name!r} must be a CeilingScope")
+        if self.parent is not None:
+            _check_text_type(self.parent, f"parent of {self.name!r}")
 
 
 @dataclass(frozen=True)
 class AbsentKind:
-    """Explicit declaration that a required kind does not fan out here."""
+    """Explicit declaration that a kind does not fan out here."""
 
     kind: FanoutKind
     rationale: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, FanoutKind):
+            raise BoundedFanoutError("absent kind must be a FanoutKind")
+        _check_text_type(self.rationale, "absent-kind rationale")
 
 
 @dataclass(frozen=True)
 class FanoutPlan:
     """All fan-out points of one harness run, plus a total ceiling.
 
-    ``total_ceiling`` bounds the worst-case nested product, so raising
-    one point's ceiling forces a conscious decision about the total.
+    ``total_ceiling`` bounds the worst-case in-flight worker count
+    with per-parent products priced in, so raising one point's
+    ceiling forces a conscious decision about the total.
     """
 
     name: str
@@ -129,6 +191,11 @@ class FanoutPlan:
     total_ceiling: int
     total_rationale: str
     absent: tuple[AbsentKind, ...] = ()
+
+    def __post_init__(self) -> None:
+        _check_text_type(self.name, "plan name")
+        _check_ceiling_type(self.total_ceiling, "total ceiling")
+        _check_text_type(self.total_rationale, "total rationale")
 
 
 @dataclass(frozen=True)
@@ -153,6 +220,7 @@ class RunResult(Generic[R]):
 
     point_name: str
     ceiling: int
+    scope: CeilingScope
     items: int
     peak_inflight: int
     distinct_workers: int
@@ -170,55 +238,38 @@ def _normalized(rationale: str) -> str:
 def _worst_case(points: Sequence[FanoutPoint]) -> int | None:
     """Worst-case workers in flight across the nesting forest.
 
-    A point contributes ``ceiling * (1 + sum(child worst cases))``:
-    each of its workers may spawn a full child fan-out. Returns None
-    when the parent structure is broken (unknown parent or cycle) or
-    a ceiling is invalid, since no honest number exists then.
+    A global point contributes its ceiling once. A per-parent point
+    contributes ``parent_workers * ceiling``. The total is the sum
+    over points, since roots and phases may overlap. Iterative, so
+    adversarially deep parent chains return a number or None, never
+    a RecursionError. None when the structure is broken (duplicate
+    name, invalid ceiling, unknown parent, cycle).
     """
     by_name: dict[str, FanoutPoint] = {}
     for point in points:
         if point.name in by_name or point.ceiling < 1:
             return None
         by_name[point.name] = point
-    children: dict[str, list[str]] = {name: [] for name in by_name}
-    roots: list[str] = []
     for point in points:
-        if point.parent is None:
-            roots.append(point.name)
-        elif point.parent in by_name:
-            children[point.parent].append(point.name)
-        else:
+        if point.parent is not None and point.parent not in by_name:
             return None
 
-    memo: dict[str, int] = {}
-    visiting: set[str] = set()
-
-    def total(name: str) -> int | None:
-        if name in memo:
-            return memo[name]
-        if name in visiting:
-            return None
-        visiting.add(name)
-        child_sum = 0
-        for child in children[name]:
-            child_total = total(child)
-            if child_total is None:
-                return None
-            child_sum += child_total
-        visiting.discard(name)
-        memo[name] = by_name[name].ceiling * (1 + child_sum)
-        return memo[name]
-
-    worst = 0
-    for root in roots:
-        root_total = total(root)
-        if root_total is None:
-            return None
-        worst += root_total
-    # A cycle detached from every root leaves points unvisited.
-    if len(memo) != len(by_name):
-        return None
-    return worst
+    workers: dict[str, int] = {}
+    remaining = dict(by_name)
+    while remaining:
+        progressed = False
+        for name, point in list(remaining.items()):
+            if point.parent is not None and point.parent not in workers:
+                continue
+            if point.scope is CeilingScope.GLOBAL or point.parent is None:
+                workers[name] = point.ceiling
+            else:
+                workers[name] = workers[point.parent] * point.ceiling
+            del remaining[name]
+            progressed = True
+        if not progressed:
+            return None  # parent cycle
+    return sum(workers.values())
 
 
 def audit_plan(plan: FanoutPlan) -> FanoutReport:
@@ -235,6 +286,7 @@ def audit_plan(plan: FanoutPlan) -> FanoutReport:
             )
         )
 
+    names = {p.name for p in plan.points}
     seen: set[str] = set()
     for point in plan.points:
         if point.name in seen:
@@ -272,9 +324,7 @@ def audit_plan(plan: FanoutPlan) -> FanoutReport:
                     f"{point.bound_axis.value}; allowed axes: {allowed}",
                 )
             )
-        if point.parent is not None and point.parent not in {
-            p.name for p in plan.points
-        }:
+        if point.parent is not None and point.parent not in names:
             findings.append(
                 Finding(
                     FindingKind.UNKNOWN_PARENT,
@@ -355,12 +405,9 @@ def audit_plan(plan: FanoutPlan) -> FanoutReport:
         )
 
     worst = _worst_case(plan.points) if plan.points else None
-    names = {p.name for p in plan.points}
     has_unknown_parent = any(
         p.parent is not None and p.parent not in names for p in plan.points
     )
-    # Structure broken for a reason not already named means a cycle
-    # (duplicates and invalid ceilings are named above).
     unnamed_break = not any(
         f.kind in (FindingKind.DUPLICATE_POINT, FindingKind.INVALID_CEILING)
         for f in findings
@@ -378,7 +425,7 @@ def audit_plan(plan: FanoutPlan) -> FanoutReport:
             Finding(
                 FindingKind.TOTAL_EXCEEDED,
                 plan.name,
-                f"worst-case nested fan-out is {worst} workers in flight, "
+                f"worst-case fan-out is {worst} workers in flight, "
                 f"above the declared total ceiling {plan.total_ceiling}",
             )
         )
@@ -404,59 +451,270 @@ def require_bounded(plan: FanoutPlan) -> FanoutReport:
     return report
 
 
+# --- Discovery: tie declarations to actual executor sites ---------------
+# Every ThreadPoolExecutor / ProcessPoolExecutor construction in the
+# source tree must be declared. A site declares itself with a comment
+# on its own line or within three lines above:
+#   # fanout: <point-name>     (must name a point in the plan)
+#   # fanout-runner            (this module's audited runner only)
+# Anything else is an undeclared fan-out, and a site without an
+# explicit max_workers is unbounded by construction.
+
+_EXECUTOR_NAMES = frozenset({"ThreadPoolExecutor", "ProcessPoolExecutor"})
+
+
+@dataclass(frozen=True)
+class ExecutorSite:
+    path: str
+    line: int
+    executor: str
+    marker: str | None  # declared point name, "fanout-runner", or None
+    bounded: bool  # explicit max_workers present and not None
+
+
+def _comment_markers(source: str) -> dict[int, str]:
+    markers: dict[int, str] = {}
+    try:
+        tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        for tok in tokens:
+            if tok.type != tokenize.COMMENT:
+                continue
+            text = tok.string.lstrip("#").strip()
+            if text.startswith("fanout:"):
+                markers[tok.start[0]] = text[len("fanout:") :].strip()
+            elif text.startswith("fanout-runner"):
+                markers[tok.start[0]] = "fanout-runner"
+    except (tokenize.TokenError, SyntaxError, IndentationError):
+        return markers
+    return markers
+
+
+def find_executor_sites(root: Path) -> tuple[ExecutorSite, ...]:
+    """Find every executor construction under ``root`` via AST."""
+    sites: list[ExecutorSite] = []
+    for path in sorted(root.rglob("*.py")):
+        try:
+            source = path.read_text(encoding="utf-8")
+            tree = ast.parse(source)
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            continue
+        markers = _comment_markers(source)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name):
+                executor = func.id
+            elif isinstance(func, ast.Attribute):
+                executor = func.attr
+            else:
+                continue
+            if executor not in _EXECUTOR_NAMES:
+                continue
+            bounded = any(
+                kw.arg == "max_workers"
+                and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+                for kw in node.keywords
+            )
+            marker = next(
+                (markers[line] for line in range(node.lineno, node.lineno - 4, -1)
+                 if line in markers),
+                None,
+            )
+            sites.append(
+                ExecutorSite(
+                    path=str(path),
+                    line=node.lineno,
+                    executor=executor,
+                    marker=marker,
+                    bounded=bounded,
+                )
+            )
+    return tuple(sites)
+
+
+def audit_source_tree(plan: FanoutPlan, root: Path) -> tuple[Finding, ...]:
+    """Fail on any executor site the plan does not declare."""
+    declared = {p.name for p in plan.points}
+    findings: list[Finding] = []
+    for site in find_executor_sites(root):
+        subject = f"{site.path}:{site.line}"
+        if not site.bounded:
+            findings.append(
+                Finding(
+                    FindingKind.UNBOUNDED_EXECUTOR_SITE,
+                    subject,
+                    f"{site.executor} constructed without an explicit "
+                    "max_workers ceiling",
+                )
+            )
+        if site.marker is None:
+            findings.append(
+                Finding(
+                    FindingKind.UNDECLARED_FANOUT_SITE,
+                    subject,
+                    f"{site.executor} site carries no '# fanout: <point>' "
+                    "marker naming a declared fan-out point",
+                )
+            )
+        elif site.marker != "fanout-runner" and site.marker not in declared:
+            findings.append(
+                Finding(
+                    FindingKind.UNDECLARED_FANOUT_SITE,
+                    subject,
+                    f"fan-out marker names {site.marker!r}, which the plan "
+                    "does not declare",
+                )
+            )
+    return tuple(findings)
+
+
+# --- Runtime enforcement -------------------------------------------------
+# One FanoutRuntime per harness run. Global points share one semaphore
+# across every invocation, nested or concurrent, so the ceiling is a
+# run-wide cap and not a per-call pool size. The total ceiling has
+# its own semaphore across all points. Per-parent points get a fresh
+# pool per invocation, which is their declared semantics; the total
+# semaphore still bounds the sum.
+
+_active_points: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
+    "bounded_fanout_active", default=frozenset()
+)
+
+
+class FanoutRuntime:
+    """Enforces one audited plan across a whole harness run."""
+
+    def __init__(self, plan: FanoutPlan) -> None:
+        require_bounded(plan)
+        self._plan = plan
+        self._points = {p.name: p for p in plan.points}
+        self._semaphores = {
+            p.name: threading.Semaphore(p.ceiling)
+            for p in plan.points
+            if p.scope is CeilingScope.GLOBAL
+        }
+        self._total = threading.Semaphore(plan.total_ceiling)
+        self._lock = threading.Lock()
+        self._inflight: dict[str, int] = {p.name: 0 for p in plan.points}
+        self._peak: dict[str, int] = {p.name: 0 for p in plan.points}
+        self._total_inflight = 0
+        self._total_peak = 0
+
+    @property
+    def plan(self) -> FanoutPlan:
+        return self._plan
+
+    def peak_inflight(self, point_name: str) -> int:
+        """Highest measured concurrent work at a point so far."""
+        with self._lock:
+            return self._peak[point_name]
+
+    @property
+    def total_peak_inflight(self) -> int:
+        with self._lock:
+            return self._total_peak
+
+    def run(
+        self, point_name: str, items: Iterable[T], fn: Callable[[T], R]
+    ) -> RunResult[R]:
+        """Run ``fn`` over ``items`` under the point's declared ceiling.
+
+        Items are consumed lazily and at most ``2 * ceiling`` futures
+        are outstanding, so queued work does not grow with case
+        count. Results keep input order. On the first exception in
+        input order, not-yet-started work is cancelled and the
+        exception propagates. Re-entering the same point from inside
+        its own work raises instead of deadlocking on its semaphore.
+        """
+        point = self._points.get(point_name)
+        if point is None:
+            raise BoundedFanoutError(
+                f"fan-out point {point_name!r} is not declared in plan "
+                f"{self._plan.name!r}"
+            )
+        if point_name in _active_points.get():
+            raise BoundedFanoutError(
+                f"fan-out point {point_name!r} re-entered from inside its "
+                "own work; declare a separate nested point instead"
+            )
+        semaphore = self._semaphores.get(point_name)
+        workers: set[int] = set()
+        workers_lock = threading.Lock()
+        count = 0
+
+        def wrapped(item: T) -> R:
+            if semaphore is not None:
+                semaphore.acquire()
+            self._total.acquire()
+            with self._lock:
+                self._inflight[point_name] += 1
+                self._peak[point_name] = max(
+                    self._peak[point_name], self._inflight[point_name]
+                )
+                self._total_inflight += 1
+                self._total_peak = max(self._total_peak, self._total_inflight)
+            with workers_lock:
+                workers.add(threading.get_ident())
+            token = _active_points.set(_active_points.get() | {point_name})
+            try:
+                return fn(item)
+            finally:
+                _active_points.reset(token)
+                with self._lock:
+                    self._inflight[point_name] -= 1
+                    self._total_inflight -= 1
+                self._total.release()
+                if semaphore is not None:
+                    semaphore.release()
+
+        window = max(1, 2 * point.ceiling)
+        results: list[R] = []
+        pending: deque[Future[R]] = deque()
+        # fanout-runner: max_workers is the declared point ceiling,
+        # and the plan was audited before any item ran.
+        with ThreadPoolExecutor(
+            max_workers=point.ceiling,
+            thread_name_prefix=f"bounded-{point.name}",
+        ) as pool:
+            try:
+                for item in items:
+                    count += 1
+                    ctx = contextvars.copy_context()
+                    pending.append(pool.submit(ctx.run, wrapped, item))
+                    if len(pending) >= window:
+                        results.append(pending.popleft().result())
+                while pending:
+                    results.append(pending.popleft().result())
+            except BaseException:
+                for future in pending:
+                    future.cancel()
+                raise
+
+        return RunResult(
+            point_name=point.name,
+            ceiling=point.ceiling,
+            scope=point.scope,
+            items=count,
+            peak_inflight=self.peak_inflight(point_name),
+            distinct_workers=len(workers),
+            results=tuple(results),
+        )
+
+
 def run_bounded(
     plan: FanoutPlan,
     point_name: str,
     items: Iterable[T],
     fn: Callable[[T], R],
 ) -> RunResult[R]:
-    """Run ``fn`` over ``items`` under the point's declared ceiling.
+    """Single-invocation convenience over ``FanoutRuntime``.
 
-    The plan is audited first; a failing plan runs zero items. The
-    pool is sized exactly at the ceiling regardless of item count, so
-    injecting 10x cases cannot grow the worker count. Results keep
-    input order; the first exception in input order propagates.
+    Global ceilings are enforced across invocations only when the
+    invocations share one runtime; nested or concurrent fan-out must
+    use ``FanoutRuntime`` directly so the semaphore is shared.
     """
-    require_bounded(plan)
-    point = next((p for p in plan.points if p.name == point_name), None)
-    if point is None:
-        raise BoundedFanoutError(
-            f"fan-out point {point_name!r} is not declared in plan {plan.name!r}"
-        )
-    materialized = list(items)
-
-    lock = threading.Lock()
-    inflight = 0
-    peak = 0
-    workers: set[int] = set()
-
-    def wrapped(item: T) -> R:
-        nonlocal inflight, peak
-        with lock:
-            inflight += 1
-            peak = max(peak, inflight)
-            workers.add(threading.get_ident())
-        try:
-            return fn(item)
-        finally:
-            with lock:
-                inflight -= 1
-
-    with ThreadPoolExecutor(
-        max_workers=point.ceiling,
-        thread_name_prefix=f"bounded-{point.name}",
-    ) as pool:
-        futures = [pool.submit(wrapped, item) for item in materialized]
-        results: tuple[R, ...] = tuple(f.result() for f in futures)
-
-    return RunResult(
-        point_name=point.name,
-        ceiling=point.ceiling,
-        items=len(materialized),
-        peak_inflight=peak,
-        distinct_workers=len(workers),
-        results=results,
-    )
+    return FanoutRuntime(plan).run(point_name, items, fn)
 
 
 def render_summary(report: FanoutReport) -> str:
@@ -481,7 +739,7 @@ def render_summary(report: FanoutReport) -> str:
 
 _PLAN_KEYS = frozenset({"name", "total_ceiling", "total_rationale", "points", "absent"})
 _POINT_REQUIRED = frozenset({"name", "kind", "ceiling", "rationale", "bound_axis"})
-_POINT_KEYS = _POINT_REQUIRED | {"parent"}
+_POINT_KEYS = _POINT_REQUIRED | {"parent", "scope"}
 _ABSENT_KEYS = frozenset({"kind", "rationale"})
 
 
@@ -511,27 +769,17 @@ def _as_str(value: object, what: str) -> str:
 
 
 def _as_ceiling(value: object, what: str) -> int:
-    # bool is an int subclass; True is not a ceiling declaration.
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise BoundedFanoutError(f"{what} must be an integer ceiling")
+    _check_ceiling_type(value, what)
+    assert isinstance(value, int)
     return value
 
 
-def _as_kind(value: object, what: str) -> FanoutKind:
+def _as_enum(value: object, what: str, enum: type[Enum]) -> Enum:
     text = _as_str(value, what)
     try:
-        return FanoutKind(text)
+        return enum(text)
     except ValueError:
-        allowed = ", ".join(k.value for k in FanoutKind)
-        raise BoundedFanoutError(f"{what} {text!r} is not one of: {allowed}") from None
-
-
-def _as_axis(value: object, what: str) -> BoundAxis:
-    text = _as_str(value, what)
-    try:
-        return BoundAxis(text)
-    except ValueError:
-        allowed = ", ".join(a.value for a in BoundAxis)
+        allowed = ", ".join(str(member.value) for member in enum)
         raise BoundedFanoutError(f"{what} {text!r} is not one of: {allowed}") from None
 
 
@@ -576,16 +824,27 @@ def plan_from_json(text: str) -> FanoutPlan:
         obj = _as_object(raw_point, what)
         _check_keys(obj, _POINT_KEYS, _POINT_REQUIRED, what)
         parent_raw = obj.get("parent")
+        kind = _as_enum(obj["kind"], f"{what}.kind", FanoutKind)
+        axis = _as_enum(obj["bound_axis"], f"{what}.bound_axis", BoundAxis)
+        scope = (
+            _as_enum(obj["scope"], f"{what}.scope", CeilingScope)
+            if "scope" in obj
+            else CeilingScope.GLOBAL
+        )
+        assert isinstance(kind, FanoutKind)
+        assert isinstance(axis, BoundAxis)
+        assert isinstance(scope, CeilingScope)
         points.append(
             FanoutPoint(
                 name=_as_str(obj["name"], f"{what}.name"),
-                kind=_as_kind(obj["kind"], f"{what}.kind"),
+                kind=kind,
                 ceiling=_as_ceiling(obj["ceiling"], f"{what}.ceiling"),
                 rationale=_as_str(obj["rationale"], f"{what}.rationale"),
-                bound_axis=_as_axis(obj["bound_axis"], f"{what}.bound_axis"),
+                bound_axis=axis,
                 parent=None
                 if parent_raw is None
                 else _as_str(parent_raw, f"{what}.parent"),
+                scope=scope,
             )
         )
 
@@ -597,9 +856,11 @@ def plan_from_json(text: str) -> FanoutPlan:
         what = f"absent[{index}]"
         obj = _as_object(raw_entry, what)
         _check_keys(obj, _ABSENT_KEYS, _ABSENT_KEYS, what)
+        kind = _as_enum(obj["kind"], f"{what}.kind", FanoutKind)
+        assert isinstance(kind, FanoutKind)
         absent.append(
             AbsentKind(
-                kind=_as_kind(obj["kind"], f"{what}.kind"),
+                kind=kind,
                 rationale=_as_str(obj["rationale"], f"{what}.rationale"),
             )
         )

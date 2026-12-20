@@ -18,5 +18,9 @@ jobs:
         run: python -m pytest tests/test_bounded_fanout.py -q
       - name: Bounded fan-out demo (honest pass; missing/shared rationale, axis mismatch, silent judge kind, nested total fail; 10x cases, same workers)
         run: PYTHONPATH=src python -m agenteval_bench.bounded_fanout_demo
-      - name: Bounded fan-out CLI (recorded plan passes the pre-run gate)
-        run: PYTHONPATH=src python -m agenteval_bench.bounded_fanout_cli --plan examples/bounded-fanout-plan.json
+      - name: Bounded fan-out CLI (recorded plan passes; every executor site in src declared)
+        run: PYTHONPATH=src python -m agenteval_bench.bounded_fanout_cli --plan examples/bounded-fanout-plan.json --source-root src
+      - name: Type check (mypy strict on the new modules)
+        run: |
+          uv pip install mypy --system
+          mypy --strict src/agenteval_bench/bounded_fanout.py src/agenteval_bench/bounded_fanout_demo.py src/agenteval_bench/bounded_fanout_cli.py

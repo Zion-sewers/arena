@@ -1,29 +1,41 @@
 {
-    "name": "recorded-eval-harness",
-    "points": [
-        {
-            "bound_axis": "cpu",
-            "ceiling": 8,
-            "kind": "compute",
-            "name": "case-dispatch",
-            "rationale": "scoring is CPU bound; 8 workers saturate the runner cores"
-        },
-        {
-            "bound_axis": "rate_limit",
-            "ceiling": 4,
-            "kind": "judge_call",
-            "name": "judge-calls",
-            "parent": "case-dispatch",
-            "rationale": "provider rate limit allows 4 concurrent judge calls per key"
-        },
-        {
-            "bound_axis": "memory",
-            "ceiling": 2,
-            "kind": "artifact_generation",
-            "name": "artifact-generation",
-            "rationale": "artifact rendering holds large payloads in memory per worker"
-        }
-    ],
-    "total_ceiling": 48,
-    "total_rationale": "runner memory holds 48 worker stacks plus case payloads"
+  "name": "recorded-eval-harness",
+  "total_ceiling": 24,
+  "total_rationale": "runner memory holds 24 worker stacks plus case payloads",
+  "points": [
+    {
+      "name": "case-dispatch",
+      "kind": "case_dispatch",
+      "ceiling": 8,
+      "rationale": "dispatch is CPU bound; 8 workers saturate the runner cores",
+      "bound_axis": "cpu",
+      "scope": "global"
+    },
+    {
+      "name": "judge-calls",
+      "kind": "judge_call",
+      "ceiling": 4,
+      "rationale": "provider rate limit allows 4 concurrent judge calls per key",
+      "bound_axis": "rate_limit",
+      "parent": "case-dispatch",
+      "scope": "global"
+    },
+    {
+      "name": "scoring",
+      "kind": "compute",
+      "ceiling": 4,
+      "rationale": "scoring kernels are CPU bound and share cores with dispatch",
+      "bound_axis": "cpu",
+      "parent": "case-dispatch",
+      "scope": "global"
+    },
+    {
+      "name": "artifact-generation",
+      "kind": "artifact_generation",
+      "ceiling": 2,
+      "rationale": "artifact rendering holds large payloads in memory per worker",
+      "bound_axis": "memory",
+      "scope": "global"
+    }
+  ]
 }

@@ -2,13 +2,15 @@
 
 Acceptance: every fan-out point declares ceiling + rationale + bound
 axis and a deterministic check rejects missing declarations before any
-case runs; 10x case count does not increase worker count; judge-call
-and compute fan-out carry separate ceilings with separate rationales.
+case runs; 10x case count does not increase worker count anywhere
+(flat, nested, or concurrent invocation); judge-call and compute
+fan-out carry separate ceilings with separate rationales.
 """
 
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -21,12 +23,15 @@ from agenteval_bench.bounded_fanout import (
     AbsentKind,
     BoundAxis,
     BoundedFanoutError,
+    CeilingScope,
     FanoutKind,
     FanoutPlan,
     FanoutPoint,
+    FanoutRuntime,
     FindingKind,
     Verdict,
     audit_plan,
+    audit_source_tree,
     plan_from_json,
     render_summary,
     require_bounded,
@@ -34,8 +39,13 @@ from agenteval_bench.bounded_fanout import (
 )
 
 JUDGE_RATIONALE = "provider rate limit allows 4 concurrent judge calls per key"
-COMPUTE_RATIONALE = "scoring is CPU bound; 8 workers saturate the runner cores"
-TOTAL_RATIONALE = "runner memory holds 48 worker stacks plus case payloads"
+COMPUTE_RATIONALE = "scoring kernels are CPU bound and share cores with dispatch"
+DISPATCH_RATIONALE = "dispatch is CPU bound; 8 workers saturate the runner cores"
+TOTAL_RATIONALE = "runner memory holds 24 worker stacks plus case payloads"
+ABSENT_ARTIFACT = AbsentKind(
+    FanoutKind.ARTIFACT_GENERATION,
+    "this suite writes no generated artifacts during the run",
+)
 
 
 def honest_plan() -> FanoutPlan:
@@ -43,7 +53,11 @@ def honest_plan() -> FanoutPlan:
         name="honest",
         points=(
             FanoutPoint(
-                "case-dispatch", FanoutKind.COMPUTE, 8, COMPUTE_RATIONALE, BoundAxis.CPU
+                "case-dispatch",
+                FanoutKind.CASE_DISPATCH,
+                8,
+                DISPATCH_RATIONALE,
+                BoundAxis.CPU,
             ),
             FanoutPoint(
                 "judge-calls",
@@ -52,10 +66,20 @@ def honest_plan() -> FanoutPlan:
                 JUDGE_RATIONALE,
                 BoundAxis.RATE_LIMIT,
                 parent="case-dispatch",
+                scope=CeilingScope.GLOBAL,
+            ),
+            FanoutPoint(
+                "scoring",
+                FanoutKind.COMPUTE,
+                4,
+                COMPUTE_RATIONALE,
+                BoundAxis.CPU,
+                parent="case-dispatch",
             ),
         ),
-        total_ceiling=48,
+        total_ceiling=24,
         total_rationale=TOTAL_RATIONALE,
+        absent=(ABSENT_ARTIFACT,),
     )
 
 
@@ -63,18 +87,35 @@ def kinds(plan: FanoutPlan) -> set[FindingKind]:
     return {f.kind for f in audit_plan(plan).findings}
 
 
-def test_honest_plan_passes_with_nested_worst_case() -> None:
+def with_judge(plan: FanoutPlan, judge: FanoutPoint) -> FanoutPlan:
+    return replace(plan, points=(plan.points[0], judge, plan.points[2]))
+
+
+def test_honest_plan_passes_with_global_worst_case() -> None:
     report = audit_plan(honest_plan())
     assert report.verdict is Verdict.PASS
     assert report.findings == ()
-    # 8 case workers, each spawning 4 judge calls: 8 + 32 = 40.
-    assert report.worst_case_inflight == 40
+    # Global scope: 8 dispatch + 4 judge + 4 scoring, no multiplication.
+    assert report.worst_case_inflight == 16
     assert "PASS" in render_summary(report)
+
+
+def test_per_parent_scope_prices_the_product() -> None:
+    plan = honest_plan()
+    per_parent = with_judge(
+        plan, replace(plan.points[1], scope=CeilingScope.PER_PARENT)
+    )
+    report = audit_plan(per_parent)
+    # 8 dispatch + 8*4 judge + 4 scoring = 44, above the total of 24.
+    assert report.worst_case_inflight == 44
+    assert FindingKind.TOTAL_EXCEEDED in {f.kind for f in report.findings}
+    raised = replace(per_parent, total_ceiling=48)
+    assert audit_plan(raised).verdict is Verdict.PASS
 
 
 def test_missing_rationale_fails_before_any_case_runs() -> None:
     plan = honest_plan()
-    bad = replace(plan, points=(plan.points[0], replace(plan.points[1], rationale="  ")))
+    bad = with_judge(plan, replace(plan.points[1], rationale="  "))
     assert FindingKind.MISSING_RATIONALE in kinds(bad)
     ran: list[int] = []
     with pytest.raises(BoundedFanoutError):
@@ -82,10 +123,10 @@ def test_missing_rationale_fails_before_any_case_runs() -> None:
     assert ran == []
 
 
-def test_missing_ceiling_declaration_cannot_parse() -> None:
-    config = {
+def test_missing_ceiling_and_global_ceiling_shapes_cannot_parse() -> None:
+    base = {
         "name": "x",
-        "total_ceiling": 48,
+        "total_ceiling": 24,
         "total_rationale": TOTAL_RATIONALE,
         "points": [
             {
@@ -97,78 +138,64 @@ def test_missing_ceiling_declaration_cannot_parse() -> None:
         ],
     }
     with pytest.raises(BoundedFanoutError, match="ceiling"):
-        plan_from_json(json.dumps(config))
-
-
-def test_single_global_ceiling_shape_cannot_parse() -> None:
-    config = {
-        "name": "x",
-        "ceiling": 16,
-        "total_ceiling": 48,
-        "total_rationale": TOTAL_RATIONALE,
-        "points": [],
-    }
+        plan_from_json(json.dumps(base))
+    global_shape = {**base, "ceiling": 16, "points": []}
     with pytest.raises(BoundedFanoutError, match="unknown keys"):
-        plan_from_json(json.dumps(config))
+        plan_from_json(json.dumps(global_shape))
 
 
 def test_shared_judge_compute_rationale_fails() -> None:
     plan = honest_plan()
     bad = replace(
-        plan, points=(replace(plan.points[0], rationale=JUDGE_RATIONALE), plan.points[1])
+        plan,
+        points=(
+            plan.points[0],
+            plan.points[1],
+            replace(plan.points[2], rationale=JUDGE_RATIONALE),
+        ),
     )
     assert FindingKind.SHARED_RATIONALE in kinds(bad)
 
 
-def test_same_ceiling_value_with_separate_rationales_is_legal() -> None:
-    plan = honest_plan()
-    same_value = replace(
-        plan,
-        points=(replace(plan.points[0], ceiling=4), plan.points[1]),
-        total_ceiling=48,
-    )
-    assert audit_plan(same_value).verdict is Verdict.PASS
-
-
 def test_axis_mismatch_fails_both_directions() -> None:
     plan = honest_plan()
-    judge_cpu = replace(
-        plan, points=(plan.points[0], replace(plan.points[1], bound_axis=BoundAxis.CPU))
-    )
+    judge_cpu = with_judge(plan, replace(plan.points[1], bound_axis=BoundAxis.CPU))
     compute_rate = replace(
         plan,
         points=(
-            replace(plan.points[0], bound_axis=BoundAxis.RATE_LIMIT),
+            plan.points[0],
             plan.points[1],
+            replace(plan.points[2], bound_axis=BoundAxis.RATE_LIMIT),
         ),
     )
     assert FindingKind.AXIS_MISMATCH in kinds(judge_cpu)
     assert FindingKind.AXIS_MISMATCH in kinds(compute_rate)
 
 
-def test_silent_missing_judge_kind_fails() -> None:
-    plan = replace(honest_plan(), points=(honest_plan().points[0],))
-    assert FindingKind.MISSING_KIND in kinds(plan)
-
-
-def test_declared_absent_judge_kind_passes() -> None:
-    plan = replace(
-        honest_plan(),
-        points=(honest_plan().points[0],),
+def test_every_kind_must_be_declared_or_declared_absent() -> None:
+    plan = honest_plan()
+    no_judge = replace(plan, points=(plan.points[0], plan.points[2]))
+    assert FindingKind.MISSING_KIND in kinds(no_judge)
+    no_artifact_declaration = replace(plan, absent=())
+    assert FindingKind.MISSING_KIND in kinds(no_artifact_declaration)
+    declared_absent_judge = replace(
+        no_judge,
         absent=(
+            ABSENT_ARTIFACT,
             AbsentKind(
                 FanoutKind.JUDGE_CALL,
                 "deterministic scoring only; no judge calls in this suite",
             ),
         ),
     )
-    assert audit_plan(plan).verdict is Verdict.PASS
+    assert audit_plan(declared_absent_judge).verdict is Verdict.PASS
 
 
 def test_contradictory_absence_fails() -> None:
     plan = replace(
         honest_plan(),
         absent=(
+            ABSENT_ARTIFACT,
             AbsentKind(
                 FanoutKind.JUDGE_CALL,
                 "deterministic scoring only; no judge calls in this suite",
@@ -178,77 +205,84 @@ def test_contradictory_absence_fails() -> None:
     assert FindingKind.CONTRADICTORY_ABSENCE in kinds(plan)
 
 
-def test_nested_product_above_total_fails() -> None:
-    plan = replace(honest_plan(), total_ceiling=16)
-    report = audit_plan(plan)
-    assert FindingKind.TOTAL_EXCEEDED in {f.kind for f in report.findings}
-    assert report.worst_case_inflight == 40
-
-
-def test_deep_nesting_multiplies() -> None:
-    plan = FanoutPlan(
-        name="deep",
-        points=(
-            FanoutPoint("a", FanoutKind.COMPUTE, 2, COMPUTE_RATIONALE, BoundAxis.CPU),
-            FanoutPoint(
-                "b",
-                FanoutKind.JUDGE_CALL,
-                3,
-                JUDGE_RATIONALE,
-                BoundAxis.COST,
-                parent="a",
-            ),
-            FanoutPoint(
-                "c",
-                FanoutKind.ARTIFACT_GENERATION,
-                5,
-                "artifact rendering holds large payloads in memory",
-                BoundAxis.MEMORY,
-                parent="b",
-            ),
-        ),
-        total_ceiling=100,
-        total_rationale=TOTAL_RATIONALE,
-    )
-    # 2 + 2*3 + 2*3*5 = 38.
-    assert audit_plan(plan).worst_case_inflight == 38
-
-
-def test_parent_cycle_and_unknown_parent_fail() -> None:
+def test_parent_cycle_unknown_parent_duplicate_and_zero_ceiling() -> None:
     plan = honest_plan()
     cycle = replace(
         plan,
         points=(
             replace(plan.points[0], parent="judge-calls"),
             plan.points[1],
+            plan.points[2],
         ),
     )
     assert FindingKind.PARENT_CYCLE in kinds(cycle)
-    unknown = replace(
-        plan, points=(plan.points[0], replace(plan.points[1], parent="ghost"))
-    )
+    unknown = with_judge(plan, replace(plan.points[1], parent="ghost"))
     assert FindingKind.UNKNOWN_PARENT in kinds(unknown)
-
-
-def test_duplicate_point_and_invalid_ceiling_fail() -> None:
-    plan = honest_plan()
     dup = replace(plan, points=(*plan.points, plan.points[0]))
     assert FindingKind.DUPLICATE_POINT in kinds(dup)
-    zero = replace(plan, points=(replace(plan.points[0], ceiling=0), plan.points[1]))
+    zero = with_judge(plan, replace(plan.points[1], ceiling=0))
     assert FindingKind.INVALID_CEILING in kinds(zero)
 
 
-def test_empty_plan_fails() -> None:
-    plan = FanoutPlan("empty", (), 48, TOTAL_RATIONALE)
-    assert FindingKind.EMPTY_PLAN in kinds(plan)
+def test_deep_parent_chain_does_not_recurse() -> None:
+    points = [
+        FanoutPoint(
+            "p0", FanoutKind.CASE_DISPATCH, 1, DISPATCH_RATIONALE, BoundAxis.CPU
+        )
+    ]
+    for i in range(1, 3000):
+        points.append(
+            FanoutPoint(
+                f"p{i}",
+                FanoutKind.COMPUTE,
+                1,
+                COMPUTE_RATIONALE,
+                BoundAxis.CPU,
+                parent=f"p{i - 1}",
+            )
+        )
+    plan = FanoutPlan(
+        name="deep",
+        points=tuple(points),
+        total_ceiling=10000,
+        total_rationale=TOTAL_RATIONALE,
+        absent=(
+            ABSENT_ARTIFACT,
+            AbsentKind(
+                FanoutKind.JUDGE_CALL,
+                "deterministic scoring only; no judge calls in this suite",
+            ),
+        ),
+    )
+    assert audit_plan(plan).worst_case_inflight == 3000
 
 
-def test_require_bounded_raises_with_finding_kinds() -> None:
+def test_programmatic_construction_is_type_checked() -> None:
+    with pytest.raises(BoundedFanoutError):
+        FanoutPoint(
+            "x",
+            FanoutKind.JUDGE_CALL,
+            True,  # type: ignore[arg-type]
+            JUDGE_RATIONALE,
+            BoundAxis.RATE_LIMIT,
+        )
+    with pytest.raises(BoundedFanoutError):
+        FanoutPoint(
+            "x",
+            FanoutKind.JUDGE_CALL,
+            4,
+            123,  # type: ignore[arg-type]
+            BoundAxis.RATE_LIMIT,
+        )
+
+
+def test_empty_plan_and_require_bounded() -> None:
+    assert FindingKind.EMPTY_PLAN in kinds(FanoutPlan("e", (), 24, TOTAL_RATIONALE))
     with pytest.raises(BoundedFanoutError, match="missing_kind"):
-        require_bounded(replace(honest_plan(), points=(honest_plan().points[0],)))
+        require_bounded(replace(honest_plan(), absent=()))
 
 
-def test_ten_x_case_count_does_not_increase_workers() -> None:
+def test_ten_x_flat_case_count_does_not_increase_workers() -> None:
     plan = honest_plan()
 
     def work(item: int) -> int:
@@ -258,30 +292,117 @@ def test_ten_x_case_count_does_not_increase_workers() -> None:
     small = run_bounded(plan, "case-dispatch", range(20), work)
     large = run_bounded(plan, "case-dispatch", range(200), work)
     assert small.ceiling == large.ceiling == 8
-    assert small.peak_inflight <= 8
     assert large.peak_inflight <= 8
     assert large.distinct_workers <= 8
     assert large.results == tuple(i * 2 for i in range(200))
 
 
-def test_run_bounded_preserves_order_and_propagates_errors() -> None:
+def test_ten_x_nested_cases_keep_global_judge_ceiling() -> None:
+    plan = honest_plan()
+
+    def run_cases(n_cases: int) -> FanoutRuntime:
+        runtime = FanoutRuntime(plan)
+
+        def judge_work(item: int) -> int:
+            time.sleep(0.005)
+            return item
+
+        def case_work(case: int) -> int:
+            return case + sum(runtime.run("judge-calls", range(3), judge_work).results)
+
+        runtime.run("case-dispatch", range(n_cases), case_work)
+        return runtime
+
+    small = run_cases(20)
+    large = run_cases(200)
+    for runtime in (small, large):
+        assert runtime.peak_inflight("judge-calls") <= 4
+        assert runtime.peak_inflight("case-dispatch") <= 8
+        assert runtime.total_peak_inflight <= 24
+
+
+def test_concurrent_invocations_share_global_ceiling() -> None:
+    runtime = FanoutRuntime(honest_plan())
+
+    def work(item: int) -> int:
+        time.sleep(0.01)
+        return item
+
+    threads = [
+        threading.Thread(
+            target=lambda: runtime.run("judge-calls", range(30), work)
+        )
+        for _ in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert runtime.peak_inflight("judge-calls") <= 4
+
+
+def test_same_point_reentry_raises_instead_of_deadlocking() -> None:
+    runtime = FanoutRuntime(honest_plan())
+
+    def recursive(item: int) -> int:
+        return runtime.run("judge-calls", [item], lambda i: i).results[0]
+
+    with pytest.raises(BoundedFanoutError, match="re-entered"):
+        runtime.run("judge-calls", [1], recursive)
+
+
+def test_windowed_submission_and_error_cancels_pending() -> None:
+    runtime = FanoutRuntime(honest_plan())
+    executed: list[int] = []
+    lock = threading.Lock()
+
+    def boom(item: int) -> int:
+        with lock:
+            executed.append(item)
+        if item == 0:
+            raise RuntimeError("first case exploded")
+        time.sleep(0.05)
+        return item
+
+    with pytest.raises(RuntimeError, match="exploded"):
+        runtime.run("case-dispatch", iter(range(500)), boom)
+    # Window is 2 * ceiling = 16 outstanding; the other ~484 items
+    # were never submitted, let alone executed.
+    assert len(executed) <= 16
+
+
+def test_run_preserves_order_propagates_and_refuses_unknown() -> None:
     plan = honest_plan()
     result = run_bounded(plan, "judge-calls", ["a", "b", "c"], str.upper)
     assert result.results == ("A", "B", "C")
-    assert result.ceiling == 4
-
-    def boom(item: int) -> int:
-        if item == 2:
-            raise RuntimeError("judge exploded")
-        return item
-
-    with pytest.raises(RuntimeError, match="judge exploded"):
-        run_bounded(plan, "judge-calls", range(5), boom)
-
-
-def test_run_bounded_unknown_point_refused() -> None:
+    assert result.scope is CeilingScope.GLOBAL
     with pytest.raises(BoundedFanoutError, match="not declared"):
-        run_bounded(honest_plan(), "ghost", range(3), lambda i: i)
+        run_bounded(plan, "ghost", range(3), lambda i: i)
+
+
+def test_discovery_audit_ties_sites_to_declarations(tmp_path: Path) -> None:
+    plan = honest_plan()
+    (tmp_path / "declared.py").write_text(
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "# fanout: judge-calls\n"
+        "pool = ThreadPoolExecutor(max_workers=4)\n",
+        encoding="utf-8",
+    )
+    assert audit_source_tree(plan, tmp_path) == ()
+
+    (tmp_path / "sneaky.py").write_text(
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "pool = ThreadPoolExecutor(max_workers=64)\n"
+        "other = ThreadPoolExecutor()\n"
+        "# fanout: not-a-point\n"
+        "third = ThreadPoolExecutor(max_workers=2)\n",
+        encoding="utf-8",
+    )
+    findings = audit_source_tree(plan, tmp_path)
+    found = {f.kind for f in findings}
+    assert FindingKind.UNDECLARED_FANOUT_SITE in found
+    assert FindingKind.UNBOUNDED_EXECUTOR_SITE in found
+    assert len(findings) == 4  # undeclared, undeclared+unbounded, unknown marker
 
 
 def test_strict_json_rejects_bool_ceiling_and_duplicate_keys() -> None:
@@ -306,44 +427,7 @@ def test_recorded_example_plan_passes() -> None:
     plan = plan_from_json(example.read_text(encoding="utf-8"))
     report = audit_plan(plan)
     assert report.verdict is Verdict.PASS
-    # case 8*(1+4)=40 plus artifact root 2.
-    assert report.worst_case_inflight == 42
-
-
-@settings(max_examples=50, deadline=None)
-@given(
-    case_ceiling=st.integers(min_value=1, max_value=16),
-    judge_ceiling=st.integers(min_value=1, max_value=16),
-    extra_total=st.integers(min_value=0, max_value=64),
-)
-def test_worst_case_formula_and_total_gate(
-    case_ceiling: int, judge_ceiling: int, extra_total: int
-) -> None:
-    worst = case_ceiling * (1 + judge_ceiling)
-    plan = FanoutPlan(
-        name="prop",
-        points=(
-            FanoutPoint(
-                "case", FanoutKind.COMPUTE, case_ceiling, COMPUTE_RATIONALE, BoundAxis.CPU
-            ),
-            FanoutPoint(
-                "judge",
-                FanoutKind.JUDGE_CALL,
-                judge_ceiling,
-                JUDGE_RATIONALE,
-                BoundAxis.RATE_LIMIT,
-                parent="case",
-            ),
-        ),
-        total_ceiling=worst + extra_total,
-        total_rationale=TOTAL_RATIONALE,
-    )
-    report = audit_plan(plan)
-    assert report.worst_case_inflight == worst
-    assert report.verdict is Verdict.PASS
-    tight = replace(plan, total_ceiling=worst - 1) if worst > 1 else plan
-    if worst > 1:
-        assert FindingKind.TOTAL_EXCEEDED in kinds(tight)
+    assert report.worst_case_inflight == 18  # 8 + 4 + 4 + 2, all global
 
 
 def test_cli_exit_codes(tmp_path: Path) -> None:
@@ -359,13 +443,13 @@ def test_cli_exit_codes(tmp_path: Path) -> None:
         json.dumps(
             {
                 "name": "x",
-                "total_ceiling": 48,
+                "total_ceiling": 24,
                 "total_rationale": TOTAL_RATIONALE,
                 "points": [
                     {
-                        "name": "compute-only",
+                        "name": "scoring",
                         "kind": "compute",
-                        "ceiling": 8,
+                        "ceiling": 4,
                         "rationale": COMPUTE_RATIONALE,
                         "bound_axis": "cpu",
                     }
@@ -379,3 +463,63 @@ def test_cli_exit_codes(tmp_path: Path) -> None:
     malformed = tmp_path / "malformed.json"
     malformed.write_text("{nope", encoding="utf-8")
     assert main(["--plan", str(malformed)]) == 2
+
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "sneaky.py").write_text(
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "pool = ThreadPoolExecutor(max_workers=64)\n",
+        encoding="utf-8",
+    )
+    assert main(["--plan", str(example), "--source-root", str(tree)]) == 1
+
+
+@settings(max_examples=50, deadline=None)
+@given(
+    dispatch=st.integers(min_value=1, max_value=16),
+    judge=st.integers(min_value=1, max_value=16),
+    scope=st.sampled_from(list(CeilingScope)),
+    extra_total=st.integers(min_value=0, max_value=64),
+)
+def test_worst_case_formula_and_total_gate(
+    dispatch: int, judge: int, scope: CeilingScope, extra_total: int
+) -> None:
+    judge_workers = judge if scope is CeilingScope.GLOBAL else dispatch * judge
+    worst = dispatch + judge_workers + 4  # scoring point, global 4
+    plan = FanoutPlan(
+        name="prop",
+        points=(
+            FanoutPoint(
+                "case-dispatch",
+                FanoutKind.CASE_DISPATCH,
+                dispatch,
+                DISPATCH_RATIONALE,
+                BoundAxis.CPU,
+            ),
+            FanoutPoint(
+                "judge-calls",
+                FanoutKind.JUDGE_CALL,
+                judge,
+                JUDGE_RATIONALE,
+                BoundAxis.RATE_LIMIT,
+                parent="case-dispatch",
+                scope=scope,
+            ),
+            FanoutPoint(
+                "scoring",
+                FanoutKind.COMPUTE,
+                4,
+                COMPUTE_RATIONALE,
+                BoundAxis.CPU,
+                parent="case-dispatch",
+            ),
+        ),
+        total_ceiling=worst + extra_total,
+        total_rationale=TOTAL_RATIONALE,
+        absent=(ABSENT_ARTIFACT,),
+    )
+    report = audit_plan(plan)
+    assert report.worst_case_inflight == worst
+    assert report.verdict is Verdict.PASS
+    tight = replace(plan, total_ceiling=worst - 1)
+    assert FindingKind.TOTAL_EXCEEDED in kinds(tight)

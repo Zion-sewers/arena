@@ -18,6 +18,7 @@ from agenteval_bench.bounded_fanout import (
     BoundedFanoutError,
     Verdict,
     audit_plan,
+    audit_source_tree,
     plan_from_json,
     render_summary,
 )
@@ -30,6 +31,12 @@ def main(argv: list[str] | None = None) -> int:
         "declares a ceiling, a bound axis, and a rationale.",
     )
     parser.add_argument("--plan", required=True, help="path to the plan JSON config")
+    parser.add_argument(
+        "--source-root",
+        default=None,
+        help="also fail on executor sites under this tree that the plan "
+        "does not declare",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -45,7 +52,16 @@ def main(argv: list[str] | None = None) -> int:
 
     report = audit_plan(plan)
     print(render_summary(report))
-    return 0 if report.verdict is Verdict.PASS else 1
+    ok = report.verdict is Verdict.PASS
+    if args.source_root is not None:
+        site_findings = audit_source_tree(plan, Path(args.source_root))
+        for finding in site_findings:
+            print(f"  [{finding.kind.value}] {finding.subject}: {finding.detail}")
+        if site_findings:
+            ok = False
+        else:
+            print(f"source tree {args.source_root}: every executor site declared")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
