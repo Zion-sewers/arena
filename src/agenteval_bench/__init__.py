@@ -341,27 +341,6 @@ from agenteval_bench.dream_replay import (
     run_dream_replay_live,
     systematic_dream_sample,
 )
-from agenteval_bench.embedding_structure import (
-    AnalogyProbe,
-    Axis,
-    BatteryReport,
-    EmbeddedItem,
-    EmbeddingModel,
-    ModelReport,
-    Provenance,
-    RecallQuery,
-    RelationProbe,
-    StructurePolicy,
-    collapse_relation,
-    evaluate_model,
-    inject_hubness,
-    recall_at_k,
-    synthetic_model,
-)
-from agenteval_bench.embedding_structure import CheckKind as EmbeddingCheckKind
-from agenteval_bench.embedding_structure import CheckResult as EmbeddingCheckResult
-from agenteval_bench.embedding_structure import Verdict as EmbeddingVerdict
-from agenteval_bench.embedding_structure import run_battery as run_embedding_battery
 from agenteval_bench.elicitation import (
     ClaimAssessment,
     ClaimVerdict,
@@ -384,6 +363,27 @@ from agenteval_bench.elicitation import (
     outcomes_from_json,
     require_no_regression,
 )
+from agenteval_bench.embedding_structure import (
+    AnalogyProbe,
+    Axis,
+    BatteryReport,
+    EmbeddedItem,
+    EmbeddingModel,
+    ModelReport,
+    Provenance,
+    RecallQuery,
+    RelationProbe,
+    StructurePolicy,
+    collapse_relation,
+    evaluate_model,
+    inject_hubness,
+    recall_at_k,
+    synthetic_model,
+)
+from agenteval_bench.embedding_structure import CheckKind as EmbeddingCheckKind
+from agenteval_bench.embedding_structure import CheckResult as EmbeddingCheckResult
+from agenteval_bench.embedding_structure import Verdict as EmbeddingVerdict
+from agenteval_bench.embedding_structure import run_battery as run_embedding_battery
 from agenteval_bench.engine import EvalRunner
 from agenteval_bench.error_gates import (
     ErrorClass,
