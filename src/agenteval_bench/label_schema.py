@@ -168,6 +168,12 @@ class ConfusionObservation:
     predicted_label: str
     count: int
 
+    def __post_init__(self) -> None:
+        if isinstance(self.count, bool) or not isinstance(self.count, int):
+            raise LabelSchemaError("confusion count must be an integer")
+        if self.count < 0:
+            raise LabelSchemaError("confusion count must be non-negative")
+
 
 @dataclass(frozen=True)
 class AuditPolicy:
@@ -187,7 +193,11 @@ class AuditPolicy:
     rerun_target_fraction: float = 0.5
 
     def __post_init__(self) -> None:
-        if isinstance(self.min_cluster_count, bool) or self.min_cluster_count < 1:
+        if (
+            isinstance(self.min_cluster_count, bool)
+            or not isinstance(self.min_cluster_count, int)
+            or self.min_cluster_count < 1
+        ):
             raise LabelSchemaError("min_cluster_count must be a positive integer")
         for field_name, value in (
             ("overlap_threshold", self.overlap_threshold),
@@ -263,6 +273,7 @@ class ClusterClassification:
     incomplete_labels: tuple[str, ...]
     unregistered_labels: tuple[str, ...]
     reasons: tuple[str, ...]
+    confusion_rate: float = 0.0
 
     @property
     def pair(self) -> tuple[str, str]:
@@ -284,6 +295,7 @@ class ClusterClassification:
             "incomplete_labels": list(self.incomplete_labels),
             "unregistered_labels": list(self.unregistered_labels),
             "reasons": list(self.reasons),
+            "confusion_rate": self.confusion_rate,
         }
 
 
@@ -300,6 +312,7 @@ class RerunRequirement:
     label_b: str
     baseline_count: int
     target_max_count: float
+    baseline_pair_total: int = 0
 
     @property
     def pair(self) -> tuple[str, str]:
@@ -311,6 +324,7 @@ class RerunRequirement:
             "label_b": self.label_b,
             "baseline_count": self.baseline_count,
             "target_max_count": self.target_max_count,
+            "baseline_pair_total": self.baseline_pair_total,
         }
 
 
@@ -440,8 +454,10 @@ def _classify_cluster(
     directed: tuple[tuple[str, str, int], ...],
     registry: dict[str, LabelSpec],
     policy: AuditPolicy,
+    total_observations: int = 0,
 ) -> ClusterClassification:
     pooled = sum(count for _, _, count in directed)
+    rate = pooled / total_observations if total_observations else 0.0
     unregistered = tuple(
         name for name in (label_a, label_b) if name not in registry
     )
@@ -465,7 +481,7 @@ def _classify_cluster(
         return ClusterClassification(
             label_a, label_b, pooled, directed, FaultKind.UNKNOWN,
             Routing.COLLECT_MORE_EVIDENCE, overlap, shared, incomplete,
-            unregistered, tuple(reasons),
+            unregistered, tuple(reasons), rate,
         )
     if unregistered:
         reasons.append(
@@ -494,7 +510,7 @@ def _classify_cluster(
         return ClusterClassification(
             label_a, label_b, pooled, directed, FaultKind.UNKNOWN,
             Routing.COLLECT_MORE_EVIDENCE, overlap, shared, incomplete,
-            unregistered, tuple(reasons),
+            unregistered, tuple(reasons), rate,
         )
     else:
         reasons.append(
@@ -510,7 +526,7 @@ def _classify_cluster(
     )
     return ClusterClassification(
         label_a, label_b, pooled, directed, fault, routing, overlap,
-        shared, incomplete, unregistered, tuple(reasons),
+        shared, incomplete, unregistered, tuple(reasons), rate,
     )
 
 
@@ -543,7 +559,12 @@ def audit_case(case: LabelSchemaCase) -> AuditReport:
         )
     clusters = tuple(
         _classify_cluster(
-            label_a, label_b, tuple(sorted(directed)), registry, case.policy
+            label_a,
+            label_b,
+            tuple(sorted(directed)),
+            registry,
+            case.policy,
+            total,
         )
         for (label_a, label_b), directed in sorted(pooled.items())
     )
@@ -553,6 +574,11 @@ def audit_case(case: LabelSchemaCase) -> AuditReport:
             cluster.label_b,
             cluster.pooled_count,
             cluster.pooled_count * case.policy.rerun_target_fraction,
+            sum(
+                observation.count
+                for observation in case.confusions
+                if observation.gold_label in cluster.pair
+            ),
         )
         for cluster in clusters
         if cluster.fault is FaultKind.SCHEMA_FAULT
@@ -592,7 +618,7 @@ def check_remediation(
         (r for r in report.rerun_requirements if r.pair == request.pair),
         None,
     )
-    if request.kind is RemediationKind.SCHEMA_REDESIGN:
+    if not request.kind.is_model_side:
         return RemediationDecision(
             allowed=True,
             request=request,
@@ -642,27 +668,37 @@ def verify_rerun(
 ) -> RerunResult:
     """Check a post-redesign rerun against its measured target.
 
-    The rerun must record observations for the pair (either
-    direction, including correct predictions for either label, which
-    prove the pair was actually exercised). No recorded evidence for
-    the pair is UNKNOWN, never a pass.
+    The rerun must exercise the pair at comparable volume: total
+    recorded observations with either label as gold must reach the
+    baseline pair total, so the target cannot be met by shrinking
+    the eval or by recording zero-count rows. Insufficient volume
+    is UNKNOWN, never a pass.
     """
     observed = 0
-    exercised = False
+    exercised_total = 0
     for observation in confusions:
         pair = tuple(sorted((observation.gold_label, observation.predicted_label)))
         if observation.gold_label in requirement.pair:
-            exercised = True
+            exercised_total += observation.count
         if pair == requirement.pair and (
             observation.gold_label != observation.predicted_label
         ):
             observed += observation.count
-    if not exercised:
+    if exercised_total == 0:
         return RerunResult(
             Verdict.UNKNOWN,
             requirement,
             observed,
             "rerun recorded no observations for either label in the pair",
+        )
+    if exercised_total < requirement.baseline_pair_total:
+        return RerunResult(
+            Verdict.UNKNOWN,
+            requirement,
+            observed,
+            f"rerun volume {exercised_total} below baseline pair "
+            f"total {requirement.baseline_pair_total}; a smaller eval "
+            "cannot prove the confusion fell",
         )
     if observed <= requirement.target_max_count:
         return RerunResult(
