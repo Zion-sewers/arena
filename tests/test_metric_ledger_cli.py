@@ -3224,12 +3224,16 @@ def test_token_drop_scans_overall_rate(monkeypatch, capsys):
             (
                 r"^overall degraded rate: \d+\.\d+",
                 None,
-                "degraded rate (declared component: dropped + "
-                "rerouted + fallback)",
+                (
+                    "degraded rate (declared component: dropped + "
+                    "rerouted + fallback)"
+                ),
             ),
             (
-                r"^  SLICE dimension=\S+ slice=\S+ tokens=\d+ "
-                r"drop_rate=\d+\.\d+",
+                (
+                    r"^  SLICE dimension=\S+ slice=\S+ tokens=\d+ "
+                    r"drop_rate=\d+\.\d+"
+                ),
                 None,
                 "per-slice drop and output row (declared component)",
             ),
