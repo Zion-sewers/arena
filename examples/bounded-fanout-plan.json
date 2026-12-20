@@ -1,0 +1,29 @@
+{
+    "name": "recorded-eval-harness",
+    "points": [
+        {
+            "bound_axis": "cpu",
+            "ceiling": 8,
+            "kind": "compute",
+            "name": "case-dispatch",
+            "rationale": "scoring is CPU bound; 8 workers saturate the runner cores"
+        },
+        {
+            "bound_axis": "rate_limit",
+            "ceiling": 4,
+            "kind": "judge_call",
+            "name": "judge-calls",
+            "parent": "case-dispatch",
+            "rationale": "provider rate limit allows 4 concurrent judge calls per key"
+        },
+        {
+            "bound_axis": "memory",
+            "ceiling": 2,
+            "kind": "artifact_generation",
+            "name": "artifact-generation",
+            "rationale": "artifact rendering holds large payloads in memory per worker"
+        }
+    ],
+    "total_ceiling": 48,
+    "total_rationale": "runner memory holds 48 worker stacks plus case payloads"
+}

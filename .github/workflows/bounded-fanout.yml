@@ -1,0 +1,22 @@
+name: Bounded fan-out gate
+
+on: [push, pull_request]
+
+jobs:
+  bounded-fanout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+      - name: Install dependencies
+        run: uv pip install -e ".[dev]" --system
+      - name: Bounded fan-out tests
+        run: python -m pytest tests/test_bounded_fanout.py -q
+      - name: Bounded fan-out demo (honest pass; missing/shared rationale, axis mismatch, silent judge kind, nested total fail; 10x cases, same workers)
+        run: PYTHONPATH=src python -m agenteval_bench.bounded_fanout_demo
+      - name: Bounded fan-out CLI (recorded plan passes the pre-run gate)
+        run: PYTHONPATH=src python -m agenteval_bench.bounded_fanout_cli --plan examples/bounded-fanout-plan.json
