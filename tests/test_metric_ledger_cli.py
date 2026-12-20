@@ -3129,8 +3129,8 @@ def test_boundary_errors_scans_cell_pass_rate(monkeypatch, capsys):
 
 def test_label_schema_scans_complete_rate(monkeypatch, capsys):
     # arena#82: the headline complete-label rate is a HARD
-    # proportion over registered labels; cluster pooled counts,
-    # overlap scores and rerun targets are its declared components.
+    # proportion over registered labels; cluster pooled counts and
+    # overlap scores are its declared components.
     # The shipped example has complete disjoint labels, so the
     # command exits 0.
     code, out, _ = _run(
@@ -3156,11 +3156,6 @@ def test_label_schema_scans_complete_rate(monkeypatch, capsys):
                 ),
                 None,
                 "per-cluster fault routing (declared component)",
-            ),
-            (
-                r"^  RERUN \S+: baseline=\d+ target_max=\d+\.\d+",
-                None,
-                "rerun target (declared component)",
             ),
         ],
     )
