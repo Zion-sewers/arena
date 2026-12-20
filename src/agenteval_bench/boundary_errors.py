@@ -46,6 +46,10 @@ both missing counts recorded in the failure detail.
 A rate or drop exactly at its budget passes; above it fails. A
 field with no gold spans, or a case with no clean run, yields
 UNKNOWN for the affected budget instead of a vacuous F1 of 1.
+PASS requires all three conditions measured: a case with no
+information-destroying run is UNKNOWN, because graceful
+degradation was never tested. A cell gate naming an undeclared
+field is refused, so a typo cannot silently drop a budget.
 """
 
 from __future__ import annotations
@@ -254,6 +258,17 @@ class CellGate:
         if not isinstance(self.error_type, ErrorType):
             raise BoundaryError(f"gate error_type must be an ErrorType, got {self.error_type!r}")
         _check_unit_interval("max_rate", self.max_rate)
+        if self.severity is not None and not isinstance(self.severity, Severity):
+            raise BoundaryError(
+                f"gate severity must be a Severity or None, got {self.severity!r}"
+            )
+        if self.remediation is not None and not isinstance(
+            self.remediation, Remediation
+        ):
+            raise BoundaryError(
+                "gate remediation must be a Remediation or None, "
+                f"got {self.remediation!r}"
+            )
 
 
 def severity_for(spec: FieldSpec, error_type: ErrorType) -> Severity:
@@ -343,6 +358,14 @@ class BoundaryCase:
         gate_cells = [(gate.field, gate.error_type) for gate in self.cell_gates]
         if len(set(gate_cells)) != len(gate_cells):
             raise BoundaryError(f"duplicate cell gates: {gate_cells}")
+        undeclared_gates = sorted(
+            {gate.field for gate in self.cell_gates} - set(names)
+        )
+        if undeclared_gates:
+            raise BoundaryError(
+                f"cell gates name undeclared fields: {undeclared_gates}; "
+                "a typo here would silently drop the intended budget"
+            )
         _check_unit_interval("confidence_threshold", self.confidence_threshold)
 
 
@@ -577,6 +600,7 @@ class BoundaryReport:
     drops: tuple[FieldDrop, ...]
     hallucinations: tuple[Failure, ...]
     unknown_fields: tuple[str, ...]
+    destroying_measured: bool
     cell_pass_rate: float
 
     def to_dict(self) -> dict[str, object]:
@@ -598,6 +622,7 @@ class BoundaryReport:
             "drops": [drop.to_dict() for drop in self.drops],
             "hallucinations": [failure.to_dict() for failure in self.hallucinations],
             "unknown_fields": list(self.unknown_fields),
+            "destroying_measured": self.destroying_measured,
             "cell_pass_rate": self.cell_pass_rate,
         }
 
@@ -750,6 +775,7 @@ def evaluate_case(case: BoundaryCase) -> BoundaryReport:
         verdict = Verdict.FAIL
     elif (
         unknown_fields
+        or not destroying_runs
         or any(cell.verdict is Verdict.UNKNOWN for cell in cells)
         or any(drop.verdict is Verdict.UNKNOWN for drop in drops)
     ):
@@ -766,6 +792,7 @@ def evaluate_case(case: BoundaryCase) -> BoundaryReport:
         drops=tuple(drops),
         hallucinations=tuple(hallucinations),
         unknown_fields=unknown_fields,
+        destroying_measured=bool(destroying_runs),
         cell_pass_rate=cell_pass_rate,
     )
 
@@ -792,17 +819,26 @@ def render_summary(report: BoundaryReport) -> str:
                 f"  DROP UNKNOWN {drop.field}: clean or noisy F1 unmeasured"
             )
         else:
+            remediation = (
+                Remediation.HUMAN_REVIEW if drop.critical else Remediation.PROMPT_FIX
+            )
             lines.append(
                 f"  DROP {drop.field}: clean={drop.clean_f1:.4f} "
                 f"noisy={drop.semantic_preserving_f1:.4f} "
                 f"drop={drop.drop:.4f} budget={drop.budget:.4f} "
-                f"{drop.verdict.value}"
+                f"{drop.verdict.value} remediation={remediation.value}"
             )
     for failure in report.hallucinations:
         lines.append(
             f"  HALLUCINATION {failure.run_id} {failure.field} "
             f"{failure.error_type.value}: confident prediction on "
-            "information-destroying input"
+            f"information-destroying input "
+            f"remediation={failure.remediation.value}"
+        )
+    if not report.destroying_measured:
+        lines.append(
+            "  UNKNOWN graceful degradation: no information-destroying "
+            "run measured"
         )
     if report.unknown_fields:
         lines.append(

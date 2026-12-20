@@ -175,6 +175,7 @@ def test_cell_gate_boundary_rate_at_budget_passes_above_fails() -> None:
     runs = (
         Run("clean", Condition.CLEAN, clean.gold, preds),
         exact_run("blur", Condition.SEMANTIC_PRESERVING),
+        Run("crop", Condition.INFORMATION_DESTROYING, spans("price", 5), ()),
     )
     at_budget = BoundaryCase(
         fields=(PRICE, PRODUCT),
@@ -410,3 +411,34 @@ def test_case_from_json_round_trip_and_strictness() -> None:
 
     with pytest.raises(BoundaryError):
         case_from_json("not json")
+
+
+def test_pass_requires_information_destroying_run() -> None:
+    # Graceful degradation unmeasured is UNKNOWN, never PASS.
+    case = BoundaryCase(
+        fields=(PRICE, PRODUCT),
+        runs=(
+            exact_run("clean", Condition.CLEAN),
+            exact_run("blur", Condition.SEMANTIC_PRESERVING),
+        ),
+    )
+    report = evaluate_case(case)
+    assert report.destroying_measured is False
+    assert report.verdict is Verdict.UNKNOWN
+
+
+def test_cell_gate_on_undeclared_field_refused() -> None:
+    # A typo'd gate field must not silently drop the budget.
+    with pytest.raises(BoundaryError):
+        BoundaryCase(
+            fields=(PRICE, PRODUCT),
+            runs=(exact_run("clean", Condition.CLEAN),),
+            cell_gates=(CellGate("prcie", ErrorType.OVEREXTENDED, 0.0),),
+        )
+
+
+def test_cell_gate_bad_severity_or_remediation_refused() -> None:
+    with pytest.raises(BoundaryError):
+        CellGate("price", ErrorType.MISSING, 0.0, severity="critical")  # type: ignore[arg-type]
+    with pytest.raises(BoundaryError):
+        CellGate("price", ErrorType.MISSING, 0.0, remediation="fix")  # type: ignore[arg-type]

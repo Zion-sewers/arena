@@ -73,7 +73,21 @@ Degradations split into two classes with different gates:
 
 Overall verdict: FAIL if any cell, drop budget, or hallucination
 check fails; else UNKNOWN if any field, cell, or drop is
-unmeasured; else PASS. The CLI registers
+unmeasured, or if no information-destroying run was measured
+(graceful degradation untested is not a pass); else PASS. A cell
+gate naming an undeclared field is refused, so a typo cannot
+silently drop a budget.
+
+Limits: predicted-span confidence defaults to 1.0 when omitted in
+JSON, so every non-exact prediction on information-destroying
+input counts as a hallucination unless the caller records real
+confidence. Cell rates are raw proportions with no uncertainty
+interval: one failure in 20 gold spans is a 0.05 rate and already
+breaches the 0.01 critical budget, so small cases need explicit
+cell gates or more spans. Split and merged failures count once
+per event, however many gold spans they consume. Cell rates pool
+clean and semantic-preserving runs; per-run distributions are
+reported beside the pooled gate. The CLI registers
 `boundary_error_cell_pass_rate` in the metric ledger.
 
 ## Run it
