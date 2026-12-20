@@ -151,3 +151,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.boundary_errors_demo
       - name: Boundary-errors CLI (recorded case inside every cell and drop budget)
         run: agenteval-bench boundary-errors --case examples/boundary-errors-case.json
+      - name: Label-schema pre-gate demo (schema fault blocks fine-tuning; model fault allows it; rerun target measured)
+        run: PYTHONPATH=src python -m agenteval_bench.label_schema_demo
+      - name: Label-schema CLI (recorded case with complete disjoint labels)
+        run: agenteval-bench label-schema --case examples/label-schema-case.json

@@ -3126,6 +3126,40 @@ def test_boundary_errors_scans_cell_pass_rate(monkeypatch, capsys):
         ],
     )
 
+
+def test_label_schema_scans_complete_rate(monkeypatch, capsys):
+    # arena#82: the headline complete-label rate is a HARD
+    # proportion over registered labels; cluster pooled counts and
+    # overlap scores are its declared components.
+    # The shipped example has complete disjoint labels, so the
+    # command exits 0.
+    code, out, _ = _run(
+        ["label-schema", "--case", _examples("label-schema-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "label-schema verdict: pass" in out
+    assert "Metric ledger (label-schema): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "label-schema",
+        [
+            (
+                r"^label_schema_complete_rate: \d+\.\d+",
+                "label_schema_complete_rate",
+                "label_schema_complete_rate line",
+            ),
+            (
+                (
+                    r"^  CLUSTER \S+: \w+ routing=\w+ pooled=\d+ "
+                    r"overlap=(\d+\.\d+|unmeasured)"
+                ),
+                None,
+                "per-cluster fault routing (declared component)",
+            ),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3171,6 +3205,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",
     ("boundary-errors", None): "test_boundary_errors_scans_cell_pass_rate",
+    ("label-schema", None): "test_label_schema_scans_complete_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

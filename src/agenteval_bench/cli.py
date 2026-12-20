@@ -5203,6 +5203,70 @@ def cmd_boundary_errors(args: list[str]) -> int:
         return 0
     return 1
 
+
+def cmd_label_schema(args: list[str]) -> int:
+    """Label-schema consistency audit pre-gate (arena#82).
+
+    Audits the label registry for definition completeness, classifies
+    confusion clusters as schema fault vs model fault with routing,
+    and emits measured rerun targets for schema faults. Exit 0 PASS,
+    1 FAIL or UNKNOWN, 2 bad input.
+    """
+    from agenteval_bench.label_schema import (
+        LabelSchemaError,
+        Verdict,
+        audit_case,
+        case_from_json,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: label-schema takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        report = audit_case(case)
+    except (OSError, LabelSchemaError) as e:
+        print(f"Error: cannot run label-schema case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"label_schema_complete_rate": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "label-schema",
+        "label_schema_complete_rate": report.complete_label_rate,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(f"label_schema_complete_rate: {report.complete_label_rate:.4f}")
+        print(ledger_audit.summary("label-schema"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
 def main() -> None:
     """Minimal CLI — full argparse/typer in v0.2."""
     args = sys.argv[1:]
@@ -5367,6 +5431,11 @@ def main() -> None:
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
         print("                                 2 bad input; boundary taxonomy,")
         print("                                 per-field robustness budgets)")
+        print("       agenteval-bench label-schema --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; schema fault vs")
+        print("                                 model fault pre-gate)")
         print("       agenteval-bench final-state --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 all full_success,")
@@ -5470,6 +5539,8 @@ def main() -> None:
         sys.exit(cmd_final_state(rest))
     elif cmd == "boundary-errors":
         sys.exit(cmd_boundary_errors(rest))
+    elif cmd == "label-schema":
+        sys.exit(cmd_label_schema(rest))
     elif cmd == "snapshot":
         sys.exit(cmd_snapshot(rest))
     else:

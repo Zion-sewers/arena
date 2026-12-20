@@ -1679,6 +1679,34 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "label_schema_complete_rate": MetricSpec(
+            name="label_schema_complete_rate",
+            kind=MetricKind.HARD,
+            phenomenon="registered labels carrying definition, "
+            "mutual-exclusivity note, positive and negative examples "
+            "and ambiguous-case rules per registered label in the "
+            "label-schema audit (arena#82)",
+            assumptions=(
+                _a(
+                    "Completeness is presence of the five registry "
+                    "parts, not their quality; a complete label can "
+                    "still be ambiguous, which is why confusion "
+                    "clusters are classified separately as schema "
+                    "fault vs model fault",
+                    "the rate is quoted as proof the schema is "
+                    "unambiguous",
+                ),
+                _a(
+                    "The rate says nothing about confusion: with no "
+                    "recorded confusion evidence the audit verdict "
+                    "is UNKNOWN even at a complete rate of 1.0, and "
+                    "model-side remediation stays blocked on any "
+                    "open schema-fault pair",
+                    "a complete rate is quoted without the verdict "
+                    "or the cluster routing",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,
