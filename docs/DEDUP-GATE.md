@@ -14,7 +14,17 @@ Per run, the recorded trace events and the declared pipeline stages.
 Each event carries its delivery identity (`source`, `event_id`,
 `sequence`), its `task`, and its `score`. Thresholds (pass threshold,
 gate threshold, minimum unique events, invariance epsilon) are
-declared in the case, with visible defaults in `Thresholds`. The
+declared in the case, with visible defaults in `Thresholds`.
+Scores are not assumed normalized: any finite score is accepted on
+whatever scale the benchmark declares (0-100 points, Elo-like,
+negative log-likelihood), and the pass and gate thresholds are
+declared on that same scale. The defaults (0.5, 0.6) suit a
+normalized scale; a case on another scale declares its own
+thresholds. Only the duplicate-injection fractions are rates in
+[0, 1]. The invariance epsilon is absolute, in score units; exact
+dedup yields a delta of exactly 0.0 on any scale, so the default
+1e-12 needs no rescaling. NaN and infinite scores or thresholds
+are refused. The
 duplicate-injection rates are not configurable: 5 percent and 20
 percent, fixed in code, so a case cannot weaken its own test.
 

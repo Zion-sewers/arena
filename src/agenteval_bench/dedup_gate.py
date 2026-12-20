@@ -33,7 +33,12 @@ Rules enforced here:
    redelivery: silently keeping the first would hide a producer bug
    and pick a score by arrival order. A conflict FAILs the audit and
    no aggregate is reported.
-5. Absorption is reported. Per run: input count, unique count,
+5. Scores live on a declared scale. Any finite score is accepted
+   (0-100 points, Elo-like, negative log-likelihood); pass and gate
+   thresholds are declared on that same scale. Only the duplicate
+   injection fractions are rates in [0, 1]. This gate polices
+   invariance under duplication, not the choice of scale.
+6. Absorption is reported. Per run: input count, unique count,
    duplicates absorbed, absorption rate, and absorbed counts per
    source, recorded alongside the scores. The audit also records how
    far the raw (undeduped) mean would have moved under the injected
@@ -121,12 +126,29 @@ _UNKNOWN_KINDS = frozenset({FindingKind.INSUFFICIENT_EVENTS})
 
 
 def _check_rate(name: str, value: float) -> None:
+    """A true rate (duplicate-injection fraction): finite, in [0, 1]."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise DedupGateError(f"{name} must be a number")
     if not math.isfinite(value) or not 0.0 <= value <= 1.0:
         raise DedupGateError(
             f"{name} must be a finite rate in [0, 1], got {value!r}"
         )
+
+
+def _check_finite(name: str, value: float) -> None:
+    """A score or score threshold on the case's declared scale.
+
+    Issue #85 bounds no benchmark score to [0, 1]: a 0-100 points
+    scale, an Elo-like scale, or a negative log-likelihood are all
+    legitimate, and this gate checks invariance under duplication,
+    not scale. Only finiteness is enforced, so NaN and infinity
+    cannot poison a mean or silently flip a gate decision.
+    Thresholds are declared on the same scale as the scores.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise DedupGateError(f"{name} must be a number")
+    if not math.isfinite(value):
+        raise DedupGateError(f"{name} must be finite, got {value!r}")
 
 
 @dataclass(frozen=True)
@@ -152,7 +174,7 @@ class TraceEvent:
             raise DedupGateError(
                 f"sequence must be non-negative, got {self.sequence}"
             )
-        _check_rate("score", self.score)
+        _check_finite("score", self.score)
 
     @property
     def key(self) -> tuple[str, str, int]:
@@ -162,7 +184,15 @@ class TraceEvent:
 
 @dataclass(frozen=True)
 class Thresholds:
-    """Declared budgets. Defaults are visible here, overridable per case."""
+    """Declared budgets. Defaults are visible here, overridable per case.
+
+    pass_threshold and gate_threshold are on the same declared scale
+    as the event scores; the defaults (0.5, 0.6) suit a normalized
+    scale, so a case scoring on another scale declares its own.
+    invariance_epsilon is absolute, in score units; exact dedup
+    yields a delta of exactly 0.0 on any scale, so the default
+    1e-12 needs no rescaling.
+    """
 
     pass_threshold: float = 0.5
     gate_threshold: float = 0.6
@@ -170,8 +200,8 @@ class Thresholds:
     invariance_epsilon: float = 1e-12
 
     def __post_init__(self) -> None:
-        _check_rate("pass_threshold", self.pass_threshold)
-        _check_rate("gate_threshold", self.gate_threshold)
+        _check_finite("pass_threshold", self.pass_threshold)
+        _check_finite("gate_threshold", self.gate_threshold)
         if isinstance(self.min_unique_events, bool) or not isinstance(
             self.min_unique_events, int
         ):

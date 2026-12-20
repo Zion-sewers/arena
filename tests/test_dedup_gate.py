@@ -243,7 +243,7 @@ def _event_sets(draw) -> tuple[TraceEvent, ...]:
             event_id=f"evt-{index}",
             sequence=index,
             task=draw(st.sampled_from(["code", "prose"])),
-            score=draw(st.floats(min_value=0.0, max_value=1.0)),
+            score=draw(st.floats(min_value=-1000.0, max_value=1000.0)),
         )
         for index in range(count)
     )
@@ -319,7 +319,7 @@ def test_strict_json_refusals(text: str) -> None:
         {"source": "s", "event_id": "e", "sequence": True, "task": "t",
          "score": 0.5},
         {"source": "s", "event_id": "e", "sequence": 0, "task": "t",
-         "score": 1.5},
+         "score": float("nan")},
         {"source": "s", "event_id": "e", "sequence": 0, "task": "t",
          "score": float("inf")},
     ],
@@ -336,3 +336,81 @@ def test_thresholds_validation() -> None:
         Thresholds(min_unique_events=0)
     with pytest.raises(DedupGateError):
         DedupCase(run_id="r", events=())
+
+
+# --- score scale: finite scores on a declared scale (hetero refutation) ----
+
+
+def test_unnormalized_finite_scores_are_accepted() -> None:
+    # Exact refuted case: a valid 0-100 benchmark score is not a rate.
+    event = TraceEvent(
+        source="s", event_id="e", sequence=0, task="code", score=87.5
+    )
+    assert event.score == 87.5
+    negative = TraceEvent(
+        source="s", event_id="e2", sequence=1, task="code", score=-12.5
+    )
+    assert negative.score == -12.5
+
+
+def test_unnormalized_scale_audit_is_invariant() -> None:
+    events = tuple(
+        TraceEvent(
+            source="worker-a" if index % 2 == 0 else "worker-b",
+            event_id=f"evt-{index}",
+            sequence=index,
+            task="code" if index % 3 else "prose",
+            score=35.0 + (index % 7) * 9.0,
+        )
+        for index in range(40)
+    )
+    thresholds = Thresholds(pass_threshold=50.0, gate_threshold=60.0)
+    report = audit_case(
+        DedupCase(run_id="r", events=events + events[:6],
+                  thresholds=thresholds)
+    )
+    assert report.verdict is Verdict.PASS
+    assert report.aggregate is not None
+    assert report.aggregate.mean_score > 1.0
+    assert report.aggregate.gate_pass is (
+        report.aggregate.mean_score >= 60.0
+    )
+    assert all(i.max_score_delta == 0.0 for i in report.injections)
+
+
+def test_unnormalized_case_from_json() -> None:
+    doc = {
+        "run_id": "r",
+        "thresholds": {"pass_threshold": 50.0, "gate_threshold": 60.0},
+        "events": [
+            {
+                "source": "s",
+                "event_id": f"e{index}",
+                "sequence": index,
+                "task": "code",
+                "score": 40.0 + index,
+            }
+            for index in range(40)
+        ],
+    }
+    assert audit_case(case_from_json(json.dumps(doc))).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), True, "87"])
+def test_non_finite_or_non_numeric_scores_refused(bad) -> None:
+    with pytest.raises(DedupGateError):
+        TraceEvent(source="s", event_id="e", sequence=0, task="t",
+                   score=bad)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"pass_threshold": float("nan")},
+        {"gate_threshold": float("inf")},
+        {"pass_threshold": True},
+    ],
+)
+def test_non_finite_thresholds_refused(kwargs) -> None:
+    with pytest.raises(DedupGateError):
+        Thresholds(**kwargs)
