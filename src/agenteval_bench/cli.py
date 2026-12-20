@@ -5578,7 +5578,7 @@ def cmd_metric_claim_alignment(args: list[str]) -> int:
         with open(case_path, encoding="utf-8") as f:
             card = case_from_json(f.read())
         report = audit_scorecard(card)
-    except (OSError, AlignmentError) as e:
+    except (OSError, UnicodeDecodeError, AlignmentError) as e:
         print(
             f"Error: cannot run metric-claim-alignment case: {e}",
             file=sys.stderr,
@@ -5614,7 +5614,8 @@ def cmd_metric_claim_alignment(args: list[str]) -> int:
         except OSError as e:
             print(f"Error: cannot write report: {e}", file=sys.stderr)
             return 2
-        print(f"Report: {out}")
+        if not as_json:
+            print(f"Report: {out}")
     if report.verdict is Verdict.PASS:
         return 0
     return 1
