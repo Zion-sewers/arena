@@ -248,6 +248,45 @@ from agenteval_bench.dispatch_simulation import (
     simulate,
     validate_dispatch_report,
 )
+from agenteval_bench.distractor_robustness import Case as DistractorCase
+from agenteval_bench.distractor_robustness import DistractorError
+from agenteval_bench.distractor_robustness import Document as DistractorDocument
+from agenteval_bench.distractor_robustness import Finding as DistractorFinding
+from agenteval_bench.distractor_robustness import (
+    FindingKind as DistractorFindingKind,
+)
+from agenteval_bench.distractor_robustness import (
+    Generation as DistractorGeneration,
+)
+from agenteval_bench.distractor_robustness import Label as DistractorLabel
+from agenteval_bench.distractor_robustness import Report as DistractorReport
+from agenteval_bench.distractor_robustness import Suite as DistractorSuite
+from agenteval_bench.distractor_robustness import (
+    SystemKind as DistractorSystemKind,
+)
+from agenteval_bench.distractor_robustness import (
+    SystemReport as DistractorSystemReport,
+)
+from agenteval_bench.distractor_robustness import (
+    SystemRun as DistractorSystemRun,
+)
+from agenteval_bench.distractor_robustness import Tier as DistractorTier
+from agenteval_bench.distractor_robustness import (
+    TierRecall as DistractorTierRecall,
+)
+from agenteval_bench.distractor_robustness import Verdict as DistractorVerdict
+from agenteval_bench.distractor_robustness import (
+    audit_suite as audit_distractor_suite,
+)
+from agenteval_bench.distractor_robustness import (
+    case_from_json as distractor_case_from_json,
+)
+from agenteval_bench.distractor_robustness import (
+    influence as distractor_influence,
+)
+from agenteval_bench.distractor_robustness import (
+    render_summary as render_distractor_summary,
+)
 from agenteval_bench.diverge import (
     Candidate,
     DivergePolicy,
@@ -942,6 +981,21 @@ __all__ = [
     "DispatchPolicy",
     "DispatchReport",
     "DispatchSample",
+    "DistractorCase",
+    "DistractorDocument",
+    "DistractorError",
+    "DistractorFinding",
+    "DistractorFindingKind",
+    "DistractorGeneration",
+    "DistractorLabel",
+    "DistractorReport",
+    "DistractorSuite",
+    "DistractorSystemKind",
+    "DistractorSystemReport",
+    "DistractorSystemRun",
+    "DistractorTier",
+    "DistractorTierRecall",
+    "DistractorVerdict",
     "DivergePolicy",
     "DivergeSet",
     "DiversityReport",
@@ -1284,6 +1338,7 @@ __all__ = [
     "attribute_runs",
     "audit_case",
     "audit_dedup_gate_case",
+    "audit_distractor_suite",
     "audit_dream",
     "audit_expansion_suite",
     "audit_extraction",
@@ -1360,6 +1415,8 @@ __all__ = [
     "depth_observations_from_json",
     "detection_cases_from_json",
     "detection_policy_from_json",
+    "distractor_case_from_json",
+    "distractor_influence",
     "dream_case_from_json",
     "dream_is_due",
     "dream_next_due",
@@ -1434,6 +1491,7 @@ __all__ = [
     "render_call_injection_summary",
     "render_contamination_summary",
     "render_dedup_gate_summary",
+    "render_distractor_summary",
     "render_error_gates_summary",
     "render_expansion_summary",
     "render_final_state_summary",
