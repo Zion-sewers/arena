@@ -541,6 +541,45 @@ from agenteval_bench.memory_eval import (
     memory_case_from_dict,
     memory_case_from_json,
 )
+from agenteval_bench.metric_claim_alignment import (
+    AlignmentError as MetricClaimAlignmentError,
+)
+from agenteval_bench.metric_claim_alignment import Claim as MetricClaim
+from agenteval_bench.metric_claim_alignment import (
+    Finding as MetricClaimFinding,
+)
+from agenteval_bench.metric_claim_alignment import (
+    FindingKind as MetricClaimFindingKind,
+)
+from agenteval_bench.metric_claim_alignment import (
+    MetricName as AlignmentMetricName,
+)
+from agenteval_bench.metric_claim_alignment import (
+    Query as MetricClaimQuery,
+)
+from agenteval_bench.metric_claim_alignment import (
+    RelevanceKind as MetricRelevanceKind,
+)
+from agenteval_bench.metric_claim_alignment import (
+    Report as MetricClaimReport,
+)
+from agenteval_bench.metric_claim_alignment import ReportedMetric
+from agenteval_bench.metric_claim_alignment import (
+    Scorecard as MetricScorecard,
+)
+from agenteval_bench.metric_claim_alignment import (
+    Verdict as MetricClaimVerdict,
+)
+from agenteval_bench.metric_claim_alignment import audit_scorecard
+from agenteval_bench.metric_claim_alignment import (
+    case_from_json as metric_claim_case_from_json,
+)
+from agenteval_bench.metric_claim_alignment import (
+    compute_metric as compute_alignment_metric,
+)
+from agenteval_bench.metric_claim_alignment import (
+    render_summary as render_metric_claim_summary,
+)
 from agenteval_bench.metric_ledger import (
     METRIC_LEDGER,
     LedgerAudit,
@@ -1120,6 +1159,17 @@ __all__ = [
     "MemoryDecision",
     "MemoryReport",
     "MemoryVerdict",
+    "AlignmentMetricName",
+    "MetricClaim",
+    "MetricClaimAlignmentError",
+    "MetricClaimFinding",
+    "MetricClaimFindingKind",
+    "MetricClaimQuery",
+    "MetricClaimReport",
+    "MetricClaimVerdict",
+    "MetricRelevanceKind",
+    "MetricScorecard",
+    "ReportedMetric",
     "MetricAssumption",
     "MetricKind",
     "MetricSignal",
@@ -1464,6 +1514,10 @@ __all__ = [
     "measure_description_bits",
     "memory_case_from_dict",
     "memory_case_from_json",
+    "audit_scorecard",
+    "compute_alignment_metric",
+    "metric_claim_case_from_json",
+    "render_metric_claim_summary",
     "normalize_tokens",
     "normalize_trace",
     "normalized_similarity",
