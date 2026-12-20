@@ -5335,6 +5335,75 @@ def cmd_stage_substitution(args: list[str]) -> int:
     return 1
 
 
+def cmd_dedup_gate(args: list[str]) -> int:
+    """Dedup-before-aggregation gate for trace ingestion (arena#85).
+
+    Identity-keyed dedup stage before aggregation, 5%/20%
+    exact-duplicate injection invariance, bypass tripwire, and
+    per-source absorption counts. Exit 0 PASS, 1 FAIL or UNKNOWN,
+    2 bad input.
+    """
+    from agenteval_bench.dedup_gate import (
+        DedupGateError,
+        Verdict,
+        audit_case,
+        case_from_json,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: dedup-gate takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        report = audit_case(case)
+    except (OSError, DedupGateError) as e:
+        print(f"Error: cannot run dedup-gate case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured(
+        {"dedup_duplicate_absorption_rate": True}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "dedup-gate",
+        "dedup_duplicate_absorption_rate": report.absorption_rate,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(
+            "dedup_duplicate_absorption_rate: "
+            f"{report.absorption_rate:.4f}"
+        )
+        print(ledger_audit.summary("dedup-gate"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
+
 def cmd_token_drop(args: list[str]) -> int:
     """Token drop-rate battery for MoE/router runs (arena#84).
 
@@ -5573,6 +5642,12 @@ def main() -> None:
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
         print("                                 2 bad input; substituted stages")
         print("                                 reject end-to-end claims)")
+        print("       agenteval-bench dedup-gate --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; dedup-before-")
+        print("                                 aggregation gate, duplicate")
+        print("                                 injection invariance)")
         print("       agenteval-bench token-drop --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
@@ -5685,6 +5760,8 @@ def main() -> None:
         sys.exit(cmd_label_schema(rest))
     elif cmd == "stage-substitution":
         sys.exit(cmd_stage_substitution(rest))
+    elif cmd == "dedup-gate":
+        sys.exit(cmd_dedup_gate(rest))
     elif cmd == "token-drop":
         sys.exit(cmd_token_drop(rest))
     elif cmd == "snapshot":

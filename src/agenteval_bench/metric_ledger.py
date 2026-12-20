@@ -1734,6 +1734,43 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "dedup_duplicate_absorption_rate": MetricSpec(
+            name="dedup_duplicate_absorption_rate",
+            kind=MetricKind.HARD,
+            phenomenon="exact-duplicate trace events absorbed by the "
+            "identity-keyed dedup stage per recorded event, counted "
+            "before aggregation so at-least-once redelivery cannot "
+            "move benchmark scores (arena#85)",
+            assumptions=(
+                _a(
+                    "The rate is meaningless without the invariance "
+                    "evidence beside it: scores and the gate decision "
+                    "must not move under 5 and 20 percent exact-"
+                    "duplicate injection, and the raw un-deduped mean "
+                    "delta shows the stage is load-bearing",
+                    "a low absorption rate is quoted as proof scores "
+                    "are duplication-proof with no injection result",
+                ),
+                _a(
+                    "Identity is (source, event_id, sequence): the "
+                    "same event_id from another source is a distinct "
+                    "event, and a key reused with a different task or "
+                    "score is a conflict that fails the audit rather "
+                    "than being absorbed",
+                    "absorption is quoted while key conflicts or "
+                    "cross-source collisions are silently merged",
+                ),
+                _a(
+                    "The rate validates the recorded stream, not the "
+                    "producer; duplicates minted with fresh event_ids "
+                    "or events lost before recording are invisible, "
+                    "and a declared pipeline that aggregates before "
+                    "deduping fails as a bypassed stage",
+                    "the rate is quoted as proof the producer "
+                    "delivered exactly once",
+                ),
+            ),
+        ),
         "token_drop_overall_rate": MetricSpec(
             name="token_drop_overall_rate",
             kind=MetricKind.HARD,
