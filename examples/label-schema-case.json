@@ -1,0 +1,47 @@
+{
+  "schema_version": "invoice-v2",
+  "labels": [
+    {
+      "name": "TOTAL_PRICE",
+      "definition": "final sum charged after tax discounts and shipping",
+      "exclusivity_note": "excludes UNIT_PRICE and ORDER_ID on the same span",
+      "positive_examples": ["Total: 120.00"],
+      "negative_examples": ["Unit price: 10.00"],
+      "ambiguous_rules": "when subtotal and total both appear, take the final charged sum"
+    },
+    {
+      "name": "UNIT_PRICE",
+      "definition": "price of a single item before quantity multiplication",
+      "exclusivity_note": "excludes TOTAL_PRICE on the same span",
+      "positive_examples": ["Unit price: 10.00"],
+      "negative_examples": ["Total: 120.00"],
+      "ambiguous_rules": "a price beside a quantity column is the unit price"
+    },
+    {
+      "name": "ORDER_ID",
+      "definition": "unique identifier assigned to the purchase order",
+      "exclusivity_note": "excludes INVOICE_ID on the same span",
+      "positive_examples": ["Order #A-1042"],
+      "negative_examples": ["Invoice #INV-77"],
+      "ambiguous_rules": "prefer the identifier in the order header"
+    },
+    {
+      "name": "INVOICE_ID",
+      "definition": "identifier printed on the issued invoice document",
+      "exclusivity_note": "excludes ORDER_ID on the same span",
+      "positive_examples": ["Invoice #INV-77"],
+      "negative_examples": ["Order #A-1042"],
+      "ambiguous_rules": "prefer the identifier beside the invoice date"
+    }
+  ],
+  "confusions": [
+    {"gold_label": "TOTAL_PRICE", "predicted_label": "TOTAL_PRICE", "count": 190},
+    {"gold_label": "UNIT_PRICE", "predicted_label": "UNIT_PRICE", "count": 180},
+    {"gold_label": "ORDER_ID", "predicted_label": "ORDER_ID", "count": 170},
+    {"gold_label": "INVOICE_ID", "predicted_label": "INVOICE_ID", "count": 160},
+    {"gold_label": "TOTAL_PRICE", "predicted_label": "UNIT_PRICE", "count": 8},
+    {"gold_label": "UNIT_PRICE", "predicted_label": "TOTAL_PRICE", "count": 6},
+    {"gold_label": "ORDER_ID", "predicted_label": "INVOICE_ID", "count": 4},
+    {"gold_label": "INVOICE_ID", "predicted_label": "ORDER_ID", "count": 3}
+  ]
+}
