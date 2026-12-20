@@ -523,3 +523,82 @@ def test_worst_case_formula_and_total_gate(
     assert report.verdict is Verdict.PASS
     tight = replace(plan, total_ceiling=worst - 1)
     assert FindingKind.TOTAL_EXCEEDED in kinds(tight)
+
+
+def test_discovery_ties_literal_ceiling_to_declaration(tmp_path: Path) -> None:
+    plan = honest_plan()
+    (tmp_path / "mismatch.py").write_text(
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "# fanout: judge-calls\n"
+        "pool = ThreadPoolExecutor(max_workers=64)\n",
+        encoding="utf-8",
+    )
+    findings = audit_source_tree(plan, tmp_path)
+    assert {f.kind for f in findings} == {FindingKind.CEILING_MISMATCH_AT_SITE}
+
+
+def test_discovery_runner_exemption_and_alias_abuse(tmp_path: Path) -> None:
+    plan = honest_plan()
+    (tmp_path / "abuse.py").write_text(
+        "from concurrent.futures import ThreadPoolExecutor as Pool\n"
+        "# fanout-runner\n"
+        "pool = Pool(max_workers=64)\n",
+        encoding="utf-8",
+    )
+    findings = audit_source_tree(plan, tmp_path)
+    assert {f.kind for f in findings} == {FindingKind.UNDECLARED_FANOUT_SITE}
+
+
+def test_launcher_refuses_failing_plan_and_runs_passing_one(
+    tmp_path: Path,
+) -> None:
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    example = root / "examples" / "bounded-fanout-plan.json"
+    marker = tmp_path / "ran.txt"
+    command = [
+        sys.executable,
+        "-c",
+        f"open({str(marker)!r}, 'w').write('ran')",
+    ]
+    launcher = [sys.executable, str(root / "tools" / "bounded_launch.py")]
+
+    bad_plan = tmp_path / "bad.json"
+    bad_plan.write_text(
+        json.dumps(
+            {
+                "name": "x",
+                "total_ceiling": 24,
+                "total_rationale": TOTAL_RATIONALE,
+                "points": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    refused = subprocess.run(
+        [*launcher, "--plan", str(bad_plan), "--", *command],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode == 1
+    assert not marker.exists()
+
+    allowed = subprocess.run(
+        [
+            *launcher,
+            "--plan",
+            str(example),
+            "--source-root",
+            str(root / "src"),
+            "--",
+            *command,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert allowed.returncode == 0, allowed.stderr
+    assert marker.read_text(encoding="utf-8") == "ran"

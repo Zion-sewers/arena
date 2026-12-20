@@ -126,6 +126,7 @@ class FindingKind(Enum):
     TOTAL_EXCEEDED = "total_exceeded"
     UNDECLARED_FANOUT_SITE = "undeclared_fanout_site"
     UNBOUNDED_EXECUTOR_SITE = "unbounded_executor_site"
+    CEILING_MISMATCH_AT_SITE = "ceiling_mismatch_at_site"
 
 
 def _check_ceiling_type(value: object, what: str) -> None:
@@ -470,6 +471,7 @@ class ExecutorSite:
     executor: str
     marker: str | None  # declared point name, "fanout-runner", or None
     bounded: bool  # explicit max_workers present and not None
+    literal_ceiling: int | None  # max_workers literal value, if written as one
 
 
 def _comment_markers(source: str) -> dict[int, str]:
@@ -499,22 +501,36 @@ def find_executor_sites(root: Path) -> tuple[ExecutorSite, ...]:
         except (OSError, SyntaxError, UnicodeDecodeError):
             continue
         markers = _comment_markers(source)
+        aliases: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in _EXECUTOR_NAMES:
+                        aliases[alias.asname or alias.name] = alias.name
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
             if isinstance(func, ast.Name):
-                executor = func.id
+                executor = aliases.get(func.id, func.id)
             elif isinstance(func, ast.Attribute):
                 executor = func.attr
             else:
                 continue
             if executor not in _EXECUTOR_NAMES:
                 continue
-            bounded = any(
-                kw.arg == "max_workers"
-                and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
-                for kw in node.keywords
+            max_workers = next(
+                (kw.value for kw in node.keywords if kw.arg == "max_workers"), None
+            )
+            bounded = max_workers is not None and not (
+                isinstance(max_workers, ast.Constant) and max_workers.value is None
+            )
+            literal_ceiling = (
+                max_workers.value
+                if isinstance(max_workers, ast.Constant)
+                and isinstance(max_workers.value, int)
+                and not isinstance(max_workers.value, bool)
+                else None
             )
             marker = next(
                 (markers[line] for line in range(node.lineno, node.lineno - 4, -1)
@@ -528,6 +544,7 @@ def find_executor_sites(root: Path) -> tuple[ExecutorSite, ...]:
                     executor=executor,
                     marker=marker,
                     bounded=bounded,
+                    literal_ceiling=literal_ceiling,
                 )
             )
     return tuple(sites)
@@ -535,7 +552,7 @@ def find_executor_sites(root: Path) -> tuple[ExecutorSite, ...]:
 
 def audit_source_tree(plan: FanoutPlan, root: Path) -> tuple[Finding, ...]:
     """Fail on any executor site the plan does not declare."""
-    declared = {p.name for p in plan.points}
+    declared = {p.name: p for p in plan.points}
     findings: list[Finding] = []
     for site in find_executor_sites(root):
         subject = f"{site.path}:{site.line}"
@@ -557,13 +574,37 @@ def audit_source_tree(plan: FanoutPlan, root: Path) -> tuple[Finding, ...]:
                     "marker naming a declared fan-out point",
                 )
             )
-        elif site.marker != "fanout-runner" and site.marker not in declared:
+        elif site.marker == "fanout-runner":
+            if Path(site.path).name != "bounded_fanout.py":
+                findings.append(
+                    Finding(
+                        FindingKind.UNDECLARED_FANOUT_SITE,
+                        subject,
+                        "'# fanout-runner' exemption is only valid inside "
+                        "bounded_fanout.py itself",
+                    )
+                )
+        elif site.marker not in declared:
             findings.append(
                 Finding(
                     FindingKind.UNDECLARED_FANOUT_SITE,
                     subject,
                     f"fan-out marker names {site.marker!r}, which the plan "
                     "does not declare",
+                )
+            )
+        elif (
+            site.literal_ceiling is not None
+            and site.literal_ceiling != declared[site.marker].ceiling
+        ):
+            findings.append(
+                Finding(
+                    FindingKind.CEILING_MISMATCH_AT_SITE,
+                    subject,
+                    f"site constructs {site.executor} with "
+                    f"max_workers={site.literal_ceiling}, but point "
+                    f"{site.marker!r} declares ceiling "
+                    f"{declared[site.marker].ceiling}",
                 )
             )
     return tuple(findings)
@@ -639,11 +680,14 @@ class FanoutRuntime:
                 "own work; declare a separate nested point instead"
             )
         semaphore = self._semaphores.get(point_name)
+        run_peak = 0
+        run_inflight = 0
         workers: set[int] = set()
         workers_lock = threading.Lock()
         count = 0
 
         def wrapped(item: T) -> R:
+            nonlocal run_peak, run_inflight
             if semaphore is not None:
                 semaphore.acquire()
             self._total.acquire()
@@ -656,10 +700,14 @@ class FanoutRuntime:
                 self._total_peak = max(self._total_peak, self._total_inflight)
             with workers_lock:
                 workers.add(threading.get_ident())
+                run_inflight += 1
+                run_peak = max(run_peak, run_inflight)
             token = _active_points.set(_active_points.get() | {point_name})
             try:
                 return fn(item)
             finally:
+                with workers_lock:
+                    run_inflight -= 1
                 _active_points.reset(token)
                 with self._lock:
                     self._inflight[point_name] -= 1
@@ -696,7 +744,7 @@ class FanoutRuntime:
             ceiling=point.ceiling,
             scope=point.scope,
             items=count,
-            peak_inflight=self.peak_inflight(point_name),
+            peak_inflight=run_peak,
             distinct_workers=len(workers),
             results=tuple(results),
         )
