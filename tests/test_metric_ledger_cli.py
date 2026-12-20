@@ -3363,19 +3363,15 @@ def test_distractor_robustness_scans_influence_gap(monkeypatch, capsys):
                 None,
                 "per-tier label recall row (declared component)",
             ),
-            (
-                r"^  FINDING kind=\S+ ",
-                None,
-                "finding row (declared component)",
-            ),
         ],
     )
 
 
 def test_metric_claim_alignment_scans_violation_rate(monkeypatch, capsys):
     # arena#88: the violation rate is a HARD proportion over gate
-    # checks; scorecard, recomputed-value, and finding rows are its
-    # declared components. The shipped example is an honest graded
+    # checks; recomputed-value rows are its declared components.
+    # Scorecard and finding rows carry no decimal metric value, so
+    # they are not declared renderings in this scan. The shipped example is an honest graded
     # ranking card, so the command exits 0.
     code, out, _ = _run(
         [
@@ -3398,19 +3394,9 @@ def test_metric_claim_alignment_scans_violation_rate(monkeypatch, capsys):
                 "metric_claim_alignment_violation_rate line",
             ),
             (
-                r"^  SCORECARD name=\S+ checks=\d+ findings=",
-                None,
-                "scorecard row (declared component)",
-            ),
-            (
                 r"^  RECOMPUTED metric=\S+ value=",
                 None,
                 "recomputed value row (declared component)",
-            ),
-            (
-                r"^  FINDING kind=\S+ ",
-                None,
-                "finding row (declared component)",
             ),
         ],
     )
