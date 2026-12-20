@@ -3323,6 +3323,55 @@ def test_expansion_attribution_scans_min_precision(monkeypatch, capsys):
         ],
     )
 
+def test_distractor_robustness_scans_influence_gap(monkeypatch, capsys):
+    # arena#87: the irrelevance-influence gap is a HARD proportion
+    # over recorded generations; suite, per-system, per-tier, and
+    # finding rows are its declared components. The shipped example
+    # is a 40-case suite that passes, so the command exits 0.
+    code, out, _ = _run(
+        [
+            "distractor-robustness",
+            "--case",
+            _examples("distractor-robustness-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "distractor-robustness verdict: pass" in out
+    assert "Metric ledger (distractor-robustness): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "distractor-robustness",
+        [
+            (
+                r"^distractor_robustness_influence_gap: \d+\.\d+",
+                "distractor_robustness_influence_gap",
+                "distractor_robustness_influence_gap line",
+            ),
+            (
+                r"^  SUITE suite=\S+ cases=\d+ gap=",
+                None,
+                "suite row (declared component)",
+            ),
+            (
+                r"^  SYSTEM system=\S+ influence=",
+                None,
+                "per-system row (declared component)",
+            ),
+            (
+                r"^  TIER system=\S+ tier=\S+ recall=",
+                None,
+                "per-tier label recall row (declared component)",
+            ),
+            (
+                r"^  FINDING kind=\S+ ",
+                None,
+                "finding row (declared component)",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3373,6 +3422,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("token-drop", None): "test_token_drop_scans_overall_rate",
     ("dedup-gate", None): "test_dedup_gate_scans_absorption_rate",
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
+    ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

@@ -5476,6 +5476,78 @@ def cmd_expansion_attribution(args: list[str]) -> int:
     return 1
 
 
+def cmd_distractor_robustness(args: list[str]) -> int:
+    """RAFT distractor-robustness battery (arena#87).
+
+    Irrelevance-influence separation between raft-trained and
+    plain-rag recorded generations on a 40-case suite, with the
+    adversarial near-duplicate tier and per-tier label agreement.
+    Exit 0 PASS, 1 FAIL or UNKNOWN, 2 bad input.
+    """
+    from agenteval_bench.distractor_robustness import (
+        DistractorError,
+        Verdict,
+        audit_suite,
+        case_from_json,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: distractor-robustness takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            suite = case_from_json(f.read())
+        report = audit_suite(suite)
+    except (OSError, DistractorError) as e:
+        print(
+            f"Error: cannot run distractor-robustness case: {e}",
+            file=sys.stderr,
+        )
+        return 2
+    ledger_audit = audit_measured(
+        {"distractor_robustness_influence_gap": True}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "distractor-robustness",
+        "distractor_robustness_influence_gap": report.influence_gap,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(
+            "distractor_robustness_influence_gap: "
+            f"{report.influence_gap:.4f}"
+        )
+        print(ledger_audit.summary("distractor-robustness"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
+
 def cmd_token_drop(args: list[str]) -> int:
     """Token drop-rate battery for MoE/router runs (arena#84).
 
@@ -5725,6 +5797,12 @@ def main() -> None:
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
         print("                                 2 bad input; what expansion")
         print("                                 added, not aggregate hit rate)")
+        print("       agenteval-bench distractor-robustness --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; RAFT irrelevance-")
+        print("                                 influence separation, near-")
+        print("                                 duplicate adversarial tier)")
         print("       agenteval-bench token-drop --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
@@ -5841,6 +5919,8 @@ def main() -> None:
         sys.exit(cmd_dedup_gate(rest))
     elif cmd == "expansion-attribution":
         sys.exit(cmd_expansion_attribution(rest))
+    elif cmd == "distractor-robustness":
+        sys.exit(cmd_distractor_robustness(rest))
     elif cmd == "token-drop":
         sys.exit(cmd_token_drop(rest))
     elif cmd == "snapshot":

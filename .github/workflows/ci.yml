@@ -171,3 +171,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.expansion_attribution_demo
       - name: Expansion-attribution CLI (recorded 50-case suite, three strategies ranked)
         run: agenteval-bench expansion-attribution --case examples/expansion-attribution-case.json
+      - name: Distractor-robustness demo (RAFT separation; both-resist, near-duplicate collapse, constant-wrong cases)
+        run: PYTHONPATH=src python -m agenteval_bench.distractor_robustness_demo
+      - name: Distractor-robustness CLI (recorded 40-case suite, influence gap measured)
+        run: agenteval-bench distractor-robustness --case examples/distractor-robustness-case.json

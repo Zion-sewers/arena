@@ -1809,6 +1809,46 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "distractor_robustness_influence_gap": MetricSpec(
+            name="distractor_robustness_influence_gap",
+            kind=MetricKind.HARD,
+            phenomenon="plain-rag minus raft-trained irrelevance "
+            "influence on a 40-case recorded suite: how much more "
+            "labeled irrelevant documents move the baseline "
+            "generator's output and answer than the RAFT-trained "
+            "generator's (arena#87)",
+            assumptions=(
+                _a(
+                    "The gap is meaningless without the per-system "
+                    "influence, near-duplicate influence, base "
+                    "accuracy, and per-tier label recall beside it: "
+                    "a large gap with a collapsed near-duplicate "
+                    "tier is a failed battery, not resistance",
+                    "the gap is quoted as distractor resistance "
+                    "while adversarial near-duplicates flip the "
+                    "RAFT answers",
+                ),
+                _a(
+                    "Influence is deterministic from recorded "
+                    "outputs (token-overlap divergence plus "
+                    "answer-change, half weight each) with no "
+                    "judge; a faithful paraphrase scores divergence "
+                    "without an answer change, and the recording "
+                    "is validated for shape, not recorder honesty",
+                    "the gap is quoted as judge-verified semantic "
+                    "robustness of a live generator",
+                ),
+                _a(
+                    "Separation needs evidence: a suite where the "
+                    "baseline never both resists and succumbs, or "
+                    "either system cannot answer from relevant "
+                    "documents alone, is UNKNOWN, and duplicate "
+                    "questions are refused",
+                    "a constructed suite where the baseline always "
+                    "succumbs is quoted as measured discrimination",
+                ),
+            ),
+        ),
         "token_drop_overall_rate": MetricSpec(
             name="token_drop_overall_rate",
             kind=MetricKind.HARD,
