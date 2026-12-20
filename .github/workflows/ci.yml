@@ -179,3 +179,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.metric_claim_alignment_demo
       - name: Metric-claim alignment CLI (recorded graded ranking card, three-k disclosure)
         run: agenteval-bench metric-claim-alignment --case examples/metric-claim-alignment-case.json
+      - name: Fused-channel ablation demo (healthy both live; dead, redundant-undeclared, harmful fail by name; declared backup passes)
+        run: PYTHONPATH=src python -m agenteval_bench.fused_channel_ablation_demo
+      - name: Fused-channel ablation CLI (recorded visual plus text fusion, both channels live)
+        run: agenteval-bench fused-channel-ablation --case examples/fused-channel-ablation-case.json

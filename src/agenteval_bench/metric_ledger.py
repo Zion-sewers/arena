@@ -1884,6 +1884,44 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "fused_channel_ablation_violation_rate": MetricSpec(
+            name="fused_channel_ablation_violation_rate",
+            kind=MetricKind.HARD,
+            phenomenon="typed fused-channel findings per gate check "
+            "on one recorded case: whether every channel in a "
+            "weighted-sum fusion layer earns its place, by "
+            "leave-one-out marginal contribution and exact Shapley "
+            "attribution against nDCG@k (arena#89)",
+            assumptions=(
+                _a(
+                    "The rate is meaningless without the finding "
+                    "kinds and channel names beside it: one "
+                    "dead_channel finding means half the fused "
+                    "system may be off while the aggregate still "
+                    "looks respectable",
+                    "a low rate is quoted as fusion health while a "
+                    "named dead or harmful channel stands",
+                ),
+                _a(
+                    "Attribution is computed from recorded channel "
+                    "scores and grades, not from the live system: "
+                    "stale recordings, dishonest grades, and "
+                    "traffic the query set does not cover are "
+                    "outside the battery",
+                    "a passing case is quoted as proof the live "
+                    "channels are healthy on production traffic",
+                ),
+                _a(
+                    "Epsilon is declared by the case and exact "
+                    "Shapley caps cases at ten channels; rates are "
+                    "not comparable across cases with different "
+                    "epsilon, k, or channel counts, so compare "
+                    "verdicts, kinds, and marginals, not rates",
+                    "violation rates are ranked across unlike fused "
+                    "systems as a quality leaderboard",
+                ),
+            ),
+        ),
         "token_drop_overall_rate": MetricSpec(
             name="token_drop_overall_rate",
             kind=MetricKind.HARD,
