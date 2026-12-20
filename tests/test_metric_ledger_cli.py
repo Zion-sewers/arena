@@ -3416,6 +3416,33 @@ def test_metric_claim_alignment_scans_violation_rate(monkeypatch, capsys):
     )
 
 
+def test_metric_claim_alignment_json_out_stdout_is_pure_json(
+    monkeypatch, capsys, tmp_path
+):
+    # arena#88 fix-forward: --json --out must not print a Report line
+    # into stdout; stdout stays parseable JSON.
+    import json as _json
+
+    out_path = tmp_path / "report.json"
+    code, out, _ = _run(
+        [
+            "metric-claim-alignment",
+            "--case",
+            _examples("metric-claim-alignment-case.json"),
+            "--json",
+            "--out",
+            str(out_path),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    payload = _json.loads(out)
+    assert payload["command"] == "metric-claim-alignment"
+    assert _json.loads(out_path.read_text())["command"] == (
+        "metric-claim-alignment"
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
