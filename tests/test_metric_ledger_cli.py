@@ -3434,6 +3434,45 @@ def test_metric_claim_alignment_json_out_stdout_is_pure_json(
     )
 
 
+
+def test_fused_channel_ablation_scans_violation_rate(monkeypatch, capsys):
+    # arena#89: the violation rate is a HARD proportion over gate
+    # checks; case and per-channel attribution rows are its declared
+    # components. The shipped example is a healthy visual plus text
+    # fusion with both channels live, so the command exits 0.
+    code, out, _ = _run(
+        [
+            "fused-channel-ablation",
+            "--case",
+            _examples("fused-channel-ablation-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "fused-channel-ablation verdict: pass" in out
+    assert "Metric ledger (fused-channel-ablation): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "fused-channel-ablation",
+        [
+            (
+                r"^fused_channel_ablation_violation_rate: \d+\.\d+",
+                "fused_channel_ablation_violation_rate",
+                "fused_channel_ablation_violation_rate line",
+            ),
+            (
+                r"^  CASE name=\S+ checks=\d+ .*fused_ndcg=",
+                None,
+                "case row (declared component)",
+            ),
+            (
+                r"^  CHANNEL name=\S+ class=\S+ marginal=",
+                None,
+                "per-channel attribution row (declared component)",
+            ),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3486,6 +3525,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
+    ("fused-channel-ablation", None): "test_fused_channel_ablation_scans_violation_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
