@@ -172,6 +172,29 @@ from agenteval_bench.decision import (
     default_policy,
     policy_fingerprint,
 )
+from agenteval_bench.decision_hygiene import Axis as HygieneAxis
+from agenteval_bench.decision_hygiene import Case as DecisionHygieneCase
+from agenteval_bench.decision_hygiene import Finding as HygieneFinding
+from agenteval_bench.decision_hygiene import (
+    FindingKind as HygieneFindingKind,
+)
+from agenteval_bench.decision_hygiene import HygieneError
+from agenteval_bench.decision_hygiene import Report as DecisionHygieneReport
+from agenteval_bench.decision_hygiene import Trace as DecisionTrace
+from agenteval_bench.decision_hygiene import TraceScore as HygieneTraceScore
+from agenteval_bench.decision_hygiene import Verdict as HygieneVerdict
+from agenteval_bench.decision_hygiene import (
+    audit_case as audit_decision_hygiene_case,
+)
+from agenteval_bench.decision_hygiene import (
+    case_from_json as decision_hygiene_case_from_json,
+)
+from agenteval_bench.decision_hygiene import (
+    render_summary as render_decision_hygiene_summary,
+)
+from agenteval_bench.decision_hygiene import (
+    score_trace as score_decision_trace,
+)
 from agenteval_bench.decoding_stability import (
     ActionDecision,
     CascadeKindReport,
@@ -986,7 +1009,10 @@ __all__ = [
     "CurvePoint",
     "Decision",
     "DecisionAction",
+    "DecisionHygieneCase",
+    "DecisionHygieneReport",
     "DecisionPolicy",
+    "DecisionTrace",
     "DeclaredSymmetry",
     "DecodingGatePolicy",
     "DecodingGateVerdict",
@@ -1121,6 +1147,12 @@ __all__ = [
     "HoldoutRegistry",
     "HoldoutSplit",
     "HopBucket",
+    "HygieneAxis",
+    "HygieneError",
+    "HygieneFinding",
+    "HygieneFindingKind",
+    "HygieneTraceScore",
+    "HygieneVerdict",
     "IndependentEvidence",
     "IndependentSignalKind",
     "InferenceLadderReport",
@@ -1386,6 +1418,7 @@ __all__ = [
     "attribute_run",
     "attribute_runs",
     "audit_case",
+    "audit_decision_hygiene_case",
     "audit_dedup_gate_case",
     "audit_distractor_suite",
     "audit_dream",
@@ -1441,6 +1474,7 @@ __all__ = [
     "cosine",
     "decide",
     "decide_from_runs",
+    "decision_hygiene_case_from_json",
     "decisions_from_json",
     "decoding_runs_from_json",
     "dedup_gate_case_from_json",
@@ -1542,6 +1576,7 @@ __all__ = [
     "render_boundary_summary",
     "render_call_injection_summary",
     "render_contamination_summary",
+    "render_decision_hygiene_summary",
     "render_dedup_gate_summary",
     "render_distractor_summary",
     "render_error_gates_summary",
@@ -1583,6 +1618,7 @@ __all__ = [
     "run_triple_regime_replay",
     "score_case",
     "score_chain_response",
+    "score_decision_trace",
     "segment_counts",
     "select",
     "select_by_total_length",

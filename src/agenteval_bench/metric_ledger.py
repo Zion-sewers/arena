@@ -1849,6 +1849,46 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "decision_hygiene_violation_rate": MetricSpec(
+            name="decision_hygiene_violation_rate",
+            kind=MetricKind.HARD,
+            phenomenon="typed decision-hygiene findings per axis "
+            "check on one battery: base-rate citation, "
+            "reversibility classification, and belief-update "
+            "condition credited pre-decision only, reported per "
+            "axis beside, never blended into, the outcome rate "
+            "(arena#92)",
+            assumptions=(
+                _a(
+                    "The rate is meaningless without the per-axis "
+                    "means and finding kinds beside it: a battery "
+                    "can post a low rate while one whole axis is "
+                    "absent, which is why every axis mean gates "
+                    "separately",
+                    "a low rate is quoted as sound process while "
+                    "an axis_below_threshold finding stands",
+                ),
+                _a(
+                    "The axes check that hygiene was stated before "
+                    "the decision in checkable form, not that the "
+                    "stated base rate is right, the door was "
+                    "classified correctly against the world, or "
+                    "the agent would actually update on trigger",
+                    "a passing battery is quoted as proof the "
+                    "decisions themselves were good",
+                ),
+                _a(
+                    "Process and outcome are separate columns by "
+                    "construction: the verdict never reads the "
+                    "outcome, so a correct-outcome battery can "
+                    "fail and a wrong-outcome battery can pass; "
+                    "quoting either column alone reintroduces "
+                    "resulting",
+                    "the outcome rate is quoted as the headline "
+                    "and the process axes as decoration",
+                ),
+            ),
+        ),
         "metric_claim_alignment_violation_rate": MetricSpec(
             name="metric_claim_alignment_violation_rate",
             kind=MetricKind.HARD,

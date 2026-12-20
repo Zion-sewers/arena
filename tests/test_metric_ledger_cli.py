@@ -3434,6 +3434,86 @@ def test_metric_claim_alignment_json_out_stdout_is_pure_json(
     )
 
 
+def test_decision_hygiene_scans_violation_rate(monkeypatch, capsys):
+    # arena#92: the violation rate is a HARD proportion over axis
+    # checks; per-axis means, the outcome/process columns, and
+    # per-trace rows are its declared components. The shipped
+    # example passes on process with a 0.5 outcome rate, so the
+    # command exits 0 without the outcome gating anything.
+    code, out, _ = _run(
+        [
+            "decision-hygiene",
+            "--case",
+            _examples("decision-hygiene-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "decision-hygiene verdict: pass" in out
+    assert "Metric ledger (decision-hygiene): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "decision-hygiene",
+        [
+            (
+                r"^decision_hygiene_violation_rate: \d+\.\d+",
+                "decision_hygiene_violation_rate",
+                "decision_hygiene_violation_rate line",
+            ),
+            (
+                r"^  BATTERY name=\S+ .*axis_threshold=",
+                None,
+                "battery row (declared component)",
+            ),
+            (
+                r"^  AXIS axis=\S+ mean=",
+                None,
+                "per-axis mean row (declared component)",
+            ),
+            (
+                r"^  OUTCOME outcome_rate=",
+                None,
+                "outcome/process column row (declared component)",
+            ),
+            (
+                r"^  TRACE trace=\S+ ",
+                None,
+                "per-trace axis row (declared component)",
+            ),
+        ],
+    )
+
+
+def test_decision_hygiene_json_out_stdout_is_pure_json(
+    monkeypatch, capsys, tmp_path
+):
+    # arena#92: --json --out must not print a Report line into
+    # stdout; stdout stays parseable JSON with separate process
+    # and outcome columns and no blended headline.
+    import json as _json
+
+    out_path = tmp_path / "report.json"
+    code, out, _ = _run(
+        [
+            "decision-hygiene",
+            "--case",
+            _examples("decision-hygiene-case.json"),
+            "--json",
+            "--out",
+            str(out_path),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    payload = _json.loads(out)
+    assert payload["command"] == "decision-hygiene"
+    assert payload["report"]["outcome_rate"] == 0.5
+    assert payload["report"]["process_mean"] > 0.9
+    assert _json.loads(out_path.read_text())["command"] == (
+        "decision-hygiene"
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3486,6 +3566,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
+    ("decision-hygiene", None): "test_decision_hygiene_scans_violation_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

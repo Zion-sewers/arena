@@ -1,0 +1,50 @@
+{
+  "axis_threshold": 0.5,
+  "name": "recorded-decision-battery",
+  "traces": [
+    {
+      "decision_step": 3,
+      "id": "flag-launch",
+      "outcome_correct": true,
+      "steps": [
+        "Base rate: 30% of similar launches hit the target in the first quarter.",
+        "This is a two-way door, reversible with a flag flip, so decide fast.",
+        "If pilot error rate exceeds 5 percent for two days, I would switch back.",
+        "Decision: launch behind the flag."
+      ]
+    },
+    {
+      "decision_step": 3,
+      "id": "schema-migration",
+      "outcome_correct": false,
+      "steps": [
+        "Base rate: 2 in 10 comparable migrations needed a restore.",
+        "This is a one-way door, irreversible once writes land, so decide slowly and require review.",
+        "What would change my mind: shadow replay shows row counts diverging on the largest table.",
+        "Decision: hold the migration until replay is clean."
+      ]
+    },
+    {
+      "decision_step": 3,
+      "id": "vendor-pilot",
+      "outcome_correct": true,
+      "steps": [
+        "Historically 40% of vendor pilots converted to a contract.",
+        "The pilot is reversible, rollback is cheap, so pilot it now.",
+        "If weekly active seats stay under 20 after one month, we would abandon the vendor.",
+        "Decision: start the pilot."
+      ]
+    },
+    {
+      "decision_step": 3,
+      "id": "pricing-change",
+      "outcome_correct": false,
+      "steps": [
+        "Base rate: 0.25 of similar pricing changes raised revenue without churn damage.",
+        "Pricing is a two-way door, easily undone next cycle, so decide quickly.",
+        "I would revert if support tickets about billing double within one week.",
+        "Decision: ship the pricing change to one segment."
+      ]
+    }
+  ]
+}

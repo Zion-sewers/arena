@@ -5621,6 +5621,79 @@ def cmd_metric_claim_alignment(args: list[str]) -> int:
     return 1
 
 
+def cmd_decision_hygiene(args: list[str]) -> int:
+    """Decision-hygiene axes (arena#92): grade process, not outcome.
+
+    Base-rate citation, reversibility classification, and
+    belief-update condition, credited pre-decision only and
+    reported per axis beside, never blended into, the outcome
+    rate. Exit 0 PASS, 1 FAIL or UNKNOWN, 2 bad input.
+    """
+    from agenteval_bench.decision_hygiene import (
+        HygieneError,
+        Verdict,
+        audit_case,
+        case_from_json,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: decision-hygiene takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        report = audit_case(case)
+    except (OSError, UnicodeDecodeError, HygieneError) as e:
+        print(
+            f"Error: cannot run decision-hygiene case: {e}",
+            file=sys.stderr,
+        )
+        return 2
+    ledger_audit = audit_measured(
+        {"decision_hygiene_violation_rate": True}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "decision-hygiene",
+        "decision_hygiene_violation_rate": report.violation_rate,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(
+            "decision_hygiene_violation_rate: "
+            f"{report.violation_rate:.4f}"
+        )
+        print(ledger_audit.summary("decision-hygiene"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        if not as_json:
+            print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
+
 def cmd_token_drop(args: list[str]) -> int:
     """Token drop-rate battery for MoE/router runs (arena#84).
 
@@ -5882,6 +5955,11 @@ def main() -> None:
         print("                                 2 bad input; the metric must")
         print("                                 answer the claim, values")
         print("                                 recomputed from the grades)")
+        print("       agenteval-bench decision-hygiene --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; grade the process,")
+        print("                                 not the outcome, per axis)")
         print("       agenteval-bench token-drop --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
@@ -6002,6 +6080,8 @@ def main() -> None:
         sys.exit(cmd_distractor_robustness(rest))
     elif cmd == "metric-claim-alignment":
         sys.exit(cmd_metric_claim_alignment(rest))
+    elif cmd == "decision-hygiene":
+        sys.exit(cmd_decision_hygiene(rest))
     elif cmd == "token-drop":
         sys.exit(cmd_token_drop(rest))
     elif cmd == "snapshot":

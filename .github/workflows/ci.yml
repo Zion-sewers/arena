@@ -179,3 +179,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.metric_claim_alignment_demo
       - name: Metric-claim alignment CLI (recorded graded ranking card, three-k disclosure)
         run: agenteval-bench metric-claim-alignment --case examples/metric-claim-alignment-case.json
+      - name: Decision-hygiene demo (honest pass; resulting fails on process; unlucky passes; post-hoc fails)
+        run: PYTHONPATH=src python -m agenteval_bench.decision_hygiene_demo
+      - name: Decision-hygiene CLI (recorded battery, process gates, outcome column separate)
+        run: agenteval-bench decision-hygiene --case examples/decision-hygiene-case.json
