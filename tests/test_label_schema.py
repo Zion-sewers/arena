@@ -355,7 +355,7 @@ def test_rerun_passes_at_target_and_fails_above_it():
     at_target = verify_rerun(
         requirement,
         (
-            confusion("TOTAL_PRICE", "TOTAL_PRICE", 100),
+            confusion("TOTAL_PRICE", "TOTAL_PRICE", 102),
             confusion("TOTAL_PRICE", "PAYABLE_AMOUNT", 12),
         ),
     )
@@ -363,7 +363,7 @@ def test_rerun_passes_at_target_and_fails_above_it():
     above = verify_rerun(
         requirement,
         (
-            confusion("TOTAL_PRICE", "TOTAL_PRICE", 100),
+            confusion("TOTAL_PRICE", "TOTAL_PRICE", 101),
             confusion("TOTAL_PRICE", "PAYABLE_AMOUNT", 13),
         ),
     )
@@ -471,3 +471,35 @@ def test_render_summary_names_verdict_clusters_and_rerun():
     assert "label-schema verdict: fail" in summary
     assert "CLUSTER PAYABLE_AMOUNT/TOTAL_PRICE: schema_fault" in summary
     assert "RERUN PAYABLE_AMOUNT/TOTAL_PRICE:" in summary
+
+
+def test_rerun_zero_count_rows_are_unknown_not_pass():
+    requirement = _schema_fault_report().rerun_requirements[0]
+    result = verify_rerun(
+        requirement, (confusion("TOTAL_PRICE", "TOTAL_PRICE", 0),)
+    )
+    assert result.verdict is Verdict.UNKNOWN
+
+
+def test_rerun_shrunk_eval_is_unknown_not_pass():
+    requirement = _schema_fault_report().rerun_requirements[0]
+    assert requirement.baseline_pair_total == 114
+    result = verify_rerun(
+        requirement,
+        (
+            confusion("TOTAL_PRICE", "TOTAL_PRICE", 10),
+            confusion("TOTAL_PRICE", "PAYABLE_AMOUNT", 1),
+        ),
+    )
+    assert result.verdict is Verdict.UNKNOWN
+
+
+def test_cluster_records_confusion_rate():
+    report = _schema_fault_report()
+    (cluster,) = report.clusters
+    assert cluster.confusion_rate == pytest.approx(24 / 164)
+
+
+def test_float_count_refused_at_python_boundary():
+    with pytest.raises(LabelSchemaError):
+        ConfusionObservation("A", "B", 1.5)  # type: ignore[arg-type]
