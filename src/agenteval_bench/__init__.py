@@ -362,6 +362,26 @@ from agenteval_bench.evaluator_matrix import (
     load_evaluator_matrix,
     matrix_from_mapping,
 )
+from agenteval_bench.expansion_attribution import (
+    CaseAttribution,
+    ExpansionCase,
+    ExpansionError,
+    ExpansionFinding,
+    ExpansionReport,
+    ExpansionSuite,
+    StrategyReport,
+)
+from agenteval_bench.expansion_attribution import FindingKind as ExpansionFindingKind
+from agenteval_bench.expansion_attribution import Strategy as ExpansionStrategy
+from agenteval_bench.expansion_attribution import Thresholds as ExpansionThresholds
+from agenteval_bench.expansion_attribution import Verdict as ExpansionVerdict
+from agenteval_bench.expansion_attribution import audit_suite as audit_expansion_suite
+from agenteval_bench.expansion_attribution import (
+    case_from_json as expansion_case_from_json,
+)
+from agenteval_bench.expansion_attribution import (
+    render_summary as render_expansion_summary,
+)
 from agenteval_bench.expected_cost import (
     CostBudget,
     CostGateReport,
@@ -835,6 +855,7 @@ __all__ = [
     "CapacityVerdict",
     "CascadeKindReport",
     "CascadeReport",
+    "CaseAttribution",
     "CaseEvaluatorVerdict",
     "CaseScore",
     "Category",
@@ -968,6 +989,15 @@ __all__ = [
     "EvaluatorClass",
     "EvaluatorMatrix",
     "EvaluatorMatrixError",
+    "ExpansionCase",
+    "ExpansionError",
+    "ExpansionFinding",
+    "ExpansionFindingKind",
+    "ExpansionReport",
+    "ExpansionStrategy",
+    "ExpansionSuite",
+    "ExpansionThresholds",
+    "ExpansionVerdict",
     "Exposure",
     "ExtractionAudit",
     "ExtractionResult",
@@ -1184,6 +1214,7 @@ __all__ = [
     "StepEvent",
     "StepTrace",
     "Strategy",
+    "StrategyReport",
     "StratumPolicy",
     "StratumReport",
     "SubstitutionKind",
@@ -1254,6 +1285,7 @@ __all__ = [
     "audit_case",
     "audit_dedup_gate_case",
     "audit_dream",
+    "audit_expansion_suite",
     "audit_extraction",
     "audit_ledger",
     "audit_measured",
@@ -1346,6 +1378,7 @@ __all__ = [
     "evaluate_sensor",
     "evaluate_suite",
     "events_from_json",
+    "expansion_case_from_json",
     "extract_features",
     "extract_signals",
     "field_f1",
@@ -1402,6 +1435,7 @@ __all__ = [
     "render_contamination_summary",
     "render_dedup_gate_summary",
     "render_error_gates_summary",
+    "render_expansion_summary",
     "render_final_state_summary",
     "render_label_schema_summary",
     "render_ladder_summary",

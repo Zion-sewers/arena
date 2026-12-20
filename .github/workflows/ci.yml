@@ -167,3 +167,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.dedup_gate_demo
       - name: Dedup-gate CLI (recorded redelivered trace run, duplicates absorbed)
         run: agenteval-bench dedup-gate --case examples/dedup-gate-case.json
+      - name: Expansion-attribution demo (ranking by introduced precision; distractor-heavy, displacement, idle-strategy cases)
+        run: PYTHONPATH=src python -m agenteval_bench.expansion_attribution_demo
+      - name: Expansion-attribution CLI (recorded 50-case suite, three strategies ranked)
+        run: agenteval-bench expansion-attribution --case examples/expansion-attribution-case.json

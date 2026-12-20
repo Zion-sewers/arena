@@ -1771,6 +1771,44 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "expansion_attribution_min_precision": MetricSpec(
+            name="expansion_attribution_min_precision",
+            kind=MetricKind.HARD,
+            phenomenon="lowest pooled expansion-attribution precision "
+            "across the three named expansion strategies: relevant "
+            "chunks among the chunks expansion introduced beyond the "
+            "raw query, on a 50-case suite with distractor-heavy "
+            "cases (arena#86)",
+            assumptions=(
+                _a(
+                    "The minimum is meaningless without the per-strategy "
+                    "ranking beside it: pooled and macro precision, "
+                    "introduced counts, and net coverage delta show "
+                    "which strategy the floor is gating and whether "
+                    "expansion recovered or displaced relevant chunks",
+                    "the minimum is quoted as the quality of expansion "
+                    "in general while one strategy is pure noise",
+                ),
+                _a(
+                    "Precision is computed deterministically from "
+                    "retrieval sets and relevance labels with no judge; "
+                    "label noise moves the number, and attribution is "
+                    "set-level, so a relevant chunk introduced at any "
+                    "rank counts the same",
+                    "the rate is quoted as rank quality or as "
+                    "judge-verified relevance",
+                ),
+                _a(
+                    "Introducing nothing is not precision: a strategy "
+                    "below the introduced-evidence minimum ranks last "
+                    "and the verdict is UNKNOWN, and a suite with no "
+                    "distractor-heavy case cannot pass because the "
+                    "gate was never shown able to trip",
+                    "a strategy wins the ranking by refusing to expand, "
+                    "or a hurt-free suite is quoted as gate evidence",
+                ),
+            ),
+        ),
         "token_drop_overall_rate": MetricSpec(
             name="token_drop_overall_rate",
             kind=MetricKind.HARD,

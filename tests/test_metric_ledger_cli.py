@@ -3284,6 +3284,45 @@ def test_dedup_gate_scans_absorption_rate(monkeypatch, capsys):
         ],
     )
 
+def test_expansion_attribution_scans_min_precision(monkeypatch, capsys):
+    # arena#86: the lowest pooled introduced precision across the
+    # three strategies is a HARD proportion over introduced chunks;
+    # suite, per-strategy ranking, and finding rows are its declared
+    # components. The shipped example is a 50-case suite that passes,
+    # so the command exits 0.
+    code, out, _ = _run(
+        [
+            "expansion-attribution",
+            "--case",
+            _examples("expansion-attribution-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "expansion-attribution verdict: pass" in out
+    assert "Metric ledger (expansion-attribution): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "expansion-attribution",
+        [
+            (
+                r"^expansion_attribution_min_precision: \d+\.\d+",
+                "expansion_attribution_min_precision",
+                "expansion_attribution_min_precision line",
+            ),
+            (
+                r"^  SUITE suite=\S+ cases=\d+ floor=\d+\.\d+",
+                None,
+                "suite row (declared component)",
+            ),
+            (
+                r"^  RANK rank=\d+ strategy=\S+ precision=",
+                None,
+                "per-strategy ranking row (declared component)",
+            ),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3333,6 +3372,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("stage-substitution", None): "test_stage_substitution_scans_executed_rate",
     ("token-drop", None): "test_token_drop_scans_overall_rate",
     ("dedup-gate", None): "test_dedup_gate_scans_absorption_rate",
+    ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
