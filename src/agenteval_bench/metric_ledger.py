@@ -1707,6 +1707,33 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "stage_substitution_executed_rate": MetricSpec(
+            name="stage_substitution_executed_rate",
+            kind=MetricKind.HARD,
+            phenomenon="declared pipeline stages that were executed "
+            "per declared stage in the run manifest, where substituted "
+            "stages carry a precise substitution declaration "
+            "(arena#83)",
+            assumptions=(
+                _a(
+                    "The rate measures declaration coverage, not "
+                    "pipeline quality or honesty of the declarations "
+                    "themselves; a stage substituted but declared "
+                    "executed is invisible to the manifest audit",
+                    "the rate is quoted as proof the pipeline ran "
+                    "end to end",
+                ),
+                _a(
+                    "Below 1.0 every score at or downstream of a "
+                    "substituted stage is stage_isolated and "
+                    "end-to-end claims from the run are rejected, so "
+                    "the rate is meaningless without the per-score "
+                    "flags and claim verdict",
+                    "a downstream score is quoted as end-to-end "
+                    "while the executed rate is below 1.0",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,

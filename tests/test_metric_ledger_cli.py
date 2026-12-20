@@ -3160,6 +3160,40 @@ def test_label_schema_scans_complete_rate(monkeypatch, capsys):
         ],
     )
 
+
+def test_stage_substitution_scans_executed_rate(monkeypatch, capsys):
+    # arena#83: the headline executed-stage rate is a HARD
+    # proportion over declared stages; per-score values are its
+    # declared components. The shipped example is an honest
+    # stage-isolated run, so the command exits 0.
+    code, out, _ = _run(
+        [
+            "stage-substitution",
+            "--case",
+            _examples("stage-substitution-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "stage-substitution verdict: pass" in out
+    assert "Metric ledger (stage-substitution): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "stage-substitution",
+        [
+            (
+                r"^stage_substitution_executed_rate: \d+\.\d+",
+                "stage_substitution_executed_rate",
+                "stage_substitution_executed_rate line",
+            ),
+            (
+                r"^  SCORE \S+ stage=\S+ value=\d+\.\d+ \w+",
+                None,
+                "per-score value with isolation flag (declared component)",
+            ),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3206,6 +3240,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("final-state", None): "test_final_state_scans_task_success_rate",
     ("boundary-errors", None): "test_boundary_errors_scans_cell_pass_rate",
     ("label-schema", None): "test_label_schema_scans_complete_rate",
+    ("stage-substitution", None): "test_stage_substitution_scans_executed_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
