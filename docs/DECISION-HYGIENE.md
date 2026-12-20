@@ -58,4 +58,11 @@ right base rate, that a door was classified correctly against the
 world, or that the agent would actually update when the trigger
 fires. Keyword-shaped compliance is possible; the negation,
 post-hoc, and tautology guards raise its cost but do not remove
-it. Those limits are stated in the metric ledger assumptions.
+it. The decision step and the outcome are self-declared in the
+case file: nothing timestamps or hashes the pre-decision record
+before the outcome is known, so this grades the declared record,
+not provenance. Capturing the journal before the outcome, from
+real traces, is the next iteration's job. The default threshold
+0.5 admits uniform half credit on every axis; raise it when
+slogan-level process should fail. Those limits are stated in
+the metric ledger assumptions.

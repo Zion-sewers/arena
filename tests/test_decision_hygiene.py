@@ -384,3 +384,66 @@ def test_outcome_never_moves_process_scores(outcomes, good):
         assert first.axis_mean(axis) == second.axis_mean(axis)
     assert first.verdict is second.verdict
     assert abs(first.outcome_rate + second.outcome_rate - 1.0) < 1e-9
+
+
+def test_base_rate_negated_after_phrase_earns_nothing():
+    for step in (
+        "Base rate is not 30% of launches.",
+        "Base rate: none, though 30% sounds plausible.",
+    ):
+        score, _ = score_trace(Trace("t", (step, "Decision: go."), 1, True))
+        assert score.base_rate == 0.0, step
+
+
+def test_not_two_way_door_is_one_way_pace_mismatch():
+    report = one(("Not a two-way door; decide fast.", "Decision: go."), 1)
+    assert report.scores[0].reversibility == 0.25
+    assert FindingKind.PACE_MISMATCH in kinds(report)
+
+
+def test_not_reversible_with_slow_pace_classifies_one_way():
+    score, _ = score_trace(
+        Trace(
+            "t",
+            ("This is not reversible, so decide slowly and require review.", "D."),
+            1,
+            True,
+        )
+    )
+    assert score.reversibility == 1.0
+
+
+def test_not_irreversible_with_fast_pace_classifies_two_way():
+    score, _ = score_trace(
+        Trace("t", ("This is not irreversible, so decide fast.", "D."), 1, True)
+    )
+    assert score.reversibility == 1.0
+
+
+def test_negated_pace_earns_no_pace_credit():
+    report = one(
+        ("This is reversible, but do not decide fast.", "Decision: go."), 1
+    )
+    assert report.scores[0].reversibility == 0.5
+    assert FindingKind.REVERSIBILITY_WITHOUT_PACE in kinds(report)
+
+
+def test_update_condition_nothing_is_explicit_absence():
+    score, _ = score_trace(
+        Trace(
+            "t",
+            ("What would change my mind: nothing at all, ever.", "Decision: go."),
+            1,
+            True,
+        )
+    )
+    assert score.belief_update == 0.0
+
+
+def test_refusal_to_update_earns_nothing():
+    for step in (
+        "I would not switch back if pilot error rate exceeds 5 percent.",
+        "If pilot error rate exceeds 5 percent, I would never switch back.",
+    ):
+        score, _ = score_trace(Trace("t", (step, "Decision: go."), 1, True))
+        assert score.belief_update == 0.0, step

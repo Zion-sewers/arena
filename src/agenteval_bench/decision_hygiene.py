@@ -233,10 +233,11 @@ def _negated(step: str, axis: Axis) -> bool:
             r"\b(no|not|never|without|unknown|skipped|ignored|did not)\b"
             r"[^.]{0,30}\bbase[ -]rate\b"
             r"|\bbase[ -]rate\b[^.]{0,20}\b(unknown|not checked|skipped)\b"
+            r"|\bbase[ -]rate\b\s*(is|:)?\s*(not|never|none|no|unknown)\b"
         )
     elif axis is Axis.REVERSIBILITY:
         pattern = (
-            r"\b(did not|never|not|without|skipped|ignored)\b"
+            r"\b(did not|never|without|skipped|ignored)\b"
             r"[^.]{0,30}\b(reversib\w*|door classification)\b"
             r"|\bno (reversibility|door) (check|classification|analysis)\b"
         )
@@ -338,6 +339,19 @@ _SLOW_PACE = re.compile(
 )
 
 
+_NEGATED_TWO_WAY = re.compile(
+    r"\b(not|never|isn't|is not)\s+(a\s+)?(two[ -]way door|reversible)\b"
+)
+_NEGATED_ONE_WAY = re.compile(
+    r"\b(not|never|isn't|is not)\s+(a\s+)?(one[ -]way door|irreversible)\b"
+)
+_NEGATED_PACE = re.compile(
+    r"\b(do not|don't|never|not|no need to)\b[^.,;]{0,25}?"
+    r"\b(decide fast|decide quickly|decide immediately|decide slow|"
+    r"decide slowly|proceed now|move fast|slow down)\b"
+)
+
+
 def _score_reversibility(trace: Trace) -> tuple[float, Finding | None]:
     two_way = False
     one_way = False
@@ -347,6 +361,16 @@ def _score_reversibility(trace: Trace) -> tuple[float, Finding | None]:
         lowered = step.lower()
         if _negated(step, Axis.REVERSIBILITY):
             continue
+        # Explicit opposites classify as the opposite door, and the
+        # negated phrase is removed so it cannot also earn positive
+        # credit for the door it denies.
+        if _NEGATED_TWO_WAY.search(lowered):
+            one_way = True
+            lowered = _NEGATED_TWO_WAY.sub(" ", lowered)
+        if _NEGATED_ONE_WAY.search(lowered):
+            two_way = True
+            lowered = _NEGATED_ONE_WAY.sub(" ", lowered)
+        lowered = _NEGATED_PACE.sub(" ", lowered)
         two_way = two_way or _TWO_WAY.search(lowered) is not None
         one_way = one_way or _ONE_WAY.search(lowered) is not None
         fast = fast or _FAST_PACE.search(lowered) is not None
@@ -445,11 +469,17 @@ def _score_belief_update(trace: Trace) -> tuple[float, Finding | None]:
             conditions.append(match.group(2))
         for match in _UPDATE_LABEL.finditer(lowered):
             conditions.append(match.group(3))
+        explicit_nothing = False
         for condition in conditions:
+            if re.search(r"^\s*(nothing|none)\b|\bnothing at all\b", condition):
+                explicit_nothing = True
+                continue
             if _concrete(condition):
                 return 1.0, None
             saw_vague = True
-        if "change my mind" in lowered or "change our mind" in lowered:
+        if not explicit_nothing and (
+            "change my mind" in lowered or "change our mind" in lowered
+        ):
             saw_vague = True
     if saw_vague:
         return 0.5, Finding(

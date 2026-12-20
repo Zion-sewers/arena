@@ -1,6 +1,6 @@
 {
   "axis_threshold": 0.5,
-  "name": "recorded-decision-battery",
+  "name": "synthetic-decision-battery",
   "traces": [
     {
       "decision_step": 3,
