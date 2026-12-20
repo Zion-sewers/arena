@@ -46,6 +46,10 @@ from enum import Enum
 
 VALUE_TOLERANCE = 1e-6
 MIN_K_DISCLOSURE = 3
+# Relevance grades are small ordinal scales (0-3, 0-4). The cap
+# keeps nDCG gain 2**grade finite and refuses absurd input at the
+# boundary instead of overflowing mid-audit.
+MAX_GRADE = 30.0
 
 
 class AlignmentError(ValueError):
@@ -112,6 +116,7 @@ class FindingKind(Enum):
     NO_RELEVANT_ITEMS = "no_relevant_items"
     NO_QUERIES = "no_queries"
     NO_METRICS = "no_metrics"
+    ZERO_RELEVANT_QUERIES_EXCLUDED = "zero_relevant_queries_excluded"
 
 
 @dataclass(frozen=True)
@@ -170,9 +175,10 @@ def _check_grade(grade: float, query_id: str) -> None:
         raise AlignmentError(
             f"query {query_id}: grade {grade!r} is not a number"
         )
-    if not math.isfinite(grade) or grade < 0:
+    if not math.isfinite(grade) or grade < 0 or grade > MAX_GRADE:
         raise AlignmentError(
-            f"query {query_id}: grade {grade!r} must be finite and >= 0"
+            f"query {query_id}: grade {grade!r} must be finite and "
+            f"in [0, {MAX_GRADE:g}]"
         )
 
 
@@ -292,10 +298,26 @@ def _mean(values: list[float]) -> float:
 def compute_metric(
     name: MetricName, queries: tuple[Query, ...], k: int | None = None
 ) -> float:
-    """Recompute one metric from the grades. Queries with no relevant
-    items are excluded from MRR/mAP/recall means (undefined there);
-    the caller reports that exclusion, it is never silent."""
+    """Recompute one metric from the grades.
+
+    Precision is defined for every query and is averaged over all
+    of them, zero-relevant included. MRR, mAP, recall, and nDCG are
+    undefined on a zero-relevant query; audit_scorecard fails a
+    card that reports them while carrying such queries, so the
+    exclusion here is never silent.
+    """
     scored = [q for q in queries if q.total_relevant > 0]
+    if name is MetricName.PRECISION:
+        if k is None:
+            raise AlignmentError("metric precision needs a k")
+        if not queries:
+            raise AlignmentError("no queries; precision undefined")
+        return _mean(
+            [
+                sum(1 for g in q.ranked_grades[:k] if g > 0) / k
+                for q in queries
+            ]
+        )
     if not scored:
         raise AlignmentError("no query has a relevant item; metric undefined")
     if name is MetricName.MRR:
@@ -326,13 +348,6 @@ def compute_metric(
             [
                 sum(1 for g in q.ranked_grades[:k] if g > 0)
                 / q.total_relevant
-                for q in scored
-            ]
-        )
-    if name is MetricName.PRECISION:
-        return _mean(
-            [
-                sum(1 for g in q.ranked_grades[:k] if g > 0) / k
                 for q in scored
             ]
         )
@@ -394,6 +409,22 @@ def audit_scorecard(card: Scorecard) -> Report:
         FindingKind.NO_RELEVANT_ITEMS,
         "no query has a relevant item; every retrieval metric is "
         "undefined on this scorecard",
+    )
+
+    zero_relevant = [q.query_id for q in card.queries if q.total_relevant == 0]
+    excluding = sorted(
+        {
+            m.name.value
+            for m in card.metrics
+            if m.name is not MetricName.PRECISION
+        }
+    )
+    check(
+        not (zero_relevant and excluding),
+        FindingKind.ZERO_RELEVANT_QUERIES_EXCLUDED,
+        f"queries {zero_relevant} have no relevant items but "
+        f"{excluding} would silently exclude them from the mean; "
+        "split the card or drop those queries explicitly",
     )
 
     # Declarations are checked against the grades, never trusted.
