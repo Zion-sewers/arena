@@ -163,3 +163,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.token_drop_demo
       - name: Token-drop CLI (recorded healthy stratified MoE case with baseline)
         run: agenteval-bench token-drop --case examples/token-drop-case.json
+      - name: Dedup-gate demo (invariance under duplicate injection; bypass and key conflict fail)
+        run: PYTHONPATH=src python -m agenteval_bench.dedup_gate_demo
+      - name: Dedup-gate CLI (recorded redelivered trace run, duplicates absorbed)
+        run: agenteval-bench dedup-gate --case examples/dedup-gate-case.json

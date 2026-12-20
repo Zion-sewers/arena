@@ -199,6 +199,25 @@ from agenteval_bench.decoding_stability import (
     trace_similarity,
     verify_decoding_report,
 )
+from agenteval_bench.dedup_gate import (
+    DedupCase,
+    DedupedStream,
+    DedupFinding,
+    DedupGateError,
+    DedupReport,
+    InjectionResult,
+    TraceEvent,
+    dedup_stage,
+    inject_duplicates,
+)
+from agenteval_bench.dedup_gate import FindingKind as DedupFindingKind
+from agenteval_bench.dedup_gate import Stage as DedupStage
+from agenteval_bench.dedup_gate import Thresholds as DedupThresholds
+from agenteval_bench.dedup_gate import Verdict as DedupVerdict
+from agenteval_bench.dedup_gate import aggregate as aggregate_deduped
+from agenteval_bench.dedup_gate import audit_case as audit_dedup_gate_case
+from agenteval_bench.dedup_gate import case_from_json as dedup_gate_case_from_json
+from agenteval_bench.dedup_gate import render_summary as render_dedup_gate_summary
 from agenteval_bench.depth_scaling import (
     ChainTask,
     ComplexityAxes,
@@ -876,6 +895,15 @@ __all__ = [
     "DecodingReport",
     "DecodingRun",
     "DecodingStabilityError",
+    "DedupCase",
+    "DedupFinding",
+    "DedupFindingKind",
+    "DedupGateError",
+    "DedupReport",
+    "DedupStage",
+    "DedupThresholds",
+    "DedupVerdict",
+    "DedupedStream",
     "DegradationClass",
     "DeploymentTier",
     "DepthGateVerdict",
@@ -977,6 +1005,7 @@ __all__ = [
     "InjectionBatteryReport",
     "InjectionCase",
     "InjectionKind",
+    "InjectionResult",
     "Interaction",
     "Judge",
     "JudgeCalibration",
@@ -1173,6 +1202,7 @@ __all__ = [
     "TokenDropVerdict",
     "ToolSpec",
     "TraceCase",
+    "TraceEvent",
     "TraceOutput",
     "TraceStep",
     "TrainDoc",
@@ -1198,6 +1228,7 @@ __all__ = [
     "VerificationStatus",
     "ViewReport",
     "account_cost",
+    "aggregate_deduped",
     "aggregate_final_state",
     "aggregate_with_breakdown",
     "allocate",
@@ -1221,6 +1252,7 @@ __all__ = [
     "attribute_run",
     "attribute_runs",
     "audit_case",
+    "audit_dedup_gate_case",
     "audit_dream",
     "audit_extraction",
     "audit_ledger",
@@ -1273,6 +1305,8 @@ __all__ = [
     "decide_from_runs",
     "decisions_from_json",
     "decoding_runs_from_json",
+    "dedup_gate_case_from_json",
+    "dedup_stage",
     "default_agreement_gate_policy",
     "default_baseline",
     "default_calibration_policy",
@@ -1325,6 +1359,7 @@ __all__ = [
     "grade_run",
     "grade_runs",
     "hard_tokens",
+    "inject_duplicates",
     "intersects_boundary",
     "label_schema_case_from_json",
     "ladder_case_from_json",
@@ -1365,6 +1400,7 @@ __all__ = [
     "render_boundary_summary",
     "render_call_injection_summary",
     "render_contamination_summary",
+    "render_dedup_gate_summary",
     "render_error_gates_summary",
     "render_final_state_summary",
     "render_label_schema_summary",
