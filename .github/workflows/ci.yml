@@ -155,3 +155,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.label_schema_demo
       - name: Label-schema CLI (recorded case with complete disjoint labels)
         run: agenteval-bench label-schema --case examples/label-schema-case.json
+      - name: Stage-substitution demo (isolated run rejects end-to-end claim; honest claim passes; release evidence refused)
+        run: PYTHONPATH=src python -m agenteval_bench.stage_substitution_demo
+      - name: Stage-substitution CLI (recorded simulated-OCR case, honest stage-isolated claim)
+        run: agenteval-bench stage-substitution --case examples/stage-substitution-case.json
