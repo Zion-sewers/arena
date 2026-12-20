@@ -3363,6 +3363,11 @@ def test_distractor_robustness_scans_influence_gap(monkeypatch, capsys):
                 None,
                 "per-tier label recall row (declared component)",
             ),
+            (
+                r"^  FINDING kind=\S+ ",
+                None,
+                "finding row (declared component)",
+            ),
         ],
     )
 
