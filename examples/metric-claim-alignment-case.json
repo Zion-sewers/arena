@@ -1,0 +1,121 @@
+{
+  "name": "graded-ranking-example",
+  "task_claim": "ranking",
+  "relevance_kind": "graded",
+  "multi_relevant": true,
+  "queries": [
+    {
+      "query_id": "q1",
+      "ranked_grades": [
+        3.0,
+        0.0,
+        2.0,
+        1.0,
+        0.0
+      ],
+      "total_relevant": 4,
+      "pool_grades": [
+        3.0,
+        2.0,
+        2.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query_id": "q2",
+      "ranked_grades": [
+        0.0,
+        2.0,
+        3.0,
+        0.0,
+        1.0
+      ],
+      "total_relevant": 3,
+      "pool_grades": [
+        3.0,
+        2.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query_id": "q3",
+      "ranked_grades": [
+        1.0,
+        3.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "total_relevant": 3,
+      "pool_grades": [
+        3.0,
+        2.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query_id": "q4",
+      "ranked_grades": [
+        2.0,
+        3.0,
+        1.0,
+        0.0,
+        2.0
+      ],
+      "total_relevant": 5,
+      "pool_grades": [
+        3.0,
+        2.0,
+        2.0,
+        2.0,
+        1.0,
+        0.0
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "name": "ndcg",
+      "claim": "ranking",
+      "k": 1,
+      "value": 0.392857
+    },
+    {
+      "name": "ndcg",
+      "claim": "ranking",
+      "k": 3,
+      "value": 0.682603
+    },
+    {
+      "name": "ndcg",
+      "claim": "ranking",
+      "k": 5,
+      "value": 0.726651
+    },
+    {
+      "name": "recall",
+      "claim": "coverage",
+      "k": 1,
+      "value": 0.195833
+    },
+    {
+      "name": "recall",
+      "claim": "coverage",
+      "k": 3,
+      "value": 0.608333
+    },
+    {
+      "name": "recall",
+      "claim": "coverage",
+      "k": 5,
+      "value": 0.8875
+    }
+  ]
+}
