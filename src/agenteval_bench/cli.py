@@ -5548,6 +5548,79 @@ def cmd_distractor_robustness(args: list[str]) -> int:
     return 1
 
 
+def cmd_metric_claim_alignment(args: list[str]) -> int:
+    """Metric-claim alignment gate (arena#88).
+
+    The metric must answer the claim: MRR-only on a multi-relevant
+    task, mAP on graded relevance, and single-k disclosure all fail
+    by typed kind, and every reported value is recomputed from the
+    per-query grades. Exit 0 PASS, 1 FAIL or UNKNOWN, 2 bad input.
+    """
+    from agenteval_bench.metric_claim_alignment import (
+        AlignmentError,
+        Verdict,
+        audit_scorecard,
+        case_from_json,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: metric-claim-alignment takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            card = case_from_json(f.read())
+        report = audit_scorecard(card)
+    except (OSError, UnicodeDecodeError, AlignmentError) as e:
+        print(
+            f"Error: cannot run metric-claim-alignment case: {e}",
+            file=sys.stderr,
+        )
+        return 2
+    ledger_audit = audit_measured(
+        {"metric_claim_alignment_violation_rate": True}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "metric-claim-alignment",
+        "metric_claim_alignment_violation_rate": report.violation_rate,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(
+            "metric_claim_alignment_violation_rate: "
+            f"{report.violation_rate:.4f}"
+        )
+        print(ledger_audit.summary("metric-claim-alignment"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        if not as_json:
+            print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
+
 def cmd_token_drop(args: list[str]) -> int:
     """Token drop-rate battery for MoE/router runs (arena#84).
 
@@ -5803,6 +5876,12 @@ def main() -> None:
         print("                                 2 bad input; RAFT irrelevance-")
         print("                                 influence separation, near-")
         print("                                 duplicate adversarial tier)")
+        print("       agenteval-bench metric-claim-alignment --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; the metric must")
+        print("                                 answer the claim, values")
+        print("                                 recomputed from the grades)")
         print("       agenteval-bench token-drop --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
@@ -5921,6 +6000,8 @@ def main() -> None:
         sys.exit(cmd_expansion_attribution(rest))
     elif cmd == "distractor-robustness":
         sys.exit(cmd_distractor_robustness(rest))
+    elif cmd == "metric-claim-alignment":
+        sys.exit(cmd_metric_claim_alignment(rest))
     elif cmd == "token-drop":
         sys.exit(cmd_token_drop(rest))
     elif cmd == "snapshot":

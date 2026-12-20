@@ -541,6 +541,44 @@ from agenteval_bench.memory_eval import (
     memory_case_from_dict,
     memory_case_from_json,
 )
+from agenteval_bench.metric_claim_alignment import (
+    AlignmentError as MetricClaimAlignmentError,
+)
+from agenteval_bench.metric_claim_alignment import Claim as MetricClaim
+from agenteval_bench.metric_claim_alignment import (
+    Finding as MetricClaimFinding,
+)
+from agenteval_bench.metric_claim_alignment import (
+    FindingKind as MetricClaimFindingKind,
+)
+from agenteval_bench.metric_claim_alignment import (
+    MetricName as AlignmentMetricName,
+)
+from agenteval_bench.metric_claim_alignment import (
+    Query as MetricClaimQuery,
+)
+from agenteval_bench.metric_claim_alignment import (
+    RelevanceKind as MetricRelevanceKind,
+)
+from agenteval_bench.metric_claim_alignment import (
+    Report as MetricClaimReport,
+)
+from agenteval_bench.metric_claim_alignment import ReportedMetric, audit_scorecard
+from agenteval_bench.metric_claim_alignment import (
+    Scorecard as MetricScorecard,
+)
+from agenteval_bench.metric_claim_alignment import (
+    Verdict as MetricClaimVerdict,
+)
+from agenteval_bench.metric_claim_alignment import (
+    case_from_json as metric_claim_case_from_json,
+)
+from agenteval_bench.metric_claim_alignment import (
+    compute_metric as compute_alignment_metric,
+)
+from agenteval_bench.metric_claim_alignment import (
+    render_summary as render_metric_claim_summary,
+)
 from agenteval_bench.metric_ledger import (
     METRIC_LEDGER,
     LedgerAudit,
@@ -865,6 +903,7 @@ __all__ = [
     "AgreementFalsePassReport",
     "AgreementGatePolicy",
     "AgreementNotGateableError",
+    "AlignmentMetricName",
     "AllocationReport",
     "ArgType",
     "ArgumentSpec",
@@ -1121,7 +1160,16 @@ __all__ = [
     "MemoryReport",
     "MemoryVerdict",
     "MetricAssumption",
+    "MetricClaim",
+    "MetricClaimAlignmentError",
+    "MetricClaimFinding",
+    "MetricClaimFindingKind",
+    "MetricClaimQuery",
+    "MetricClaimReport",
+    "MetricClaimVerdict",
     "MetricKind",
+    "MetricRelevanceKind",
+    "MetricScorecard",
     "MetricSignal",
     "MetricSpec",
     "MetricValidity",
@@ -1189,6 +1237,7 @@ __all__ = [
     "RemediationRequest",
     "ReportClaim",
     "ReportStatus",
+    "ReportedMetric",
     "RequiredResponse",
     "RerunRequirement",
     "RerunResult",
@@ -1346,6 +1395,7 @@ __all__ = [
     "audit_measured",
     "audit_report",
     "audit_run",
+    "audit_scorecard",
     "audit_token_drop_case",
     "batch_from_json",
     "battery_digest",
@@ -1381,6 +1431,7 @@ __all__ = [
     "compare_ladders",
     "compare_reports",
     "compare_to_fixture",
+    "compute_alignment_metric",
     "config_fingerprint",
     "confirm_case",
     "content_hash",
@@ -1464,6 +1515,7 @@ __all__ = [
     "measure_description_bits",
     "memory_case_from_dict",
     "memory_case_from_json",
+    "metric_claim_case_from_json",
     "normalize_tokens",
     "normalize_trace",
     "normalized_similarity",
@@ -1497,6 +1549,7 @@ __all__ = [
     "render_final_state_summary",
     "render_label_schema_summary",
     "render_ladder_summary",
+    "render_metric_claim_summary",
     "render_positional_summary",
     "render_ranked",
     "render_report_summary",

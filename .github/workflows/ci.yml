@@ -175,3 +175,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.distractor_robustness_demo
       - name: Distractor-robustness CLI (recorded 40-case suite, influence gap measured)
         run: agenteval-bench distractor-robustness --case examples/distractor-robustness-case.json
+      - name: Metric-claim alignment demo (honest nDCG pass; MRR-only, mAP-on-graded, single-k fail; known-item MRR legal)
+        run: PYTHONPATH=src python -m agenteval_bench.metric_claim_alignment_demo
+      - name: Metric-claim alignment CLI (recorded graded ranking card, three-k disclosure)
+        run: agenteval-bench metric-claim-alignment --case examples/metric-claim-alignment-case.json

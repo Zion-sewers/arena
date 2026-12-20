@@ -1849,6 +1849,41 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "metric_claim_alignment_violation_rate": MetricSpec(
+            name="metric_claim_alignment_violation_rate",
+            kind=MetricKind.HARD,
+            phenomenon="typed alignment findings per gate check on "
+            "one scorecard: whether each reported metric answers "
+            "the task claim it is quoted for, with every value "
+            "recomputed from the per-query relevance grades "
+            "(arena#88)",
+            assumptions=(
+                _a(
+                    "The rate is meaningless without the finding "
+                    "kinds beside it: one mrr_only_on_multi_relevant "
+                    "finding invalidates the headline claim, while "
+                    "one duplicate_metric finding is bookkeeping",
+                    "a low rate is quoted as alignment while a "
+                    "claim-invalidating finding stands",
+                ),
+                _a(
+                    "Alignment is checked against the grades on the "
+                    "card, not against the world: honest grades, "
+                    "the right pool, and a task claim that matches "
+                    "the product question are outside the gate",
+                    "a passing card is quoted as proof the "
+                    "benchmark measures the right thing",
+                ),
+                _a(
+                    "The denominator is the number of checks the "
+                    "card's shape triggers, so rates are not "
+                    "comparable across cards with different metric "
+                    "sets; compare verdicts and kinds, not rates",
+                    "violation rates are ranked across unlike "
+                    "scorecards as a quality leaderboard",
+                ),
+            ),
+        ),
         "token_drop_overall_rate": MetricSpec(
             name="token_drop_overall_rate",
             kind=MetricKind.HARD,

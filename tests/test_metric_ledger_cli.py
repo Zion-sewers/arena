@@ -3372,6 +3372,68 @@ def test_distractor_robustness_scans_influence_gap(monkeypatch, capsys):
     )
 
 
+def test_metric_claim_alignment_scans_violation_rate(monkeypatch, capsys):
+    # arena#88: the violation rate is a HARD proportion over gate
+    # checks; recomputed-value rows are its declared components.
+    # Scorecard and finding rows carry no decimal metric value, so
+    # they are not declared renderings in this scan. The shipped example is an honest graded
+    # ranking card, so the command exits 0.
+    code, out, _ = _run(
+        [
+            "metric-claim-alignment",
+            "--case",
+            _examples("metric-claim-alignment-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "metric-claim-alignment verdict: pass" in out
+    assert "Metric ledger (metric-claim-alignment): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "metric-claim-alignment",
+        [
+            (
+                r"^metric_claim_alignment_violation_rate: \d+\.\d+",
+                "metric_claim_alignment_violation_rate",
+                "metric_claim_alignment_violation_rate line",
+            ),
+            (
+                r"^  RECOMPUTED metric=\S+ value=",
+                None,
+                "recomputed value row (declared component)",
+            ),
+        ],
+    )
+
+
+def test_metric_claim_alignment_json_out_stdout_is_pure_json(
+    monkeypatch, capsys, tmp_path
+):
+    # arena#88 fix-forward: --json --out must not print a Report line
+    # into stdout; stdout stays parseable JSON.
+    import json as _json
+
+    out_path = tmp_path / "report.json"
+    code, out, _ = _run(
+        [
+            "metric-claim-alignment",
+            "--case",
+            _examples("metric-claim-alignment-case.json"),
+            "--json",
+            "--out",
+            str(out_path),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    payload = _json.loads(out)
+    assert payload["command"] == "metric-claim-alignment"
+    assert _json.loads(out_path.read_text())["command"] == (
+        "metric-claim-alignment"
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3423,6 +3485,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("dedup-gate", None): "test_dedup_gate_scans_absorption_rate",
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
+    ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",
