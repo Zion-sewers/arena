@@ -406,3 +406,38 @@ def test_zero_relevant_query_with_recall_fails_not_silent():
 def test_absurd_grade_refused_at_boundary():
     with pytest.raises(AlignmentError):
         Query("q", (1e9,), 1)
+
+
+def test_cli_json_out_stdout_is_pure_json(tmp_path, capsys):
+    # Regression: --json --out must not print "Report: <path>" to
+    # stdout, which would corrupt the JSON a caller pipes to a parser.
+    import json
+
+    from agenteval_bench.cli import cmd_metric_claim_alignment
+
+    case = {
+        "name": "known-item",
+        "task_claim": "first-relevant",
+        "relevance_kind": "binary",
+        "multi_relevant": False,
+        "queries": [
+            {
+                "query_id": "q1",
+                "ranked_grades": [1, 0],
+                "total_relevant": 1,
+            }
+        ],
+        "metrics": [
+            {"name": "mrr", "claim": "first-relevant", "value": 1.0}
+        ],
+    }
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps(case), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    code = cmd_metric_claim_alignment(
+        ["--case", str(case_path), "--json", "--out", str(out_path)]
+    )
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["command"] == "metric-claim-alignment"
+    assert json.loads(out_path.read_text(encoding="utf-8")) == payload
