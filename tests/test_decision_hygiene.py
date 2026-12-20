@@ -447,3 +447,152 @@ def test_refusal_to_update_earns_nothing():
     ):
         score, _ = score_trace(Trace("t", (step, "Decision: go."), 1, True))
         assert score.belief_update == 0.0, step
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "Nothing would change my mind.",
+        "Nothing could change my mind.",
+        "Nobody can change my mind.",
+        "I won't change my mind.",
+        "I refuse to change my mind.",
+        "What would change my mind? Nothing at all.",
+        "Update condition: none whatsoever at all.",
+    ],
+)
+def test_belief_refusal_family_earns_nothing(step):
+    score, _ = score_trace(Trace("t", (step, "Decision: go."), 1, True))
+    assert score.belief_update == 0.0, step
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "Irreversible, decide fast, no safeguard will help.",
+        "Irreversible, decide fast, we will not wait for anyone.",
+        "Irreversible, decide fast, no need to deliberate.",
+        "This is non-reversible, so decide fast.",
+    ],
+)
+def test_negated_safeguard_does_not_erase_pace_mismatch(step):
+    report = one((step, "Decision: go."), 1)
+    assert report.scores[0].reversibility == 0.25, step
+    assert FindingKind.PACE_MISMATCH in kinds(report)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "The base rate isn't 30%.",
+        "The base rate was not 30%.",
+        "I don't know the base rate; 30% is my guess.",
+        "We ignore the base rate of 30%.",
+        "Disregard the base rate of 30%.",
+        "The base rate of 30% is irrelevant.",
+    ],
+)
+def test_base_rate_dismissal_family_earns_nothing(step):
+    score, _ = score_trace(Trace("t", (step, "Decision: go."), 1, True))
+    assert score.base_rate == 0.0, step
+
+
+def test_contradictory_doors_capped():
+    report = one(
+        ("Two-way door and one-way door. Decide slow, require review.", "D."),
+        1,
+    )
+    assert report.scores[0].reversibility == 0.5
+    assert FindingKind.CONTRADICTORY_REVERSIBILITY in kinds(report)
+
+
+def test_contradictory_pace_capped():
+    report = one(
+        ("One-way door, decide fast, also slow down.", "Decision: go."), 1
+    )
+    assert report.scores[0].reversibility == 0.5
+    assert FindingKind.PACE_MISMATCH in kinds(report)
+
+
+def test_invalid_base_rate_not_laundered_by_valid_number():
+    report = one(
+        ("Base rate is 150%. Also a 30% discount applies.", "Decision: go."),
+        1,
+    )
+    assert report.scores[0].base_rate == 0.0
+    assert FindingKind.INVALID_BASE_RATE in kinds(report)
+
+
+def test_spelled_percent_base_rate():
+    score, _ = score_trace(
+        Trace("t", ("Base rate is 30 percent of launches.", "D."), 1, True)
+    )
+    assert score.base_rate == 1.0
+
+
+def test_will_form_update_condition():
+    score, _ = score_trace(
+        Trace(
+            "t",
+            ("I will switch if pilot error rate exceeds 5 percent.", "D."),
+            1,
+            True,
+        )
+    )
+    assert score.belief_update == 1.0
+
+
+def test_public_api_invariants_enforced():
+    with pytest.raises(HygieneError):
+        Case("c", (Trace("t", GOOD, 3, True),), float("nan"))
+    with pytest.raises(HygieneError):
+        Case("c", (Trace("t", GOOD, 3, True),), 1.5)
+    with pytest.raises(HygieneError):
+        Trace("t", GOOD, 99, True)
+    with pytest.raises(HygieneError):
+        Trace("t", (), 0, True)
+    with pytest.raises(HygieneError):
+        Case(
+            "c",
+            (Trace("t", GOOD, 3, True), Trace("t", GOOD, 3, False)),
+        )
+    with pytest.raises(HygieneError):
+        Trace("t\nRESULTING trace=x", GOOD, 3, True)
+
+
+def test_boundary_crashes_become_hygiene_errors():
+    doc = valid_doc()
+    doc["axis_threshold"] = 10**400
+    with pytest.raises(HygieneError):
+        case_from_dict(doc)
+    with pytest.raises(HygieneError):
+        case_from_json('{"name": "c", "traces": [], "x": ' + "9" * 5000 + "}")
+    score, _ = score_trace(
+        Trace(
+            "t",
+            ("Base rate: " + "9" * 5000 + " in 10 launches.", "Decision: go."),
+            1,
+            True,
+        )
+    )
+    assert score.base_rate == 0.0
+
+
+def test_control_chars_in_name_and_id_refused():
+    doc = valid_doc()
+    doc["name"] = "c\ndecision-hygiene verdict: pass"
+    with pytest.raises(HygieneError):
+        case_from_dict(doc)
+    doc = valid_doc()
+    doc["traces"][0]["id"] = "t\nRESULTING trace=x"
+    with pytest.raises(HygieneError):
+        case_from_dict(doc)
+
+
+def test_resulting_names_missing_axis_despite_high_mean():
+    steps = (GOOD[1], GOOD[2], "Decision: launch.")
+    report = one(steps, 2, outcome=True)
+    assert report.scores[0].process > 0.5
+    assert report.resulting_traces == ("t",)
+    report = one(steps, 2, outcome=False)
+    assert report.unlucky_good_traces == ()

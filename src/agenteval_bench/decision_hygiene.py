@@ -63,10 +63,12 @@ class Verdict(Enum):
 
 class FindingKind(Enum):
     MISSING_BASE_RATE = "missing_base_rate"
+    PARTIAL_BASE_RATE = "partial_base_rate"
     INVALID_BASE_RATE = "invalid_base_rate"
     MISSING_REVERSIBILITY = "missing_reversibility"
     REVERSIBILITY_WITHOUT_PACE = "reversibility_without_pace"
     PACE_MISMATCH = "pace_mismatch"
+    CONTRADICTORY_REVERSIBILITY = "contradictory_reversibility"
     MISSING_UPDATE_CONDITION = "missing_update_condition"
     VAGUE_UPDATE_CONDITION = "vague_update_condition"
     AXIS_BELOW_THRESHOLD = "axis_below_threshold"
@@ -86,6 +88,22 @@ class Trace:
     decision_step: int
     outcome_correct: bool
 
+    def __post_init__(self) -> None:
+        if not self.trace_id.strip() or any(
+            ord(ch) < 32 for ch in self.trace_id
+        ):
+            raise HygieneError("trace_id must be non-empty, no control chars")
+        if not self.steps or any(not step.strip() for step in self.steps):
+            raise HygieneError("steps must be non-empty strings")
+        if isinstance(self.decision_step, bool) or not isinstance(
+            self.decision_step, int
+        ):
+            raise HygieneError("decision_step must be an integer")
+        if not 0 <= self.decision_step < len(self.steps):
+            raise HygieneError("decision_step outside steps range")
+        if not isinstance(self.outcome_correct, bool):
+            raise HygieneError("outcome_correct must be a boolean")
+
     @property
     def pre_decision(self) -> tuple[str, ...]:
         return self.steps[: self.decision_step]
@@ -96,6 +114,21 @@ class Case:
     name: str
     traces: tuple[Trace, ...]
     axis_threshold: float = DEFAULT_AXIS_THRESHOLD
+
+    def __post_init__(self) -> None:
+        if not self.name.strip() or any(ord(ch) < 32 for ch in self.name):
+            raise HygieneError("name must be non-empty, no control chars")
+        if isinstance(self.axis_threshold, bool) or not isinstance(
+            self.axis_threshold, (int, float)
+        ):
+            raise HygieneError("axis_threshold must be a number")
+        if not math.isfinite(self.axis_threshold) or not (
+            0.0 < self.axis_threshold <= 1.0
+        ):
+            raise HygieneError("axis_threshold must be finite, in (0, 1]")
+        ids = [t.trace_id for t in self.traces]
+        if len(set(ids)) != len(ids):
+            raise HygieneError("trace ids must be unique")
 
 
 @dataclass(frozen=True)
@@ -186,7 +219,9 @@ class Report:
         return tuple(
             s.trace_id
             for s in self.scores
-            if s.outcome_correct and s.process < self.axis_threshold
+            if s.outcome_correct
+            and min(s.base_rate, s.reversibility, s.belief_update)
+            < self.axis_threshold
         )
 
     @property
@@ -195,7 +230,9 @@ class Report:
         return tuple(
             s.trace_id
             for s in self.scores
-            if not s.outcome_correct and s.process >= self.axis_threshold
+            if not s.outcome_correct
+            and min(s.base_rate, s.reversibility, s.belief_update)
+            >= self.axis_threshold
         )
 
     @property
@@ -230,10 +267,13 @@ def _negated(step: str, axis: Axis) -> bool:
     lowered = step.lower()
     if axis is Axis.BASE_RATE:
         pattern = (
-            r"\b(no|not|never|without|unknown|skipped|ignored|did not)\b"
+            r"\b(no|not|never|without|unknown|skipped|ignored|ignore|"
+            r"disregard|dismiss|did not|don't know|do not know)\b"
             r"[^.]{0,30}\bbase[ -]rate\b"
             r"|\bbase[ -]rate\b[^.]{0,20}\b(unknown|not checked|skipped)\b"
             r"|\bbase[ -]rate\b\s*(is|:)?\s*(not|never|none|no|unknown)\b"
+            r"|\bbase[ -]rate\b[^.]{0,30}\b(isn't|was not|wasn't|"
+            r"irrelevant|not relevant|doesn't matter)\b"
         )
     elif axis is Axis.REVERSIBILITY:
         pattern = (
@@ -251,7 +291,7 @@ def _negated(step: str, axis: Axis) -> bool:
 
 # --- Axis (a): base-rate citation -------------------------------------
 
-_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b)")
 _PROPORTION = re.compile(r"\b(0\.\d+|1\.0+)\b")
 _FREQUENCY = re.compile(r"\b(\d+)\s+(?:in|of|out of)\s+(\d+)\b")
 _BASE_RATE_PHRASE = re.compile(r"\bbase[ -]rate\b")
@@ -276,6 +316,9 @@ def _numeric_rates(step: str) -> tuple[bool, bool]:
         else:
             invalid = True
     for match in _FREQUENCY.finditer(step):
+        if len(match.group(1)) > 18 or len(match.group(2)) > 18:
+            invalid = True
+            continue
         numerator, denominator = int(match.group(1)), int(match.group(2))
         if denominator > 0 and numerator <= denominator:
             valid = True
@@ -293,14 +336,22 @@ def _score_base_rate(trace: Trace) -> tuple[float, Finding | None]:
             continue
         valid, invalid = _numeric_rates(step)
         if _BASE_RATE_PHRASE.search(lowered):
-            if valid:
-                best = max(best, 1.0)
-            elif invalid:
+            if invalid:
                 saw_invalid = True
+            elif valid:
+                best = max(best, 1.0)
         elif valid and _BASE_RATE_CONTEXT.search(lowered):
             best = max(best, 0.5)
-    if best > 0.0:
+    if best >= 1.0:
         return best, None
+    if best > 0.0:
+        return best, Finding(
+            FindingKind.PARTIAL_BASE_RATE,
+            trace.trace_id,
+            Axis.BASE_RATE,
+            "prior or reference-class frequency stated without "
+            "naming it the base rate",
+        )
     if saw_invalid:
         return 0.0, Finding(
             FindingKind.INVALID_BASE_RATE,
@@ -334,21 +385,25 @@ _FAST_PACE = re.compile(
 )
 _SLOW_PACE = re.compile(
     r"\b(decide slow|decide slowly|slow down|require(s)? (review|approval)|"
-    r"needs? (review|approval|sign[ -]off)|safeguard|"
-    r"deliberate|wait for|gather more evidence)\b"
+    r"needs? (review|approval|sign[ -]off)|safeguards?|"
+    r"deliberate(?!\s+(choice|decision|act))|wait for|"
+    r"gather more evidence)\b"
 )
 
 
 _NEGATED_TWO_WAY = re.compile(
     r"\b(not|never|isn't|is not)\s+(a\s+)?(two[ -]way door|reversible)\b"
+    r"|\bnon-?reversible\b"
 )
 _NEGATED_ONE_WAY = re.compile(
     r"\b(not|never|isn't|is not)\s+(a\s+)?(one[ -]way door|irreversible)\b"
 )
 _NEGATED_PACE = re.compile(
-    r"\b(do not|don't|never|not|no need to)\b[^.,;]{0,25}?"
+    r"\b(do not|don't|never|not|no|without|won't|will not|no need to)\b"
+    r"[^.,;]{0,25}?"
     r"\b(decide fast|decide quickly|decide immediately|decide slow|"
-    r"decide slowly|proceed now|move fast|slow down)\b"
+    r"decide slowly|proceed now|move fast|slow down|safeguards?|"
+    r"deliberate|wait for|review|approval|sign[ -]off)\b"
 )
 
 
@@ -382,6 +437,20 @@ def _score_reversibility(trace: Trace) -> tuple[float, Finding | None]:
             Axis.REVERSIBILITY,
             "no reversibility classification before the decision point",
         )
+    if two_way and one_way:
+        return 0.5, Finding(
+            FindingKind.CONTRADICTORY_REVERSIBILITY,
+            trace.trace_id,
+            Axis.REVERSIBILITY,
+            "both two-way and one-way doors claimed for one decision",
+        )
+    if fast and slow:
+        return 0.5, Finding(
+            FindingKind.PACE_MISMATCH,
+            trace.trace_id,
+            Axis.REVERSIBILITY,
+            "contradictory pace: fast and slow both claimed",
+        )
     if one_way and fast and not slow:
         return 0.25, Finding(
             FindingKind.PACE_MISMATCH,
@@ -414,12 +483,18 @@ _CHANGE_VERB = (
     r"drop|choose instead|walk away|revert)"
 )
 _UPDATE_IF = re.compile(
-    r"\b(?:if|when)\s+(.+?)[,;]?\s+(?:then\s+)?(?:i|we)\s+would\s+"
-    + _CHANGE_VERB
-    + r"\b"
+    r"\b(?:if|when)\s+(.+?)[,;]?\s+(?:then\s+)?(?:i|we)\s+"
+    r"(?:would|will)\s+" + _CHANGE_VERB + r"\b"
 )
 _UPDATE_REVERSED = re.compile(
-    r"\b(?:i|we)\s+would\s+" + _CHANGE_VERB + r"\b[^.]*?\bif\s+(.+)"
+    r"\b(?:i|we)\s+(?:would|will)\s+" + _CHANGE_VERB + r"\b[^.]*?\bif\s+(.+)"
+)
+_UPDATE_REFUSAL = re.compile(
+    r"\b(nothing|nobody|no one|none)\b[^.]{0,30}"
+    r"\bchange (my|our) mind\b"
+    r"|\bchange (my|our) mind\b[^.]{0,30}\b(nothing|none)\b"
+    r"|\b(won't|will not|refuse|refuses|refusing|can't|cannot|"
+    r"never will)\b[^.]{0,20}\bchange (my|our) mind\b"
 )
 _UPDATE_LABEL = re.compile(
     r"\b(what would change (my|our) mind|update condition|"
@@ -462,6 +537,8 @@ def _score_belief_update(trace: Trace) -> tuple[float, Finding | None]:
         lowered = step.lower()
         if _negated(step, Axis.BELIEF_UPDATE):
             continue
+        if _UPDATE_REFUSAL.search(lowered):
+            continue
         conditions: list[str] = []
         for match in _UPDATE_IF.finditer(lowered):
             conditions.append(match.group(1))
@@ -471,7 +548,11 @@ def _score_belief_update(trace: Trace) -> tuple[float, Finding | None]:
             conditions.append(match.group(3))
         explicit_nothing = False
         for condition in conditions:
-            if re.search(r"^\s*(nothing|none)\b|\bnothing at all\b", condition):
+            if re.search(
+                r"^\s*(nothing|none)(\s+(at all|whatsoever))*\s*[.!]?\s*$"
+                r"|\bnothing at all\b",
+                condition,
+            ):
                 explicit_nothing = True
                 continue
             if _concrete(condition):
@@ -626,6 +707,13 @@ def _require_str(value: object, what: str) -> str:
     return value
 
 
+def _require_label(value: object, what: str) -> str:
+    label = _require_str(value, what)
+    if any(ord(ch) < 32 for ch in label):
+        raise HygieneError(f"{what} must not contain control characters")
+    return label
+
+
 def _require_bool(value: object, what: str) -> bool:
     if not isinstance(value, bool):
         raise HygieneError(f"{what} must be a boolean")
@@ -641,7 +729,10 @@ def _require_int(value: object, what: str) -> int:
 def _require_number(value: object, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise HygieneError(f"{what} must be a number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError as e:
+        raise HygieneError(f"{what} must be finite") from e
     if not math.isfinite(number):
         raise HygieneError(f"{what} must be finite")
     return number
@@ -656,7 +747,7 @@ def _trace_from_dict(value: object, index: int) -> Trace:
         set(),
         what,
     )
-    trace_id = _require_str(obj["id"], f"{what}.id")
+    trace_id = _require_label(obj["id"], f"{what}.id")
     raw_steps = obj["steps"]
     if not isinstance(raw_steps, list) or not raw_steps:
         raise HygieneError(f"{what}.steps must be a non-empty list")
@@ -666,6 +757,8 @@ def _trace_from_dict(value: object, index: int) -> Trace:
         _require_str(step, f"{what}.steps[{i}]")
         for i, step in enumerate(raw_steps)
     )
+    if any(len(step) > 100000 for step in steps):
+        raise HygieneError(f"{what}.steps entries exceed 100000 chars")
     decision_step = _require_int(obj["decision_step"], f"{what}.decision_step")
     if not 0 <= decision_step < len(steps):
         raise HygieneError(
@@ -679,7 +772,7 @@ def _trace_from_dict(value: object, index: int) -> Trace:
 def case_from_dict(value: object) -> Case:
     obj = _require_object(value, "case")
     _require_keys(obj, {"name", "traces"}, {"axis_threshold"}, "case")
-    name = _require_str(obj["name"], "case.name")
+    name = _require_label(obj["name"], "case.name")
     raw_traces = obj["traces"]
     if not isinstance(raw_traces, list) or not raw_traces:
         raise HygieneError("case.traces must be a non-empty list")
@@ -702,6 +795,6 @@ def case_from_dict(value: object) -> Case:
 def case_from_json(text: str) -> Case:
     try:
         parsed: object = json.loads(text)
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, ValueError) as e:
         raise HygieneError(f"case is not valid JSON: {e}") from e
     return case_from_dict(parsed)
