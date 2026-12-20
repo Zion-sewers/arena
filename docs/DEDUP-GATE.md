@@ -17,10 +17,14 @@ gate threshold, minimum unique events, invariance epsilon) are
 declared in the case, with visible defaults in `Thresholds`.
 Scores are not assumed normalized: any finite score is accepted on
 whatever scale the benchmark declares (0-100 points, Elo-like,
-negative log-likelihood), and the pass and gate thresholds are
+negative-valued), and the pass and gate thresholds are
 declared on that same scale. The defaults (0.5, 0.6) suit a
 normalized scale; a case on another scale declares its own
-thresholds. Only the duplicate-injection fractions are rates in
+thresholds. Higher is better: pass and gate compare
+score >= threshold, so a lower-is-better metric must be negated
+before recording. The report echoes the thresholds actually used,
+so a scale mismatch is visible in the output, not silent. Only
+the duplicate-injection fractions are rates in
 [0, 1]. The invariance epsilon is absolute, in score units; exact
 dedup yields a delta of exactly 0.0 on any scale, so the default
 1e-12 needs no rescaling. NaN and infinite scores or thresholds

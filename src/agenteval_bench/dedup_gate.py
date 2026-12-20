@@ -34,8 +34,11 @@ Rules enforced here:
    and pick a score by arrival order. A conflict FAILs the audit and
    no aggregate is reported.
 5. Scores live on a declared scale. Any finite score is accepted
-   (0-100 points, Elo-like, negative log-likelihood); pass and gate
-   thresholds are declared on that same scale. Only the duplicate
+   (0-100 points, Elo-like, negative-valued); pass and gate
+   thresholds are declared on that same scale, and higher is
+   better: pass and gate compare score >= threshold, so a
+   lower-is-better metric must be negated before recording.
+   Only the duplicate
    injection fractions are rates in [0, 1]. This gate polices
    invariance under duplication, not the choice of scale.
 6. Absorption is reported. Per run: input count, unique count,
@@ -139,7 +142,7 @@ def _check_finite(name: str, value: float) -> None:
     """A score or score threshold on the case's declared scale.
 
     Issue #85 bounds no benchmark score to [0, 1]: a 0-100 points
-    scale, an Elo-like scale, or a negative log-likelihood are all
+    scale, an Elo-like scale, or a negative-valued scales are all
     legitimate, and this gate checks invariance under duplication,
     not scale. Only finiteness is enforced, so NaN and infinity
     cannot poison a mean or silently flip a gate decision.
@@ -366,6 +369,7 @@ class DedupReport:
     aggregate: Aggregate | None
     injections: tuple[InjectionResult, ...]
     findings: tuple[DedupFinding, ...]
+    thresholds: Thresholds = Thresholds()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -382,6 +386,14 @@ class DedupReport:
             "aggregate": self.aggregate.to_dict() if self.aggregate else None,
             "injections": [i.to_dict() for i in self.injections],
             "findings": [f.to_dict() for f in self.findings],
+            "thresholds": {
+                "pass_threshold": self.thresholds.pass_threshold,
+                "gate_threshold": self.thresholds.gate_threshold,
+                "min_unique_events": self.thresholds.min_unique_events,
+                "invariance_epsilon": (
+                    self.thresholds.invariance_epsilon
+                ),
+            },
         }
 
 
@@ -438,11 +450,26 @@ def dedup_stage(events: tuple[TraceEvent, ...]) -> DedupedStream:
     return stream
 
 
+def _mean(scores: list[float]) -> float:
+    """Overflow-safe mean of finite scores.
+
+    Summing first overflows to inf for huge finite scores (forty
+    events at 1e308), and inf minus inf is nan, which compares
+    false against every epsilon and would PASS a poisoned
+    aggregate. Dividing each term first keeps every partial sum
+    within the score scale, so the mean of finite scores is
+    always finite. fsum keeps the result exact-order independent
+    enough that identical event sets give identical means.
+    """
+    count = len(scores)
+    return math.fsum(score / count for score in scores)
+
+
 def _aggregate_events(
     events: tuple[TraceEvent, ...], thresholds: Thresholds
 ) -> Aggregate:
     count = len(events)
-    mean = sum(e.score for e in events) / count
+    mean = _mean([e.score for e in events])
     pass_rate = (
         sum(1 for e in events if e.score >= thresholds.pass_threshold)
         / count
@@ -454,7 +481,7 @@ def _aggregate_events(
         TaskAggregate(
             task=task,
             count=len(scores),
-            mean_score=sum(scores) / len(scores),
+            mean_score=_mean(scores),
         )
         for task, scores in sorted(by_task.items())
     )
@@ -677,6 +704,7 @@ def audit_case(case: DedupCase) -> DedupReport:
         aggregate=report_aggregate,
         injections=tuple(injections),
         findings=tuple(findings),
+        thresholds=thresholds,
     )
 
 
@@ -697,7 +725,9 @@ def render_summary(report: DedupReport) -> str:
             f"  AGGREGATE count={agg.count} "
             f"mean_score={agg.mean_score:.4f} "
             f"pass_rate={agg.pass_rate:.4f} "
-            f"gate_pass={str(agg.gate_pass).lower()}"
+            f"gate_pass={str(agg.gate_pass).lower()} "
+            f"pass_threshold={report.thresholds.pass_threshold:g} "
+            f"gate_threshold={report.thresholds.gate_threshold:g}"
         )
         for task in agg.per_task:
             lines.append(

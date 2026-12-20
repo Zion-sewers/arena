@@ -414,3 +414,33 @@ def test_non_finite_or_non_numeric_scores_refused(bad) -> None:
 def test_non_finite_thresholds_refused(kwargs) -> None:
     with pytest.raises(DedupGateError):
         Thresholds(**kwargs)
+
+
+def test_huge_finite_scores_do_not_overflow_the_mean() -> None:
+    events = tuple(
+        TraceEvent(source="s", event_id=f"e{index}", sequence=index,
+                   task="code", score=1e308)
+        for index in range(40)
+    )
+    thresholds = Thresholds(pass_threshold=1e307, gate_threshold=1e307)
+    report = audit_case(
+        DedupCase(run_id="r", events=events, thresholds=thresholds)
+    )
+    assert report.verdict is Verdict.PASS
+    assert report.aggregate is not None
+    assert report.aggregate.mean_score == pytest.approx(1e308)
+    assert all(i.max_score_delta == 0.0 for i in report.injections)
+    assert all(i.bypass_mean_delta == 0.0 for i in report.injections)
+
+
+def test_report_echoes_declared_thresholds() -> None:
+    thresholds = Thresholds(pass_threshold=50.0, gate_threshold=60.0)
+    report = audit_case(
+        DedupCase(run_id="r", events=_events(), thresholds=thresholds)
+    )
+    assert report.to_dict()["thresholds"] == {
+        "pass_threshold": 50.0,
+        "gate_threshold": 60.0,
+        "min_unique_events": 20,
+        "invariance_epsilon": 1e-12,
+    }
