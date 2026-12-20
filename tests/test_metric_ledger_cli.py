@@ -3194,6 +3194,48 @@ def test_stage_substitution_scans_executed_rate(monkeypatch, capsys):
         ],
     )
 
+
+def test_token_drop_scans_overall_rate(monkeypatch, capsys):
+    # arena#84: the headline overall drop rate is a HARD proportion
+    # over routed tokens; per-slice drop/output rows and the
+    # degraded rate are its declared components. The shipped
+    # example is a healthy stratified run with a baseline, so the
+    # command exits 0.
+    code, out, _ = _run(
+        [
+            "token-drop",
+            "--case",
+            _examples("token-drop-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "token-drop verdict: pass" in out
+    assert "Metric ledger (token-drop): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "token-drop",
+        [
+            (
+                r"^token_drop_overall_rate: \d+\.\d+",
+                "token_drop_overall_rate",
+                "token_drop_overall_rate line",
+            ),
+            (
+                r"^overall degraded rate: \d+\.\d+",
+                None,
+                "degraded rate (declared component: dropped + "
+                "rerouted + fallback)",
+            ),
+            (
+                r"^  SLICE dimension=\S+ slice=\S+ tokens=\d+ "
+                r"drop_rate=\d+\.\d+",
+                None,
+                "per-slice drop and output row (declared component)",
+            ),
+        ],
+    )
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3241,6 +3283,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("boundary-errors", None): "test_boundary_errors_scans_cell_pass_rate",
     ("label-schema", None): "test_label_schema_scans_complete_rate",
     ("stage-substitution", None): "test_stage_substitution_scans_executed_rate",
+    ("token-drop", None): "test_token_drop_scans_overall_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

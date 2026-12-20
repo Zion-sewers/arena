@@ -159,3 +159,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.stage_substitution_demo
       - name: Stage-substitution CLI (recorded simulated-OCR case, honest stage-isolated claim)
         run: agenteval-bench stage-substitution --case examples/stage-substitution-case.json
+      - name: Token-drop demo (masked slice collapse fails; unexplained degradation fails; missing stratification unknown)
+        run: PYTHONPATH=src python -m agenteval_bench.token_drop_demo
+      - name: Token-drop CLI (recorded healthy stratified MoE case with baseline)
+        run: agenteval-bench token-drop --case examples/token-drop-case.json

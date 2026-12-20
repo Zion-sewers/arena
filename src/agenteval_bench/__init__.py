@@ -659,6 +659,23 @@ from agenteval_bench.symmetry import (
     check_all_personas,
     check_symmetry,
 )
+from agenteval_bench.token_drop import (
+    Attribution,
+    DropCase,
+    DropFinding,
+    DropReport,
+    FindingKind,
+    OutputMetrics,
+    SliceRecord,
+    SliceResult,
+    Thresholds,
+    TokenDropError,
+)
+from agenteval_bench.token_drop import Dimension as TokenDropDimension
+from agenteval_bench.token_drop import Verdict as TokenDropVerdict
+from agenteval_bench.token_drop import audit_case as audit_token_drop_case
+from agenteval_bench.token_drop import case_from_json as token_drop_case_from_json
+from agenteval_bench.token_drop import render_summary as render_token_drop_summary
 from agenteval_bench.trace_coherence import (
     RUBRIC_TEXT,
     RUBRIC_VERSION,
@@ -1143,6 +1160,18 @@ __all__ = [
     "SystemProfile",
     "ThresholdCalibration",
     "ToolSpec",
+    "Attribution",
+    "DropCase",
+    "DropFinding",
+    "DropReport",
+    "FindingKind",
+    "OutputMetrics",
+    "SliceRecord",
+    "SliceResult",
+    "Thresholds",
+    "TokenDropDimension",
+    "TokenDropError",
+    "TokenDropVerdict",
     "TraceCase",
     "TraceOutput",
     "TraceStep",
@@ -1198,6 +1227,7 @@ __all__ = [
     "audit_measured",
     "audit_report",
     "audit_run",
+    "audit_token_drop_case",
     "batch_from_json",
     "battery_digest",
     "battery_from_json",
@@ -1343,6 +1373,7 @@ __all__ = [
     "render_ranked",
     "render_report_summary",
     "render_stage_substitution_summary",
+    "render_token_drop_summary",
     "render_suite_summary",
     "reorder_premises_prompt",
     "require_calibrated",
@@ -1380,6 +1411,7 @@ __all__ = [
     "simulate",
     "spec_from_dict",
     "stage_substitution_case_from_json",
+    "token_drop_case_from_json",
     "systematic_dream_sample",
     "to_eval_inputs",
     "trace_similarity",

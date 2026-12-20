@@ -1734,6 +1734,44 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "token_drop_overall_rate": MetricSpec(
+            name="token_drop_overall_rate",
+            kind=MetricKind.HARD,
+            phenomenon="tokens dropped by expert-capacity overflow "
+            "per routed token in an MoE/router run, counted from "
+            "stratified drop telemetry whose four dimensions "
+            "(sequence length, token position, task type, serving "
+            "load) each partition the same token set (arena#84)",
+            assumptions=(
+                _a(
+                    "The overall rate is meaningless without the "
+                    "per-slice table: a slice can collapse past its "
+                    "budget while the aggregate stays inside it, "
+                    "which the battery names a masked slice collapse",
+                    "the overall rate is quoted as proof no slice "
+                    "is dropping tokens",
+                ),
+                _a(
+                    "Only dropped tokens count in this rate; "
+                    "rerouted-to-secondary and fallback-path tokens "
+                    "are reported in the degraded rate beside it, "
+                    "so converting drops into reroutes does not "
+                    "make the routing pressure vanish",
+                    "a falling drop rate is quoted while the "
+                    "degraded rate is flat or rising",
+                ),
+                _a(
+                    "The rate validates recorded telemetry, not "
+                    "the router; telemetry that undercounts drops "
+                    "is invisible without serving-stack "
+                    "instrumentation, and output degradation is "
+                    "attributed only against a recorded baseline",
+                    "the rate is quoted as proof the router "
+                    "dropped nothing, or degradation is blamed on "
+                    "dropping with no baseline",
+                ),
+            ),
+        ),
         "contamination_blocking_overlap_rate": MetricSpec(
             name="contamination_blocking_overlap_rate",
             kind=MetricKind.HARD,
