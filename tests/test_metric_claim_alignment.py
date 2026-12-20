@@ -376,3 +376,33 @@ def test_ideal_ranking_scores_ndcg_one(grades):
     assert compute_metric(
         MetricName.NDCG, queries, len(grades)
     ) == pytest.approx(1.0)
+
+
+def test_precision_counts_zero_relevant_queries():
+    # Hand-computed: q1 precision@2 = 1/2, q2 (no relevant) = 0/2.
+    # Dropping q2 would inflate the mean to 0.5; honest mean 0.25.
+    queries = (Query("q1", (1.0, 0.0), 1), Query("q2", (0.0, 0.0), 0))
+    assert compute_metric(MetricName.PRECISION, queries, 2) == pytest.approx(0.25)
+
+
+def test_zero_relevant_query_with_recall_fails_not_silent():
+    queries = (Query("q1", (1.0, 0.0, 1.0), 2), Query("q2", (0.0, 0.0), 0))
+    metrics = honest(
+        queries, [(MetricName.RECALL, Claim.COVERAGE, k) for k in (1, 2, 3)]
+    )
+    card = Scorecard(
+        name="mixed",
+        task_claim=Claim.COVERAGE,
+        relevance_kind=RelevanceKind.BINARY,
+        multi_relevant=True,
+        queries=queries,
+        metrics=metrics,
+    )
+    report = audit_scorecard(card)
+    assert report.verdict is Verdict.FAIL
+    assert FindingKind.ZERO_RELEVANT_QUERIES_EXCLUDED in kinds(report)
+
+
+def test_absurd_grade_refused_at_boundary():
+    with pytest.raises(AlignmentError):
+        Query("q", (1e9,), 1)
