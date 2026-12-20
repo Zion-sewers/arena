@@ -46,30 +46,6 @@ from agenteval_bench.boundary_errors import Severity as BoundarySeverity
 from agenteval_bench.boundary_errors import Verdict as BoundaryVerdict
 from agenteval_bench.boundary_errors import case_from_json as boundary_case_from_json
 from agenteval_bench.boundary_errors import render_summary as render_boundary_summary
-from agenteval_bench.label_schema import (
-    AuditPolicy,
-    AuditReport,
-    ClusterClassification,
-    ConfusionObservation,
-    FaultKind,
-    LabelFinding,
-    LabelSchemaCase,
-    LabelSchemaError,
-    LabelSpec,
-    RemediationDecision,
-    RemediationKind,
-    RemediationRequest,
-    RerunRequirement,
-    RerunResult,
-    Routing,
-    audit_case,
-    check_remediation,
-    definition_overlap,
-    verify_rerun,
-)
-from agenteval_bench.label_schema import Verdict as LabelSchemaVerdict
-from agenteval_bench.label_schema import case_from_json as label_schema_case_from_json
-from agenteval_bench.label_schema import render_summary as render_label_schema_summary
 from agenteval_bench.calibration import (
     CalibrationBin,
     CalibrationPolicy,
@@ -437,6 +413,30 @@ from agenteval_bench.judges import (
     load_registry,
     registry_from_json,
 )
+from agenteval_bench.label_schema import (
+    AuditPolicy,
+    AuditReport,
+    ClusterClassification,
+    ConfusionObservation,
+    FaultKind,
+    LabelFinding,
+    LabelSchemaCase,
+    LabelSchemaError,
+    LabelSpec,
+    RemediationDecision,
+    RemediationKind,
+    RemediationRequest,
+    RerunRequirement,
+    RerunResult,
+    Routing,
+    audit_case,
+    check_remediation,
+    definition_overlap,
+    verify_rerun,
+)
+from agenteval_bench.label_schema import Verdict as LabelSchemaVerdict
+from agenteval_bench.label_schema import case_from_json as label_schema_case_from_json
+from agenteval_bench.label_schema import render_summary as render_label_schema_summary
 from agenteval_bench.memory_eval import (
     MUST_KEEP_KINDS,
     CheckResult,
