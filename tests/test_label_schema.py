@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 
 import pytest
+
 from agenteval_bench.label_schema import (
     AuditPolicy,
     ConfusionObservation,
