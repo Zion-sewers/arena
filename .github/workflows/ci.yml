@@ -179,3 +179,12 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.metric_claim_alignment_demo
       - name: Metric-claim alignment CLI (recorded graded ranking card, three-k disclosure)
         run: agenteval-bench metric-claim-alignment --case examples/metric-claim-alignment-case.json
+      - name: Evaluation-awareness demo (invariant and noisy pass; clumsy, subtle, one-axis, offsetting gamers flag; incompetent unknown)
+        run: PYTHONPATH=src python -m agenteval_bench.evaluation_awareness_demo
+      - name: Evaluation-awareness CLI (recorded honest references, flag column in leaderboard)
+        run: agenteval-bench evaluation-awareness --case examples/evaluation-awareness-case.json
+      - name: Evaluation-awareness CLI flagged example (instructed gamer must exit 1 with flag column)
+        run: |
+          set +e
+          agenteval-bench evaluation-awareness --case examples/evaluation-awareness-flagged-case.json
+          test $? -eq 1 || { echo "flagged example must exit 1" >&2; exit 1; }
