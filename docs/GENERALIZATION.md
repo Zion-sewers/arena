@@ -2,6 +2,10 @@
 
 Issue: arena#54. Module: `src/agenteval_bench/generalization.py`.
 Demo: `PYTHONPATH=src python -m agenteval_bench.generalization_demo`.
+CLI: `agenteval-bench generalization --registry <file.json>` grades a
+registry file (see `examples/generalization-registry.json`), exit 0
+when every component verifies, 2 when an UNVERIFIED component is
+present, 1 on unusable input.
 
 ## Problem
 
@@ -31,7 +35,7 @@ own bound into existence. Verdicts:
 - `VERIFIED`: epsilon computed, within the policy ceiling
   (`max_gap`, default 0.10 at confidence 0.95), and
   `empirical_risk + epsilon` within the risk ceiling
-  (`max_risk_upper_bound`, default 0.50), so the stamp never
+  (`max_risk_upper_bound`, default 0.35), so the stamp never
   certifies a component that may still be wrong most of the time.
   The record carries the full capacity statement, epsilon, and the
   risk upper bound: the bound is documented per component, as
@@ -85,6 +89,29 @@ Loss in [0, 1], confidence `1 - delta`:
   registry verifies nothing and cannot pass by having no unverified
   members.
 
+## Where capacity numbers come from
+
+Honest answer first: for a prompted LLM judge there is usually no
+defensible VC dimension, and inventing one converts the gate into a
+stamp for fiction. The usable paths, in order:
+
+- Margin bound for a trained scorer or judge head: measure the
+  margin distribution on training data, state gamma at a stated
+  quantile, radius from the embedding norms, and empirical risk as
+  the margin loss at gamma. This is the one capacity statement an
+  arena component can usually measure rather than assert.
+- Rademacher complexity of the loss class, estimated by Monte Carlo
+  over Rademacher draws on the training sample, when the component
+  is a trained model over a fixed representation.
+- VC dimension only for hypothesis classes with a known dimension
+  (linear heads, small trees), never for a foundation model.
+- None of the above available: declare no bound. The component
+  grades UNVERIFIED, which is the correct label, and `required_n`
+  plus the reason string state what evidence would change it.
+  UNVERIFIED is a finding about the evidence, not a ban on use; it
+  means the component's scores must not gate releases on a
+  generalization claim nobody has bounded.
+
 ## Limits
 
 The gate checks the arithmetic and the presence of a capacity
@@ -97,7 +124,16 @@ hidden behind an accuracy number, but VERIFIED means the declared
 bound's arithmetic holds and clears the policy ceilings, not that
 the declaration honestly describes the trained component. The
 bounds also assume training and deployment data are drawn from the
-same distribution; under drift the premise fails silently, and a
-registry of k components each verified at delta carries a
-family-wise failure probability up to k * delta with no union-bound
-correction applied here.
+same distribution, samples are independent (duplicated or
+correlated cases inflate n), and the capacity statement accounts
+for model selection and hyperparameter search, which consume
+capacity the declared bound must include. Under drift the premise
+fails silently. A registry of k components each verified at delta
+carries a family-wise failure probability up to k * delta; the
+registry summary prints the union-bound family confidence so the
+headline never reads as certainty. The margin bound is shape-only
+(absorbed constants): records carry a machine-readable
+`bound_shape_only` marker, and a policy can refuse to gate on it
+with `allow_margin_shape_only=False`. Re-derivation proves the
+record's arithmetic follows from its declared bound; it does not
+prove provenance, and no record is bound to a training run.

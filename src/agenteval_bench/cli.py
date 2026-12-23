@@ -5685,6 +5685,69 @@ def cmd_token_drop(args: list[str]) -> int:
     return 1
 
 
+
+def cmd_generalization(args: list[str]) -> int:
+    """Grade learned components against the generalization gate (arena#54).
+
+    Reads a component registry JSON (list of declarations: name, kind,
+    n_train, empirical_risk, optional bound / margin / test_accuracy)
+    and grades each component VERIFIED or UNVERIFIED. Epsilon is
+    computed by the gate, never read from the file; test accuracy is
+    diagnostic and cannot verify a component. Exit 0 = every
+    component verified under the policy; exit 2 = an UNVERIFIED
+    component is present; exit 1 = unusable registry or policy.
+    """
+    from agenteval_bench.generalization import (
+        GeneralizationPolicy,
+        assess_registry,
+        components_from_json,
+    )
+
+    args, registry_path = _flag(args, "--registry")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    args, delta_s = _flag(args, "--delta")
+    args, max_gap_s = _flag(args, "--max-gap")
+    args, max_risk_s = _flag(args, "--max-risk")
+    if not registry_path:
+        print(
+            "Error: generalization needs --registry <file.json>",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        policy = GeneralizationPolicy(
+            delta=float(delta_s) if delta_s is not None else 0.05,
+            max_gap=float(max_gap_s) if max_gap_s is not None else 0.10,
+            max_risk_upper_bound=(
+                float(max_risk_s) if max_risk_s is not None else 0.35
+            ),
+        )
+    except (ValueError, TypeError) as e:
+        print(f"Error: unusable generalization policy: {e}", file=sys.stderr)
+        return 1
+    try:
+        text = Path(registry_path).read_text(encoding="utf-8")
+    except OSError as e:
+        print(f"Error: cannot read registry: {e}", file=sys.stderr)
+        return 1
+    try:
+        components = components_from_json(text)
+    except (ValueError, TypeError) as e:
+        print(f"Error: unusable registry: {e}", file=sys.stderr)
+        return 1
+    report = assess_registry(components, policy)
+    if as_json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        print(report.summary())
+    if out:
+        Path(out).write_text(
+            json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8"
+        )
+    return 0 if report.all_verified else 2
+
+
 def main() -> None:
     """Minimal CLI — full argparse/typer in v0.2."""
     args = sys.argv[1:]
@@ -5709,6 +5772,10 @@ def main() -> None:
         print("       agenteval-bench judges --registry <file.json> [--want 2]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 satisfied, 2 thin allocation, 1 bad registry)")
+        print("       agenteval-bench generalization --registry <file.json>")
+        print("                                [--delta 0.05] [--max-gap 0.10]")
+        print("                                [--max-risk 0.35] [--json] [--out report.json]")
+        print("                                (exit 0 all verified, 2 unverified present, 1 bad input)")
         print("       agenteval-bench calibrate --observations <file.json>")
         print("                                [--min-total 50] [--bins 10]")
         print("                                [--min-bin-n 5] [--tolerance 0.10]")
@@ -6004,6 +6071,8 @@ def main() -> None:
         sys.exit(cmd_metric_claim_alignment(rest))
     elif cmd == "token-drop":
         sys.exit(cmd_token_drop(rest))
+    elif cmd == "generalization":
+        sys.exit(cmd_generalization(rest))
     elif cmd == "snapshot":
         sys.exit(cmd_snapshot(rest))
     else:

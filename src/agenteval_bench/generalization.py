@@ -45,6 +45,11 @@ Bound formulas (loss in [0, 1], confidence 1 - delta):
   pays for. The expected-complexity form with factor 1 would
   understate the gap for a measured R_n.
 * Margin [adaptation]: epsilon = sqrt(((R/gamma)^2 + ln(1/delta)) / n),
+  where the empirical risk beside a margin bound must be the
+  empirical margin loss at gamma, not plain 0-1 risk; supplying 0-1
+  risk understates the bound. The Rademacher input likewise must be
+  the complexity of the loss class, not the hypothesis class;
+  supplying the latter understates the gap by the Lipschitz factor.
   the standard margin-bound shape with capacity proxy (R/gamma)^2 for
   data radius R and margin gamma. Constants are absorbed; the shape
   (capacity grows as margin shrinks, gap shrinks as sqrt(n)) is the
@@ -183,6 +188,14 @@ class BoundSpec:
             if gamma <= 0.0:
                 raise ValueError(f"margin_gamma must be > 0, got {gamma}")
             object.__setattr__(self, "margin_gamma", gamma)
+        if (
+            self.radius is not None
+            and self.margin_gamma is not None
+            and self.margin_gamma > self.radius
+        ):
+            # For a unit-norm classifier the margin cannot exceed the
+            # data radius; a larger declaration is not a measurement.
+            raise ValueError("margin_gamma must not exceed radius")
 
 
 @dataclass(frozen=True)
@@ -235,6 +248,12 @@ class LearnedComponent:
             if radius <= 0.0:
                 raise ValueError(f"margin_radius must be > 0, got {radius}")
             object.__setattr__(self, "margin_radius", radius)
+        if (
+            self.margin_gamma is not None
+            and self.margin_radius is not None
+            and self.margin_gamma > self.margin_radius
+        ):
+            raise ValueError("margin_gamma must not exceed margin_radius")
         if self.bound is not None and self.bound.kind is BoundKind.MARGIN:
             # One margin story: a component-level margin that disagrees
             # with the margin bound would document a bound that was not
@@ -284,7 +303,11 @@ class GeneralizationPolicy:
     ``max_gap`` is the largest computed epsilon that still counts as
     verified: a bound looser than the ceiling is a true statement
     that guarantees nothing useful, so it grades UNVERIFIED.
-    ``max_risk_upper_bound`` caps the certified risk itself, so
+    ``allow_margin_shape_only`` states whether a margin bound, whose
+    constants are absorbed, may gate at all; the record carries the
+    shape-only marker either way, so no consumer mistakes it for an
+    established bound. ``max_risk_upper_bound`` caps the certified
+    risk itself, so
     VERIFIED never stamps a component whose bound still allows it
     to be wrong most of the time. ``min_judge_margin_ratio`` is the
     smallest margin-to-radius ratio that counts as trained with
@@ -295,8 +318,9 @@ class GeneralizationPolicy:
 
     delta: float = 0.05
     max_gap: float = 0.10
-    max_risk_upper_bound: float = 0.50
+    max_risk_upper_bound: float = 0.35
     min_judge_margin_ratio: float = 0.01
+    allow_margin_shape_only: bool = True
 
     def __post_init__(self) -> None:
         delta = _require_number("delta", self.delta)
@@ -317,6 +341,8 @@ class GeneralizationPolicy:
         if not 0.0 < ratio <= 1.0:
             raise ValueError(f"min_judge_margin_ratio must be in (0, 1], got {ratio}")
         object.__setattr__(self, "min_judge_margin_ratio", ratio)
+        if not isinstance(self.allow_margin_shape_only, bool):
+            raise TypeError("allow_margin_shape_only must be a bool")
 
 
 def default_generalization_policy() -> GeneralizationPolicy:
@@ -341,7 +367,10 @@ def _epsilon(bound: BoundSpec, n_train: int, delta: float) -> float | None:
     radius = bound.radius
     gamma = bound.margin_gamma
     assert radius is not None and gamma is not None
-    capacity = (radius / gamma) ** 2
+    try:
+        capacity = (radius / gamma) ** 2
+    except OverflowError:
+        return math.inf
     return math.sqrt((capacity + math.log(1.0 / delta)) / n_train)
 
 
@@ -368,6 +397,7 @@ class GeneralizationRecord:
     delta: float
     max_gap: float
     max_risk_upper_bound: float
+    min_judge_margin_ratio: float = 0.01
     bound: BoundSpec | None = None
     epsilon: float | None = None
     risk_upper_bound: float | None = None
@@ -400,6 +430,23 @@ class GeneralizationRecord:
             raise ValueError(f"max_risk_upper_bound must be in (0, 1), got {max_risk}")
         if self.bound is not None and not isinstance(self.bound, BoundSpec):
             raise TypeError(f"bound must be a BoundSpec or None, got {self.bound!r}")
+        floor = _require_number(
+            "min_judge_margin_ratio", self.min_judge_margin_ratio
+        )
+        if not 0.0 < floor <= 1.0:
+            raise ValueError(f"min_judge_margin_ratio must be in (0, 1], got {floor}")
+        if self.bound is not None and self.bound.kind is BoundKind.MARGIN:
+            # The record documents one margin: its fields must be the
+            # bound's, not a restatement that clears the floor the
+            # bound itself fails.
+            if self.margin_gamma != self.bound.margin_gamma:
+                raise ValueError(
+                    "record margin_gamma disagrees with the margin bound"
+                )
+            if self.margin_radius != self.bound.radius:
+                raise ValueError(
+                    "record margin_radius disagrees with the margin bound"
+                )
         for field_name, value in (
             ("margin_gamma", self.margin_gamma),
             ("margin_radius", self.margin_radius),
@@ -463,7 +510,8 @@ class GeneralizationRecord:
                     raise ValueError(
                         "verified judge record requires margin_gamma and margin_radius"
                     )
-                floor = default_generalization_policy().min_judge_margin_ratio
+                if self.margin_gamma > self.margin_radius:
+                    raise ValueError("verified judge margin exceeds its radius")
                 if self.margin_gamma / self.margin_radius < floor:
                     raise ValueError(
                         "verified judge margin ratio is below the policy floor"
@@ -475,6 +523,11 @@ class GeneralizationRecord:
     @property
     def bound_kind(self) -> BoundKind | None:
         return self.bound.kind if self.bound is not None else None
+
+    @property
+    def bound_shape_only(self) -> bool:
+        """True when epsilon is a margin shape, not an established bound."""
+        return self.bound_kind is BoundKind.MARGIN
 
     def to_dict(self) -> dict[str, object]:
         bound: dict[str, object] | None = None
@@ -500,6 +553,8 @@ class GeneralizationRecord:
             "risk_upper_bound": self.risk_upper_bound,
             "margin_gamma": self.margin_gamma,
             "margin_radius": self.margin_radius,
+            "min_judge_margin_ratio": self.min_judge_margin_ratio,
+            "bound_shape_only": self.bound_shape_only,
             "reasons": list(self.reasons),
         }
 
@@ -543,9 +598,18 @@ def assess(
         else:
             epsilon = raw_epsilon
             if epsilon > active.max_gap:
+                needed = required_n(
+                    component.bound, active, component.empirical_risk
+                )
+                remediation = (
+                    f"; required_n={needed} at the declared capacity"
+                    if needed is not None
+                    else "; no n verifies at the declared capacity"
+                )
                 reasons.append(
                     f"bound too loose: epsilon={epsilon:.4f} exceeds "
                     f"max_gap={active.max_gap:.4f} at n_train={component.n_train}"
+                    + remediation
                 )
             elif component.empirical_risk + epsilon > active.max_risk_upper_bound:
                 reasons.append(
@@ -553,8 +617,15 @@ def assess(
                     f"{component.empirical_risk + epsilon:.4f} exceeds "
                     f"max_risk_upper_bound={active.max_risk_upper_bound:.4f}"
                 )
-    margin = component.declared_margin
-    margin_radius = component.declared_margin_radius
+    # Read fields, not the convenience properties: a subclass
+    # overriding a property must not mint a margin its fields lack.
+    margin = component.margin_gamma
+    margin_radius = component.margin_radius
+    if component.bound is not None and component.bound.kind is BoundKind.MARGIN:
+        if margin is None:
+            margin = component.bound.margin_gamma
+        if margin_radius is None:
+            margin_radius = component.bound.radius
     if component.kind is ComponentKind.JUDGE:
         if margin is None or margin_radius is None:
             reasons.append(
@@ -581,6 +652,7 @@ def assess(
         delta=active.delta,
         max_gap=active.max_gap,
         max_risk_upper_bound=active.max_risk_upper_bound,
+        min_judge_margin_ratio=active.min_judge_margin_ratio,
         bound=component.bound,
         epsilon=epsilon,
         risk_upper_bound=(
@@ -606,7 +678,15 @@ def required_n(
     """
     if not isinstance(bound, BoundSpec):
         raise TypeError(f"bound must be a BoundSpec, got {type(bound).__name__}")
+    if policy is not None and not isinstance(policy, GeneralizationPolicy):
+        raise TypeError(
+            f"policy must be a GeneralizationPolicy, got {type(policy).__name__}"
+        )
     active = policy if policy is not None else default_generalization_policy()
+    if bound.kind is BoundKind.MARGIN:
+        assert bound.radius is not None and bound.margin_gamma is not None
+        if bound.margin_gamma / bound.radius < active.min_judge_margin_ratio:
+            return None  # no n cures a margin below the judge floor
     risk = _require_number("empirical_risk", empirical_risk)
     if not 0.0 <= risk <= 1.0:
         raise ValueError(f"empirical_risk must be in [0, 1], got {risk}")
@@ -654,12 +734,18 @@ def may_gate(
         raise TypeError(
             f"record must be a GeneralizationRecord, got {type(record).__name__}"
         )
+    if policy is not None and not isinstance(policy, GeneralizationPolicy):
+        raise TypeError(
+            f"policy must be a GeneralizationPolicy, got {type(policy).__name__}"
+        )
     active = policy if policy is not None else default_generalization_policy()
     return (
         record.status is GeneralizationStatus.VERIFIED
         and record.delta <= active.delta
         and record.max_gap <= active.max_gap
         and record.max_risk_upper_bound <= active.max_risk_upper_bound
+        and record.min_judge_margin_ratio >= active.min_judge_margin_ratio
+        and (active.allow_margin_shape_only or not record.bound_shape_only)
     )
 
 
@@ -685,6 +771,10 @@ class RegistryReport:
     records: tuple[GeneralizationRecord, ...]
 
     def __post_init__(self) -> None:
+        if not isinstance(self.records, tuple):
+            raise TypeError(
+                f"records must be a tuple, got {type(self.records).__name__}"
+            )
         if not self.records:
             raise ValueError("registry report requires at least one record")
         for record in self.records:
@@ -724,7 +814,16 @@ class RegistryReport:
                 line += f" [{'; '.join(record.reasons)}]"
             lines.append(line)
         verdict = "ALL VERIFIED" if self.all_verified else "UNVERIFIED PRESENT"
-        return "\n".join([*lines, f"registry: {verdict}"])
+        # Union bound: k statements at delta each fail family-wise
+        # with probability at most k * delta. The headline carries it
+        # so ALL VERIFIED never reads as certainty.
+        family_delta = min(1.0, sum(record.delta for record in self.records))
+        lines.append(
+            f"registry: {verdict} "
+            f"(family-wise confidence at least {1.0 - family_delta:.2f} "
+            f"by union bound over {len(self.records)} components)"
+        )
+        return "\n".join(lines)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -742,6 +841,12 @@ def assess_registry(
     An empty registry verifies nothing, so it cannot pass a gate by
     having no unverified members.
     """
+    if isinstance(components, (str, bytes, Mapping)) or not isinstance(
+        components, Sequence
+    ):
+        raise TypeError(
+            f"components must be a sequence, got {type(components).__name__}"
+        )
     if not components:
         raise ValueError("registry requires at least one component")
     names = [component.name for component in components]

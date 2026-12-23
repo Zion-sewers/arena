@@ -183,3 +183,8 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.embedding_structure_demo
       - name: Generalization guarantee demo (VC router and margin judge verify; perfect test accuracy without a capacity bound stays UNVERIFIED)
         run: PYTHONPATH=src python -m agenteval_bench.generalization_demo
+      - name: Generalization CLI (example registry has an unbound judge; must exit 2)
+        run: |
+          set +e
+          agenteval-bench generalization --registry examples/generalization-registry.json
+          test $? -eq 2 || { echo "generalization CLI must exit 2 (UNVERIFIED present)" >&2; exit 1; }

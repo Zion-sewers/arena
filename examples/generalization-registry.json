@@ -1,0 +1,17 @@
+[
+  {
+    "name": "example-router",
+    "kind": "router",
+    "n_train": 100000,
+    "empirical_risk": 0.05,
+    "bound": {"kind": "vc_dimension", "dimension": 50},
+    "test_accuracy": 0.94
+  },
+  {
+    "name": "example-judge-unbound",
+    "kind": "judge",
+    "n_train": 500,
+    "empirical_risk": 0.0,
+    "test_accuracy": 1.0
+  }
+]

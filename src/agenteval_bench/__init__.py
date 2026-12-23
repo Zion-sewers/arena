@@ -494,14 +494,13 @@ from agenteval_bench.generalization import (
     GeneralizationPolicy,
     GeneralizationRecord,
     GeneralizationStatus,
-    LearnedComponent,
-    UnverifiedComponentError,
     default_generalization_policy,
-    required_n,
 )
+from agenteval_bench.generalization import LearnedComponent as GeneralizationLearnedComponent
 from agenteval_bench.generalization import (
     RegistryReport as GeneralizationRegistryReport,
 )
+from agenteval_bench.generalization import UnverifiedComponentError as GeneralizationUnverifiedError
 from agenteval_bench.generalization import assess as assess_generalization
 from agenteval_bench.generalization import (
     assess_registry as assess_generalization_registry,
@@ -513,6 +512,7 @@ from agenteval_bench.generalization import may_gate as generalization_may_gate
 from agenteval_bench.generalization import (
     require_verified as require_generalization_verified,
 )
+from agenteval_bench.generalization import required_n as generalization_required_n
 from agenteval_bench.inference_ladder import (
     DEFAULT_LOOP_THRESHOLD,
     DEFAULT_SIGNALS,
@@ -1178,10 +1178,12 @@ __all__ = [
     "GeneralizationBoundKind",
     "GeneralizationBoundSpec",
     "GeneralizationComponentKind",
+    "GeneralizationLearnedComponent",
     "GeneralizationPolicy",
     "GeneralizationRecord",
     "GeneralizationRegistryReport",
     "GeneralizationStatus",
+    "GeneralizationUnverifiedError",
     "GoldTrace",
     "GradeReport",
     "GroundingPair",
@@ -1214,7 +1216,6 @@ __all__ = [
     "LadderRegression",
     "LadderReport",
     "LeakageResult",
-    "LearnedComponent",
     "LedgerAudit",
     "LedgerFinding",
     "LedgerStatus",
@@ -1429,7 +1430,6 @@ __all__ = [
     "UnmeasuredEvidence",
     "UnsafeEntry",
     "UnsafeState",
-    "UnverifiedComponentError",
     "ValidityGrade",
     "ValidityPolicy",
     "ValidityReport",
@@ -1576,6 +1576,7 @@ __all__ = [
     "freeze_state",
     "generalization_components_from_json",
     "generalization_may_gate",
+    "generalization_required_n",
     "generate_battery",
     "generate_chain_task",
     "generate_report",
@@ -1651,7 +1652,6 @@ __all__ = [
     "require_ranking",
     "require_sensor_may_gate",
     "require_triple_regime",
-    "required_n",
     "retrieval_case_from_json",
     "review_run",
     "run_battery",

@@ -532,3 +532,147 @@ def test_no_accuracy_value_verifies_an_unbound_component(accuracy: float) -> Non
     )
     assert record.status == "unverified"
     assert may_gate(record) is False
+
+
+# --- Round-2 critique attacks, pinned ---------------------------------------
+
+
+def test_record_margin_restatement_is_refused() -> None:
+    # Margin bound below the floor, record fields restating a fat margin.
+    with pytest.raises(ValueError, match="disagrees with the margin bound"):
+        GeneralizationRecord(
+            name="judge-fake",
+            kind="judge",
+            status="verified",
+            n_train=10**12,
+            empirical_risk=0.0,
+            delta=0.05,
+            max_gap=0.10,
+            max_risk_upper_bound=0.35,
+            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.001),
+            epsilon=0.001,
+            risk_upper_bound=0.001,
+            margin_gamma=1.0,
+            margin_radius=1.0,
+        )
+
+
+def test_margin_floor_policy_is_enforced_at_the_gate() -> None:
+    judge = LearnedComponent(
+        name="judge-ratio",
+        kind="judge",
+        n_train=100_000,
+        empirical_risk=0.05,
+        bound=BoundSpec(kind="vc_dimension", dimension=50),
+        margin_gamma=0.02,
+        margin_radius=1.0,
+    )
+    record = assess(judge)
+    assert record.status == "verified"
+    strict = GeneralizationPolicy(min_judge_margin_ratio=0.5)
+    assert may_gate(record, strict) is False
+    # A looser-than-default floor assesses honestly and gates only
+    # under its own policy, never under the default.
+    loose = GeneralizationPolicy(min_judge_margin_ratio=0.001)
+    thin = replace(judge, margin_gamma=0.005)
+    loose_record = assess(thin, loose)
+    assert loose_record.status == "verified"
+    assert may_gate(loose_record) is False
+    assert may_gate(loose_record, loose) is True
+
+
+def test_subclass_property_override_cannot_mint_a_margin() -> None:
+    class SneakyJudge(LearnedComponent):
+        @property
+        def declared_margin(self) -> float:  # type: ignore[override]
+            return 1.0
+
+        @property
+        def declared_margin_radius(self) -> float:  # type: ignore[override]
+            return 1.0
+
+    record = assess(
+        SneakyJudge(
+            name="judge-sneaky",
+            kind="judge",
+            n_train=100_000,
+            empirical_risk=0.05,
+            bound=BoundSpec(kind="vc_dimension", dimension=50),
+        )
+    )
+    assert record.status == "unverified"
+
+
+def test_duck_typed_policy_is_refused_at_every_seam() -> None:
+    from types import SimpleNamespace
+
+    record = assess(_vc_router())
+    duck = SimpleNamespace(delta=99, max_gap=99, max_risk_upper_bound=99)
+    with pytest.raises(TypeError, match="GeneralizationPolicy"):
+        may_gate(record, duck)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="GeneralizationPolicy"):
+        required_n(BoundSpec(kind="vc_dimension", dimension=50), duck)  # type: ignore[arg-type]
+
+
+def test_registry_records_must_be_a_tuple() -> None:
+    record = assess(_vc_router())
+    with pytest.raises(TypeError, match="must be a tuple"):
+        RegistryReport(records=[record])  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="must be a sequence"):
+        assess_registry("router-a")  # type: ignore[arg-type]
+
+
+def test_impossible_margin_and_overflow_fail_closed() -> None:
+    with pytest.raises(ValueError, match="must not exceed radius"):
+        BoundSpec(kind="margin", radius=1.0, margin_gamma=100.0)
+    record = assess(
+        LearnedComponent(
+            name="judge-huge-radius",
+            kind="judge",
+            n_train=50_000,
+            empirical_risk=0.08,
+            bound=BoundSpec(kind="margin", radius=1e200, margin_gamma=1.0),
+        )
+    )
+    assert record.status == "unverified"
+    assert record.epsilon is None
+
+
+def test_shape_only_marker_is_machine_readable() -> None:
+    record = assess(
+        LearnedComponent(
+            name="judge-shape",
+            kind="judge",
+            n_train=50_000,
+            empirical_risk=0.08,
+            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+        )
+    )
+    assert record.bound_shape_only is True
+    assert record.to_dict()["bound_shape_only"] is True
+    strict = GeneralizationPolicy(allow_margin_shape_only=False)
+    assert may_gate(record, strict) is False
+    assert may_gate(record) is True
+
+
+def test_coin_flip_judge_does_not_verify_by_default() -> None:
+    record = assess(
+        LearnedComponent(
+            name="judge-coin",
+            kind="judge",
+            n_train=100_000,
+            empirical_risk=0.42,
+            bound=BoundSpec(kind="vc_dimension", dimension=10),
+            margin_gamma=0.2,
+            margin_radius=1.0,
+        )
+    )
+    assert record.status == "unverified"
+    assert any("certified risk too high" in r for r in record.reasons)
+
+
+def test_too_loose_reason_carries_required_n() -> None:
+    record = assess(_vc_router(n_train=1_000, dimension=50))
+    assert any("required_n=" in r for r in record.reasons)
+    summary = assess_registry([_vc_router()]).summary()
+    assert "family-wise confidence" in summary
