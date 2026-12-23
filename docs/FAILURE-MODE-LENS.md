@@ -39,7 +39,16 @@ graph, both built from the recorded trace batches under one declared
 config. It is a deterministic structural comparison of two recorded
 batches. It estimates no population failure rate, carries no sampling
 uncertainty, and claims nothing about batches that were not recorded.
-Pass rates in the report are descriptive context only.
+Pass rates in the report are descriptive context only. The sampling
+unit is one recorded trace; a batch is the set of traces recorded for
+one run. The reference batch is the recorded batch from the last
+accepted run, supplied by the caller; this battery does not choose
+or refresh it. `min_support` changes the quantity: clusters below it
+are excluded from both graphs before the set difference, so a novel
+regime whose clusters all fall below `min_support` does not appear
+in the estimand at all, and a side with no retained clusters is
+UNKNOWN rather than PASS. The declared `min_support` travels with
+the graph and report record.
 
 A report is bound to the two graphs it summarises and re-derives its
 verdict, counts, novel/missing structure, and pass rates from them;

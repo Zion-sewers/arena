@@ -47,6 +47,12 @@ config. It is a deterministic structural comparison of two recorded
 batches. It estimates no population failure rate, carries no sampling
 uncertainty, and claims nothing about batches that were not recorded.
 The naive pass rates in the report are descriptive context only.
+The sampling unit is one recorded trace; the reference batch is the
+recorded batch from the last accepted run, supplied by the caller.
+``min_support`` changes the quantity: clusters below it are excluded
+from both graphs before the set difference, so a novel regime whose
+clusters all fall below it does not appear in the estimand, and a
+side with no retained clusters is UNKNOWN rather than PASS.
 
 Boundary discipline: identity-bearing values are exact-type checked
 (subclasses of the record, config, node, edge, graph, and report
