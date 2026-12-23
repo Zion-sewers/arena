@@ -31,8 +31,12 @@ Sentence by sentence:
   allowing up to six intervening modifiers of any case, as in
   `the very large software company` or `the U.S. CEO`, stopped by
   clause-boundary words) needs a named entity somewhere in the
-  same sentence. Sentence-initial demonstrative `that` before a
-  copula ("That was a turning point.") counts as a pronoun.
+  same sentence. Demonstrative determiners count too (`that
+  company`), and sentence-initial demonstrative `that` before a
+  verb ("That was a turning point.", "That changed everything.")
+  counts as a pronoun. Contractions keep their pronoun (`they'll`
+  is `they`), and a numeric modifier does not hide the noun (`the
+  2024 CEO`).
 - A named entity is a capitalized name token that is not
   sentence-initial, a sentence-initial name corroborated by a
   capitalized non-initial use elsewhere in the unit or by a

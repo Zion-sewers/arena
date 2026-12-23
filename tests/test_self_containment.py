@@ -454,3 +454,40 @@ def test_declared_adjective_cannot_launder_bare_noun() -> None:
     # A name-like token beside the bare noun identifies it.
     _unit("The Microsoft company grew.", declared=("Microsoft company",))
     _unit("The NASA board met.", declared=("NASA board",))
+
+
+# --- critique round 2: demonstratives, numerals, inflections --------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "That changed everything.",
+        "That will change everything.",
+        "That company grew.",
+        "This company grew.",
+        "The 2024 CEO announced layoffs.",
+        "The 2024 acquisition closed.",
+        "The CEOs announced layoffs.",
+        "The boards met in private.",
+        "They'll announce layoffs.",
+        "It'll be a turning point.",
+        "We're announcing layoffs.",
+    ],
+)
+def test_demonstrative_numeric_and_inflected_forms_fail(text: str) -> None:
+    report = evaluate_unit(_unit(text))
+    assert report.verdict is Verdict.FAIL
+    assert report.violations
+
+
+def test_admission_result_refuses_duplicate_unit_ids() -> None:
+    from agenteval_bench.self_containment import AdmissionResult
+
+    report = evaluate_unit(_unit("Microsoft reported record revenue."))
+    assert report.verdict is Verdict.PASS
+    with pytest.raises(SelfContainmentError):
+        AdmissionResult(
+            admitted=(report.unit, report.unit),
+            reports=(report, report),
+        )

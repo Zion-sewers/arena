@@ -3568,6 +3568,13 @@ def test_self_containment_cli_exit_codes(monkeypatch, capsys, tmp_path):
     code, _, err = _run(["self-containment"], monkeypatch, capsys)
     assert code == 2
     assert "Error:" in err
+    bad_utf8 = tmp_path / "bad.json"
+    bad_utf8.write_bytes(b"{\xff\xfe}")
+    code, _, err = _run(
+        ["self-containment", "--case", str(bad_utf8)], monkeypatch, capsys
+    )
+    assert code == 2
+    assert "Error:" in err
 
 
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()

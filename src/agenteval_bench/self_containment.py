@@ -18,8 +18,9 @@ sentence and applies the strict rule from the issue acceptance test:
 * a bare definite description ("the" plus a role/organization/event
   noun, allowing up to six intervening modifiers of any case, stopped
   by clause-boundary words) needs a named entity somewhere in the
-  same sentence; sentence-initial demonstrative "that" before a
-  copula counts as a pronoun;
+  same sentence; demonstrative determiners ("that company") count
+  too, and sentence-initial demonstrative "that" before a verb
+  counts as a pronoun;
 * a named entity is a capitalized name token that is not
   sentence-initial, a sentence-initial name corroborated by a
   capitalized non-initial use elsewhere in the unit or by a following
@@ -102,7 +103,10 @@ _BARE_NOUNS = frozenset(
         "parent", "partnership", "partnerships", "president",
         "presidents", "project", "projects", "spokesman",
         "spokesperson", "spokeswoman", "subsidiary", "subsidiaries",
-        "takeover", "takeovers", "ceo", "cfo", "cto", "coo",
+        "takeover", "takeovers", "ceo", "ceos", "cfo", "cfos",
+        "cto", "ctos", "coo", "coos", "boards", "chiefs",
+        "chairmen", "chairwomen", "spokesmen", "spokeswomen",
+        "spokespersons", "leaderships", "managements",
     }
 )
 
@@ -122,15 +126,24 @@ _NON_MODIFIERS = frozenset(
     }
 )
 
-# Copulas after sentence-initial "that" mark the demonstrative
-# pronoun ("That was a turning point."), as opposed to relative or
-# complementizer "that", which is not flagged.
-_COPULAS = frozenset(
+# Verb followers after sentence-initial "that" mark the
+# demonstrative pronoun ("That was a turning point.", "That will
+# change."), as opposed to relative or complementizer "that"
+# ("That Microsoft grew surprised analysts."), which is not flagged.
+# A past-tense verb form (lowered ending "ed") counts too: "That
+# changed everything."
+_THAT_VERB_FOLLOWERS = frozenset(
     {
         "is", "was", "are", "were", "seems", "seemed", "remains",
-        "remained", "became", "becomes",
+        "remained", "became", "becomes", "will", "would", "can",
+        "could", "may", "might", "must", "shall", "should", "has",
+        "have", "had", "does", "did", "do",
     }
 )
+
+# Determiners that can head a bare definite description. "this
+# company" and "that company" are as unanswerable as "the company".
+_BARE_DETERMINERS = frozenset({"the", "that", "this", "these", "those"})
 
 # Intervening modifiers allowed between "the" and a bare noun. The
 # bound exists so a determiner cannot glue to a noun across a whole
@@ -351,8 +364,14 @@ def _scan(text: str) -> list[_Token]:
                     break
             surface = text[i:j]
             lowered = surface.casefold()
-            if lowered.endswith(("'s", "’s")):
-                lowered = lowered[:-2]
+            # Contraction suffixes do not change the referring
+            # expression: "they'll" is "they", "it'll" is "it",
+            # "Microsoft's" is "microsoft".
+            for suffix in ("'ll", "’ll", "'re", "’re", "'ve", "’ve",
+                           "'d", "’d", "'m", "’m", "'s", "’s"):
+                if lowered.endswith(suffix) and len(lowered) > len(suffix):
+                    lowered = lowered[: -len(suffix)]
+                    break
             tokens.append(
                 _Token(surface, lowered, sentence, index_in_sentence, True)
             )
@@ -396,12 +415,18 @@ def _scan(text: str) -> list[_Token]:
 
 
 def _is_titlecase(surface: str) -> bool:
-    return (
-        len(surface) >= 2
-        and surface[0].isupper()
-        and any(c.islower() for c in surface)
-        and not surface.isupper()
-    )
+    # "Microsoft", "Nadella", "O'Brien": one leading capital, the
+    # rest lowercase apart from a capital right after an apostrophe
+    # or hyphen. "CEOs" is not titlecase: a plural acronym must not
+    # manufacture a named entity that rescues its own bare noun.
+    if len(surface) < 2 or not surface[0].isupper():
+        return False
+    if not any(c.islower() for c in surface):
+        return False
+    for i in range(1, len(surface)):
+        if surface[i].isupper() and surface[i - 1] not in "'’-":
+            return False
+    return True
 
 
 def _is_mixed_case_name(surface: str) -> bool:
@@ -539,7 +564,13 @@ def _assess(unit: RetrievalUnit) -> _Assessment:
             and token.index_in_sentence == 0
             and pos + 1 < len(tokens)
             and tokens[pos + 1].sentence_index == token.sentence_index
-            and tokens[pos + 1].lowered in _COPULAS
+            and (
+                tokens[pos + 1].lowered in _THAT_VERB_FOLLOWERS
+                or (
+                    len(tokens[pos + 1].lowered) > 3
+                    and tokens[pos + 1].lowered.endswith("ed")
+                )
+            )
         )
         if token.lowered in _PRONOUNS or demonstrative_that:
             antecedent = any(
@@ -556,7 +587,7 @@ def _assess(unit: RetrievalUnit) -> _Assessment:
                         token.surface[:MAX_SURFACE_CHARS],
                     )
                 )
-        if token.lowered == "the":
+        if token.lowered in _BARE_DETERMINERS:
             for offset in range(1, _MAX_BARE_MODIFIERS + 2):
                 nxt = pos + offset
                 if nxt >= len(tokens):
@@ -572,7 +603,10 @@ def _assess(unit: RetrievalUnit) -> _Assessment:
                     # words stop the scan.
                     between = tokens[nxt - 1]
                     if (
-                        not between.is_alpha
+                        # A numeric modifier ("the 2024 CEO") is a
+                        # modifier like any other; it must not make
+                        # the bare noun unreachable.
+                        not (between.is_alpha or between.surface[:1].isdigit())
                         or between.lowered in _NON_MODIFIERS
                         or between.lowered in _PRONOUNS
                     ):
@@ -810,6 +844,11 @@ class AdmissionResult:
             type(r) is not UnitReport for r in self.reports
         ):
             raise SelfContainmentError("reports must be a tuple of UnitReport")
+        ids = [r.unit_id for r in self.reports]
+        if len(set(ids)) != len(ids):
+            raise SelfContainmentError(
+                "duplicate unit_id in admission reports"
+            )
         expected = tuple(
             r.unit for r in self.reports if r.verdict is Verdict.PASS
         )

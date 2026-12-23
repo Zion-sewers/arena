@@ -5250,7 +5250,7 @@ def cmd_self_containment(args: list[str]) -> int:
         with open(case_path, encoding="utf-8") as f:
             case = case_from_json(f.read())
         report = evaluate_corpus(case.units)
-    except (OSError, SelfContainmentError) as e:
+    except (OSError, UnicodeDecodeError, SelfContainmentError) as e:
         print(f"Error: cannot run self-containment case: {e}", file=sys.stderr)
         return 2
     measured = {
