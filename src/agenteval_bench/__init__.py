@@ -466,6 +466,7 @@ from agenteval_bench.fanout import (
     bounded_map,
     default_fanout_config,
     parse_fanout_config,
+    validate_fanout_config,
     worker_count,
 )
 from agenteval_bench.final_state import (
@@ -1656,6 +1657,7 @@ __all__ = [
     "token_drop_case_from_json",
     "trace_similarity",
     "validate_dispatch_report",
+    "validate_fanout_config",
     "validate_matcher_labels",
     "validate_proxy",
     "validate_tuning",
