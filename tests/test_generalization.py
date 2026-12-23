@@ -203,9 +203,9 @@ def test_stricter_policy_can_unverify_a_loose_component() -> None:
 
 def test_bound_spec_refuses_mixed_capacity_stories() -> None:
     with pytest.raises(ValueError, match="must not carry"):
-        BoundSpec(kind="vc_dimension", dimension=10, rademacher_complexity=0.01)
+        BoundSpec(kind="vc_dimension", loss_kind="binary_0_1", dimension=10, rademacher_complexity=0.01)
     with pytest.raises(ValueError, match="requires dimension"):
-        BoundSpec(kind="vc_dimension")
+        BoundSpec(kind="vc_dimension", loss_kind="binary_0_1")
     with pytest.raises(ValueError, match="requires margin_gamma"):
         BoundSpec(kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0)
 
@@ -219,7 +219,7 @@ def test_bool_is_not_a_sample_size_or_dimension() -> None:
             empirical_risk=0.1,  # type: ignore[arg-type]
         )
     with pytest.raises(TypeError, match="dimension must be exactly int"):
-        BoundSpec(kind="vc_dimension", dimension=True)  # type: ignore[arg-type]
+        BoundSpec(kind="vc_dimension", loss_kind="binary_0_1", dimension=True)  # type: ignore[arg-type]
 
 
 def test_out_of_range_declarations_are_refused() -> None:
@@ -930,17 +930,10 @@ def test_int_subclass_cannot_mint_counts() -> None:
 
 
 def test_vc_bound_requires_declared_binary_loss_scope() -> None:
-    record = assess(
-        LearnedComponent(
-            name="scorer-vc",
-            kind="scorer",
-            n_train=1_000_000,
-            empirical_risk=0.05,
-            bound=BoundSpec(kind="vc_dimension", dimension=50),
-        )
-    )
-    assert record.status == "unverified"
-    assert any("binary" in reason for reason in record.reasons)
+    with pytest.raises(ValueError, match="binary_0_1"):
+        BoundSpec(kind="vc_dimension", dimension=50)
+    with pytest.raises(ValueError, match="margin_loss_at_gamma"):
+        BoundSpec(kind="margin", loss_kind="binary_0_1", radius=1.0, margin_gamma=0.2)
 
 
 def test_judge_adequate_margin_loose_vc_reports_numeric_required_n() -> None:

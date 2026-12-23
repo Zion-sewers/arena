@@ -161,11 +161,16 @@ class BoundSpec(_Final):
             raise ValueError(
                 f"bound kind must be one of {[k.value for k in BoundKind]}, got {self.kind!r}"
             ) from None
-        if self.loss_kind is not None and (
-            type(self.loss_kind) is not str
-            or self.loss_kind not in {"binary_0_1", "margin_loss_at_gamma", "loss_class"}
-        ):
-            raise ValueError("loss_kind must be binary_0_1, margin_loss_at_gamma, or loss_class")
+        expected_loss_kind = {
+            BoundKind.VC_DIMENSION: "binary_0_1",
+            BoundKind.MARGIN: "margin_loss_at_gamma",
+            BoundKind.RADEMACHER: "loss_class",
+        }[self.kind]
+        if self.loss_kind != expected_loss_kind:
+            raise ValueError(
+                f"{self.kind} bound requires loss_kind={expected_loss_kind!r}, "
+                f"got {self.loss_kind!r}: the bound premise is part of the type"
+            )
         supplied = {
             "dimension": self.dimension,
             "rademacher_complexity": self.rademacher_complexity,
