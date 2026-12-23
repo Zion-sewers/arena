@@ -14,6 +14,13 @@ from agenteval_bench.evaluator_matrix import (
     default_evaluator_matrix,
     load_evaluator_matrix,
 )
+from agenteval_bench.fanout import (
+    FanOutConfig,
+    FanOutError,
+    default_fanout_config,
+    parse_fanout_config,
+    validate_fanout_config,
+)
 
 # Dimensions a single eval case can be tagged with. Reliability is a
 # cross-run property (agreement across repeated runs), and cost comes from
@@ -225,6 +232,24 @@ class EvalSuite:
     require_failure_mode: bool = False
     evaluator_matrix_path: str | None = None
     matrix: EvaluatorMatrix | None = field(default=None, repr=False, compare=False)
+    # Bounded fan-out (arena#90): separate declared ceilings for
+    # judge calls (rate limits / cost) and case dispatch (CPU), each
+    # with its rationale. Suites that declare no ``fan_out`` block get
+    # the shipped sequential defaults; a declared block must declare
+    # both points or the load is refused. The runner re-validates
+    # before any case runs, so a programmatically built suite cannot
+    # smuggle an undeclared fan-out past the YAML gate.
+    fan_out: FanOutConfig = field(default_factory=default_fanout_config)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.fan_out, FanOutConfig):
+            raise FanOutError(
+                f"Invalid fan_out {self.fan_out!r} for suite "
+                f"{self.name!r}: expected a FanOutConfig declaring "
+                "judge_calls and case_dispatch ceilings"
+            )
+        validate_fanout_config(self.fan_out)
+
     @classmethod
     def from_yaml(cls, path: str) -> EvalSuite:
         """Load an eval suite from a YAML file."""
@@ -316,6 +341,15 @@ class EvalSuite:
             max_output_tokens=cost_data.get("max_output_tokens", 120),
         )
 
+        # Bounded fan-out (arena#90): a declared ``fan_out`` block must
+        # declare both points with ceiling, rationale, and bound
+        # axis; anything partial is refused here, at load time.
+        fan_out = (
+            parse_fanout_config(data["fan_out"])
+            if "fan_out" in data
+            else default_fanout_config()
+        )
+
         return cls(
             name=data["name"],
             version=data.get("version", 1),
@@ -324,6 +358,7 @@ class EvalSuite:
             require_failure_mode=require_failure_mode,
             evaluator_matrix_path=matrix_path,
             matrix=matrix,
+            fan_out=fan_out,
         )
 
 

@@ -25,6 +25,12 @@ from agenteval_bench.evaluator_matrix import (
     EvaluatorMatrixError,
     default_evaluator_matrix,
 )
+from agenteval_bench.fanout import (
+    FanOutConfig,
+    FanOutError,
+    bounded_map,
+    validate_fanout_config,
+)
 from agenteval_bench.models import EvalCase, EvalResult, EvalSuite, RunResult
 from agenteval_bench.scoring import DeterministicScorer
 
@@ -173,36 +179,109 @@ class EvalRunner:
         the agent instead of only the harness.
         """
         matrix = self._validate_evaluators(suite)
+        fan_out = self._validate_fan_out(suite)
         signals_by_case = escalation_signals or {}
         rng = random.Random(seed)
-        results: list[EvalResult] = []
-        outputs: dict[str, str] = {}
+        # One draw per case, taken in suite order before dispatch, so
+        # the recorded stream does not depend on the declared ceiling.
+        rng_draws = [rng.random() for _case in suite.cases]
 
-        for case in suite.cases:
-            rng_draw = rng.random()
-            if case.skip:
-                results.append(
-                    EvalResult(case_id=case.id, passed=False, score=0.0,
-                               details={"skipped": True, "rng_draw": rng_draw})
-                )
-                continue
-
+        def call_agent(case: EvalCase) -> str:
             if seeded_agent_fn is not None:
-                agent_output = seeded_agent_fn(case.input, seed)
-            else:
-                agent_output = agent_fn(case.input)
-            outputs[case.id] = agent_output
+                return seeded_agent_fn(case.input, seed)
+            return agent_fn(case.input)
+
+        def score_case(
+            case: EvalCase, agent_output: str, rng_draw: float
+        ) -> EvalResult:
             result = self.scorer.score(case, agent_output)
             result.details["rng_draw"] = rng_draw
+            result.details["fan_out"] = fan_out.as_dict()
             self._record_evaluator_provenance(
                 result,
                 case,
                 matrix,
                 signals_by_case.get(case.id, EscalationSignals()),
             )
-            results.append(result)
+            return result
+
+        def skipped_result(case: EvalCase, rng_draw: float) -> EvalResult:
+            return EvalResult(
+                case_id=case.id,
+                passed=False,
+                score=0.0,
+                details={
+                    "skipped": True,
+                    "rng_draw": rng_draw,
+                    "fan_out": fan_out.as_dict(),
+                },
+            )
+
+        results: list[EvalResult] = []
+        outputs: dict[str, str] = {}
+        if fan_out.case_dispatch.ceiling == 1:
+            # The shipped default: dispatch and scoring stay
+            # interleaved case by case, exactly the pre-fan-out
+            # semantics. A scoring failure stops the run before later
+            # agent calls are paid for.
+            for case, rng_draw in zip(suite.cases, rng_draws, strict=True):
+                if case.skip:
+                    results.append(skipped_result(case, rng_draw))
+                    continue
+                agent_output = call_agent(case)
+                outputs[case.id] = agent_output
+                results.append(score_case(case, agent_output, rng_draw))
+            return results, outputs
+
+        # Bounded fan-out (arena#90): a raised ceiling is the suite
+        # author's recorded decision. Outputs are keyed by suite
+        # position, never by case identity: a suite may repeat the
+        # same case object to probe a stateful agent, and each
+        # position keeps its own output.
+        active_positions = [
+            position
+            for position, case in enumerate(suite.cases)
+            if not case.skip
+        ]
+        agent_outputs = bounded_map(
+            [suite.cases[position] for position in active_positions],
+            call_agent,
+            fan_out.case_dispatch,
+        )
+        output_by_position = dict(
+            zip(active_positions, agent_outputs, strict=True)
+        )
+        for position, (case, rng_draw) in enumerate(
+            zip(suite.cases, rng_draws, strict=True)
+        ):
+            if case.skip:
+                results.append(skipped_result(case, rng_draw))
+                continue
+            agent_output = output_by_position[position]
+            outputs[case.id] = agent_output
+            results.append(score_case(case, agent_output, rng_draw))
 
         return results, outputs
+
+    def _validate_fan_out(self, suite: EvalSuite) -> FanOutConfig:
+        """Fan-out gate (arena#90), before any case is dispatched.
+
+        YAML suites are checked at load; programmatically built
+        suites, and declarations mutated past the frozen guard, are
+        re-checked here so no run fans out on an undeclared ceiling:
+        no agent call, no partial score. The judge-call ceiling is
+        validated here too even though no judge transport exists yet;
+        when it lands it dispatches under that declaration.
+        """
+        fan_out = suite.fan_out
+        if not isinstance(fan_out, FanOutConfig):
+            raise FanOutError(
+                f"Suite {suite.name!r} declares no fan_out config: "
+                "judge_calls and case_dispatch ceilings with rationales "
+                "are required before any case runs"
+            )
+        validate_fanout_config(fan_out)
+        return fan_out
 
     def run(
         self,

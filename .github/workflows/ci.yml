@@ -181,3 +181,5 @@ jobs:
         run: agenteval-bench metric-claim-alignment --case examples/metric-claim-alignment-case.json
       - name: Embedding structure demo (two healthy sources pass both axes; injected hub and relation collapse fail by axis while recall@1 stays 1.0)
         run: PYTHONPATH=src python -m agenteval_bench.embedding_structure_demo
+      - name: Bounded fan-out demo (declared ceiling holds at 10x items; missing rationale and single global ceiling refused)
+        run: PYTHONPATH=src python -m agenteval_bench.fanout_demo
