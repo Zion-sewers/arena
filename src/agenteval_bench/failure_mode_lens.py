@@ -36,9 +36,12 @@ Mapper protocol (Singh et al. 2007) as a release gate:
    verdict FAIL, human review required before release. Structure
    present in the reference but missing from the candidate is
    reported, not gated: a regime disappearing is not a regression.
-   An empty candidate, an empty reference with no baseline, or a
-   side whose traces all fall below the declared ``min_support``
-   so no structure was observed, is UNKNOWN, never a vacuous PASS.
+   An empty candidate, an empty reference with no baseline, a side
+   whose traces all fall below the declared ``min_support`` so no
+   structure was observed, or a candidate below the declared
+   ``min_candidate_coverage`` fraction of the reference batch size
+   is UNKNOWN, never a vacuous PASS: a truncated candidate recording
+   has zero novel structure by construction.
 
 The estimand, stated exactly: the set difference of node keys and
 edge keys between the candidate nerve graph and the reference nerve
@@ -121,6 +124,11 @@ NodeKey = tuple[int, int]
 # novel-edge signal drowns. Declared bound, not per-case tunable.
 MAX_OVERLAP = 0.75
 
+# Above this resolution the cover is finer than any trace batch
+# can populate and per-trace membership cost stops being trivial.
+# Declared bound, same precedent as MAX_OVERLAP.
+MAX_RESOLUTION = 512
+
 
 class LensError(ValueError):
     """Raised when a lens case, config, or graph is malformed."""
@@ -141,7 +149,13 @@ def _exact_int(name: str, value: object) -> int:
 def _exact_number(name: str, value: object) -> float:
     if type(value) not in (int, float):
         raise LensError(f"{name} must be a number, got {type(value).__name__}")
-    result = float(value)  # type: ignore[arg-type]
+    try:
+        result = float(value)  # type: ignore[arg-type]
+    except OverflowError:
+        raise LensError(
+            f"{name} must be a finite number in float range, got a "
+            "value too large to represent"
+        ) from None
     if not math.isfinite(result):
         raise LensError(f"{name} must be finite, got {value!r}")
     return result
@@ -150,6 +164,11 @@ def _exact_number(name: str, value: object) -> float:
 def _exact_id(name: str, value: object) -> str:
     if type(value) is not str or not value.strip():
         raise LensError(f"{name} must be a non-empty string")
+    if value != value.strip():
+        raise LensError(
+            f"{name} must not carry leading or trailing whitespace; "
+            "padded ids would evade duplicate-identity refusal"
+        )
     return value
 
 
@@ -180,6 +199,11 @@ class LensConfig:
     overlap: float = 0.5
     turns_band_width: int = 5
     min_support: int = 1
+    # Declared candidate coverage floor: a candidate batch smaller
+    # than this fraction of the reference batch cannot PASS. A
+    # truncated recording with one trace in an existing node has zero
+    # novel structure and would otherwise release vacuously.
+    min_candidate_coverage: float = 0.5
 
     def __post_init__(self) -> None:
         retry_weight = _exact_number("retry_weight", self.retry_weight)
@@ -187,6 +211,14 @@ class LensConfig:
         lens_min = _exact_number("lens_min", self.lens_min)
         lens_max = _exact_number("lens_max", self.lens_max)
         overlap = _exact_number("overlap", self.overlap)
+        coverage = _exact_number(
+            "min_candidate_coverage", self.min_candidate_coverage
+        )
+        if not 0.0 < coverage <= 1.0:
+            raise LensError(
+                "min_candidate_coverage must be in (0, 1], got "
+                f"{coverage}"
+            )
         if retry_weight < 0.0 or error_weight < 0.0:
             raise LensError("lens weights must be non-negative")
         if retry_weight == 0.0 and error_weight == 0.0:
@@ -206,6 +238,11 @@ class LensConfig:
             value = _exact_int(name, getattr(self, name))
             if value < 1:
                 raise LensError(f"{name} must be at least 1, got {value}")
+        if self.resolution > MAX_RESOLUTION:
+            raise LensError(
+                f"resolution must be at most {MAX_RESOLUTION}, got "
+                f"{self.resolution}"
+            )
         # Normalize numerics to float so 1 and 1.0 are the same
         # declared instrument, not two configs that refuse to compare.
         object.__setattr__(self, "retry_weight", retry_weight)
@@ -213,6 +250,7 @@ class LensConfig:
         object.__setattr__(self, "lens_min", lens_min)
         object.__setattr__(self, "lens_max", lens_max)
         object.__setattr__(self, "overlap", overlap)
+        object.__setattr__(self, "min_candidate_coverage", coverage)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -224,6 +262,7 @@ class LensConfig:
             "overlap": self.overlap,
             "turns_band_width": self.turns_band_width,
             "min_support": self.min_support,
+            "min_candidate_coverage": self.min_candidate_coverage,
         }
 
 
@@ -248,14 +287,24 @@ class TraceRecord:
 
 
 def lens_value(record: TraceRecord, config: LensConfig) -> float:
-    """The declared failure-load lens applied to one trace."""
+    """The declared failure-load lens applied to one trace.
+
+    Descriptive float form. Graph construction uses the exact
+    rational form below: float multiplication can round an
+    out-of-range lens value back onto lens_max and hide an overflow
+    regime inside the declared range.
+    """
     if type(record) is not TraceRecord:
         raise LensError("lens_value takes an exact TraceRecord")
     if type(config) is not LensConfig:
         raise LensError("lens_value takes an exact LensConfig")
+    return float(_lens_value_exact(record, config))
+
+
+def _lens_value_exact(record: TraceRecord, config: LensConfig) -> Fraction:
     return (
-        config.retry_weight * record.retries
-        + config.error_weight * record.tool_errors
+        Fraction(config.retry_weight) * record.retries
+        + Fraction(config.error_weight) * record.tool_errors
     )
 
 
@@ -329,6 +378,45 @@ class LensEdge:
             "b": list(self.b),
             "shared_ids": list(self.shared_ids),
         }
+
+
+def _cover_geometry(
+    config: LensConfig,
+) -> tuple[Fraction, Fraction, Fraction]:
+    """Exact (lens_min, interval length, step) for the declared cover."""
+    lens_min = Fraction(config.lens_min)
+    lens_max = Fraction(config.lens_max)
+    overlap = Fraction(config.overlap)
+    span = lens_max - lens_min
+    length = span / (1 + (config.resolution - 1) * (1 - overlap))
+    step = length * (1 - overlap)
+    return lens_min, length, step
+
+
+def _possible_run(first: int, last: int, config: LensConfig) -> bool:
+    """True when some lens value occupies exactly intervals first..last.
+
+    A value x occupies interval i when lo_i <= x < hi_i, with the
+    last interval closed on the right. The run first..last is
+    attainable exactly when the x region
+    [max(lo_last, hi_{first-1}), min(hi_first, lo_{last+1}))
+    is non-empty, with the lens_max endpoint admitted when last is
+    the final interval. All comparisons are exact rationals.
+    """
+    lens_min, length, step = _cover_geometry(config)
+    lens_max = Fraction(config.lens_max)
+    lower = lens_min + last * step
+    if first > 0:
+        lower = max(lower, lens_min + (first - 1) * step + length)
+    upper = lens_min + first * step + length
+    if last < config.resolution - 1:
+        upper = min(upper, lens_min + (last + 1) * step)
+    if lower < upper:
+        return True
+    return (
+        last == config.resolution - 1
+        and lower == upper == lens_max
+    )
 
 
 @dataclass(frozen=True)
@@ -440,21 +528,27 @@ class NerveGraph:
                 f"full member intersection; expected {expected_edges} "
                 f"got {actual_edges}"
             )
-        # Possible-graph discipline per trace: one turns band, and its
-        # interval indices are a subset of one bounded cover run
-        # (min_support may drop nodes, so gaps are allowed, spread is
-        # not). Underflow/overflow membership excludes every real
-        # interval. The run bound is ceil(1 / (1 - overlap)) cover
-        # intervals, exact for half-open intervals.
-        ratio = Fraction(1, 1) / (1 - Fraction(self.config.overlap))
-        if ratio.denominator == 1:
-            max_run = int(ratio)
-        else:
-            max_run = ratio.numerator // ratio.denominator + 1
+        # Possible-graph discipline per trace: one turns band, and
+        # the observed interval set must be explainable by one lens
+        # value. At min_support 1 every cluster is retained, so the
+        # observed intervals must be exactly one attainable cover
+        # run: a singleton interior node under overlap, for example,
+        # cannot occur because every value in an interior interval
+        # also sits in a neighbour. Above min_support 1 the observed
+        # set must extend to an attainable run that contains no
+        # retained node of the same band the trace is absent from.
+        # Underflow is attainable only when lens_min is positive:
+        # weights and counts are non-negative, so no lens value is
+        # ever below zero.
         placements: dict[str, list[NodeKey]] = {}
         for node in self.nodes:
             for member_id in node.member_ids:
                 placements.setdefault(member_id, []).append(node.key)
+        observed_by_band: dict[int, set[int]] = {}
+        for node in self.nodes:
+            observed_by_band.setdefault(node.turns_band, set()).add(
+                node.interval_index
+            )
         for trace_id, keys_for_trace in placements.items():
             bands = {key[1] for key in keys_for_trace}
             if len(bands) != 1:
@@ -462,20 +556,46 @@ class NerveGraph:
                     f"trace {trace_id!r} sits in turns bands {sorted(bands)}; "
                     "one trace has one turns band"
                 )
+            band = next(iter(bands))
             intervals = sorted(key[0] for key in keys_for_trace)
-            if (-1 in intervals or self.config.resolution in intervals) and (
-                len(intervals) != 1
-            ):
-                raise LensError(
-                    f"trace {trace_id!r} sits in underflow/overflow and a "
-                    "real cover interval; out-of-range membership is "
-                    "exclusive"
+            if -1 in intervals or self.config.resolution in intervals:
+                if len(intervals) != 1:
+                    raise LensError(
+                        f"trace {trace_id!r} sits in underflow/overflow and "
+                        "a real cover interval; out-of-range membership "
+                        "is exclusive"
+                    )
+                if intervals == [-1] and self.config.lens_min <= 0.0:
+                    raise LensError(
+                        f"trace {trace_id!r} sits in the underflow node, "
+                        "but lens values are non-negative and lens_min "
+                        f"is {self.config.lens_min}; underflow cannot "
+                        "occur under this config"
+                    )
+                continue
+            observed = set(intervals)
+            if self.config.min_support == 1:
+                attainable = intervals == list(
+                    range(intervals[0], intervals[-1] + 1)
+                ) and _possible_run(intervals[0], intervals[-1], self.config)
+            else:
+                retained = observed_by_band.get(band, set())
+                attainable = any(
+                    _possible_run(first, last, self.config)
+                    and not (
+                        set(range(first, last + 1)) & retained - observed
+                    )
+                    for first in range(intervals[0] + 1)
+                    for last in range(
+                        intervals[-1], self.config.resolution
+                    )
                 )
-            if intervals[-1] - intervals[0] > max_run - 1:
+            if not attainable:
                 raise LensError(
-                    f"trace {trace_id!r} spans cover intervals {intervals}, "
-                    f"wider than the {max_run} intervals one lens value can "
-                    "occupy under the declared overlap"
+                    f"trace {trace_id!r} sits in cover intervals "
+                    f"{intervals}, which no single lens value can "
+                    "occupy under the declared cover; this graph "
+                    "cannot be produced by the pipeline"
                 )
 
     @property
@@ -496,7 +616,9 @@ class NerveGraph:
         }
 
 
-def _interval_memberships(value: float, config: LensConfig) -> tuple[int, ...]:
+def _interval_memberships(
+    value: Fraction, config: LensConfig
+) -> tuple[int, ...]:
     """Cover intervals containing one lens value.
 
     Interval length L solves L + (resolution - 1) * L * (1 - overlap)
@@ -506,21 +628,19 @@ def _interval_memberships(value: float, config: LensConfig) -> tuple[int, ...]:
     declared range map to the underflow (-1) or overflow
     (resolution) bin instead of being clamped into a real interval.
     """
-    if value < config.lens_min:
+    if value < Fraction(config.lens_min):
         return (-1,)
-    if value > config.lens_max:
+    if value > Fraction(config.lens_max):
         return (config.resolution,)
-    # Exact rational arithmetic: config floats and the lens value are
-    # binary rationals, so Fraction comparisons are exact. Float
-    # arithmetic made lo + length differ from lens_max for many valid
-    # configs and crashed build_graph on a trace exactly at lens_max.
-    exact_value = Fraction(value)
-    lens_min = Fraction(config.lens_min)
-    lens_max = Fraction(config.lens_max)
-    overlap = Fraction(config.overlap)
-    span = lens_max - lens_min
-    length = span / (1 + (config.resolution - 1) * (1 - overlap))
-    step = length * (1 - overlap)
+    # Exact rational arithmetic end to end: the lens value arrives
+    # as an exact Fraction and config floats are binary rationals,
+    # so every comparison is exact. Float arithmetic made
+    # lo + length differ from lens_max for many valid configs and
+    # crashed build_graph on a trace exactly at lens_max, and float
+    # lens multiplication could round an overflow value back onto
+    # lens_max.
+    exact_value = value
+    lens_min, length, step = _cover_geometry(config)
     memberships: list[int] = []
     for index in range(config.resolution):
         lo = lens_min + index * step
@@ -561,7 +681,7 @@ def build_graph(
     for record in records:
         band = record.turns // config.turns_band_width
         for interval_index in _interval_memberships(
-            lens_value(record, config), config
+            _lens_value_exact(record, config), config
         ):
             clusters.setdefault((interval_index, band), []).append(
                 record.trace_id
@@ -601,6 +721,31 @@ def naive_pass_rate(graph: NerveGraph) -> float:
     if graph.trace_count == 0:
         raise LensError("pass rate of an empty batch is undefined")
     return graph.passed_count / graph.trace_count
+
+
+def _expected_verdict(
+    reference: NerveGraph,
+    candidate: NerveGraph,
+    novel_nodes: tuple[NodeKey, ...],
+    novel_edges: tuple[tuple[NodeKey, NodeKey], ...],
+) -> Verdict:
+    if (
+        reference.trace_count == 0
+        or candidate.trace_count == 0
+        or not reference.nodes
+        or not candidate.nodes
+    ):
+        return Verdict.UNKNOWN
+    if novel_nodes or novel_edges:
+        return Verdict.FAIL
+    coverage_floor = Fraction(
+        candidate.config.min_candidate_coverage
+    ) * reference.trace_count
+    if Fraction(candidate.trace_count) < coverage_floor:
+        # Zero novel structure in a candidate far smaller than the
+        # reference is truncation until proven otherwise, not a pass.
+        return Verdict.UNKNOWN
+    return Verdict.PASS
 
 
 @dataclass(frozen=True)
@@ -738,26 +883,19 @@ class LensReport:
                     f"{name} must be the bound graph pass rate "
                     f"{expected_rate}, got {rate}"
                 )
-        if (
-            self.reference.trace_count == 0
-            or self.candidate.trace_count == 0
-            or not self.reference.nodes
-            or not self.candidate.nodes
-        ):
-            expected_verdict = Verdict.UNKNOWN
-        elif self.novel_nodes or self.novel_edges:
-            expected_verdict = Verdict.FAIL
-        else:
-            expected_verdict = Verdict.PASS
+        expected_verdict = _expected_verdict(
+            self.reference, self.candidate, self.novel_nodes, self.novel_edges
+        )
         if self.verdict is not expected_verdict:
             raise LensError(
                 f"verdict {self.verdict.value} does not match the verdict "
                 "recomputed from the bound graphs "
                 f"({expected_verdict.value}); PASS requires zero novel "
                 "structure against non-empty reference and candidate "
-                "graphs with observed nodes, FAIL requires novel "
-                "structure, UNKNOWN is only for an empty or "
-                "structureless side"
+                "graphs with observed nodes at or above the declared "
+                "candidate coverage floor, FAIL requires novel "
+                "structure, UNKNOWN is only for an empty, "
+                "structureless, or below-coverage-floor side"
             )
 
     @property
@@ -807,17 +945,9 @@ def compare_graphs(reference: NerveGraph, candidate: NerveGraph) -> LensReport:
     novel_edges = tuple(sorted(candidate.edge_keys - reference.edge_keys))
     missing_nodes = tuple(sorted(reference.node_keys - candidate.node_keys))
     missing_edges = tuple(sorted(reference.edge_keys - candidate.edge_keys))
-    if (
-        reference.trace_count == 0
-        or candidate.trace_count == 0
-        or not reference.nodes
-        or not candidate.nodes
-    ):
-        verdict = Verdict.UNKNOWN
-    elif novel_nodes or novel_edges:
-        verdict = Verdict.FAIL
-    else:
-        verdict = Verdict.PASS
+    verdict = _expected_verdict(
+        reference, candidate, novel_nodes, novel_edges
+    )
     return LensReport(
         verdict=verdict,
         config=candidate.config,
@@ -857,6 +987,12 @@ class LensCase:
                 raise LensError(
                     f"{name} must be a tuple of exact TraceRecord values"
                 )
+            ids = [record.trace_id for record in value]
+            if len(set(ids)) != len(ids):
+                raise LensError(
+                    f"{name} carries duplicate trace_id values; identity "
+                    "reuse is not two traces"
+                )
 
 
 def audit_case(case: LensCase) -> LensReport:
@@ -890,9 +1026,17 @@ def render_summary(report: LensReport) -> str:
             )
         ),
     ]
+    candidate_nodes = {node.key: node for node in report.candidate.nodes}
     for key in report.novel_nodes:
+        node = candidate_nodes.get(key)
+        support = node.support if node is not None else 0
+        members = ",".join(node.member_ids) if node is not None else ""
+        turns_lo = key[1] * report.config.turns_band_width
+        turns_hi = turns_lo + report.config.turns_band_width - 1
         lines.append(
-            f"  NOVEL_NODE interval={key[0]} turns_band={key[1]}"
+            f"  NOVEL_NODE interval={key[0]} turns_band={key[1]} "
+            f"turns={turns_lo}-{turns_hi} support={support} "
+            f"members={members}"
         )
     for a, b in report.novel_edges:
         lines.append(f"  NOVEL_EDGE {a} -- {b}")
@@ -903,14 +1047,18 @@ def render_summary(report: LensReport) -> str:
         )
     for a, b in report.missing_edges:
         lines.append(f"  MISSING_EDGE {a} -- {b} (reported, not gated)")
+    lines.append(
+        "  scope: structural novelty only; support shifts, prevalence, "
+        "and pass-rate movement are not gated by this battery"
+    )
     if report.verdict is Verdict.FAIL:
         lines.append(
-            "  novel failure regime: human review required before release"
+            "  novel regime: human review required before release"
         )
     elif report.verdict is Verdict.UNKNOWN:
         lines.append(
-            "  empty or structureless reference or candidate: "
-            "no baseline, no release"
+            "  empty, structureless, or below-coverage-floor reference "
+            "or candidate: no baseline, no release"
         )
     return "\n".join(lines)
 
@@ -918,7 +1066,9 @@ def render_summary(report: LensReport) -> str:
 # --- strict JSON authoring -------------------------------------------------
 # Unknown keys, duplicate keys, wrong types, and non-finite numbers
 # fail at authoring time. The config may be omitted only as a whole,
-# in which case the declared defaults are part of the record.
+# in which case the declared defaults are part of the record. A
+# present config must declare every field: a partial config would
+# silently inherit instrument parameters the author never declared.
 
 _CASE_KEYS = frozenset({"config", "reference", "candidate"})
 _CONFIG_KEYS = frozenset(
@@ -931,6 +1081,7 @@ _CONFIG_KEYS = frozenset(
         "overlap",
         "turns_band_width",
         "min_support",
+        "min_candidate_coverage",
     }
 )
 _RECORD_KEYS = frozenset(
@@ -962,35 +1113,25 @@ def _config_from_json(value: object) -> LensConfig:
         return LensConfig()
     obj = _as_object(value, "config")
     _reject_unknown(obj, _CONFIG_KEYS, "config")
-    defaults = LensConfig()
+    missing = sorted(_CONFIG_KEYS - set(obj))
+    if missing:
+        raise LensError(
+            f"config: missing keys {missing}; a present config must "
+            "declare every instrument parameter"
+        )
     return LensConfig(
-        retry_weight=_exact_number(
-            "config.retry_weight",
-            obj.get("retry_weight", defaults.retry_weight),
-        ),
-        error_weight=_exact_number(
-            "config.error_weight",
-            obj.get("error_weight", defaults.error_weight),
-        ),
-        lens_min=_exact_number(
-            "config.lens_min", obj.get("lens_min", defaults.lens_min)
-        ),
-        lens_max=_exact_number(
-            "config.lens_max", obj.get("lens_max", defaults.lens_max)
-        ),
-        resolution=_exact_int(
-            "config.resolution", obj.get("resolution", defaults.resolution)
-        ),
-        overlap=_exact_number(
-            "config.overlap", obj.get("overlap", defaults.overlap)
-        ),
+        retry_weight=_exact_number("config.retry_weight", obj["retry_weight"]),
+        error_weight=_exact_number("config.error_weight", obj["error_weight"]),
+        lens_min=_exact_number("config.lens_min", obj["lens_min"]),
+        lens_max=_exact_number("config.lens_max", obj["lens_max"]),
+        resolution=_exact_int("config.resolution", obj["resolution"]),
+        overlap=_exact_number("config.overlap", obj["overlap"]),
         turns_band_width=_exact_int(
-            "config.turns_band_width",
-            obj.get("turns_band_width", defaults.turns_band_width),
+            "config.turns_band_width", obj["turns_band_width"]
         ),
-        min_support=_exact_int(
-            "config.min_support",
-            obj.get("min_support", defaults.min_support),
+        min_support=_exact_int("config.min_support", obj["min_support"]),
+        min_candidate_coverage=_exact_number(
+            "config.min_candidate_coverage", obj["min_candidate_coverage"]
         ),
     )
 
@@ -1024,6 +1165,8 @@ def _batch_from_json(value: object, label: str) -> tuple[TraceRecord, ...]:
 
 def case_from_json(text: str) -> LensCase:
     """Parse a case strictly; malformed input fails at authoring."""
+    if type(text) is not str:
+        raise LensError("case_from_json takes a JSON string")
 
     def _reject_constant(name: str) -> object:
         raise LensError(f"non-finite number {name} is not valid telemetry")

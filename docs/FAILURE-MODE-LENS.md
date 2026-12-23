@@ -28,10 +28,13 @@ release on novel structure instead of aggregate movement.
 5. Gate: any candidate node or edge absent from the reference graph
    is a novel failure regime. Verdict FAIL, human review required
    before release. Missing structure is reported, not gated. An
-   empty candidate, an empty reference, or a side whose traces all
-   fall below the declared `min_support` (no structure observed) is
-   UNKNOWN, never a vacuous PASS. Graphs built under different
-   declared configs refuse to compare.
+   empty candidate, an empty reference, a side whose traces all
+   fall below the declared `min_support` (no structure observed), or
+   a candidate below the declared `min_candidate_coverage` fraction
+   of the reference batch size (default 0.5) is UNKNOWN, never a
+   vacuous PASS: a truncated candidate recording has zero novel
+   structure by construction. Graphs built under different declared
+   configs refuse to compare.
 
 The estimand, stated exactly: the set difference of node keys and
 edge keys between the candidate nerve graph and the reference nerve

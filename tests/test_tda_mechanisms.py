@@ -360,7 +360,7 @@ class TestBoundaryDiscipline:
         config = LensConfig(overlap=0.0)
         nodes = (LensNode(0, 0, ("a",)), LensNode(2, 0, ("a",)))
         edge = LensEdge((0, 0), (2, 0), ("a",))
-        with pytest.raises(LensError, match="wider than"):
+        with pytest.raises(LensError, match="no single lens value"):
             NerveGraph(config, nodes, (edge,), trace_count=1, passed_count=1)
 
     def test_lens_max_covered_for_every_declared_config(self) -> None:
@@ -455,6 +455,117 @@ class TestBoundaryDiscipline:
         assert report.novel_edges != ()
         assert not report.release_allowed
 
+    def test_truncated_candidate_is_unknown_not_pass(self) -> None:
+        config = LensConfig()
+        reference = build_graph(_healthy("ref"), config)
+        truncated = build_graph(_healthy("cand")[:1], config)
+        report = compare_graphs(reference, truncated)
+        assert report.novel_nodes == ()
+        assert report.verdict is Verdict.UNKNOWN
+        assert not report.release_allowed
+
+    def test_candidate_at_coverage_floor_can_pass(self) -> None:
+        config = LensConfig()
+        reference = build_graph(_healthy("ref"), config)
+        at_floor = build_graph(_healthy("cand")[:9], config)
+        report = compare_graphs(reference, at_floor)
+        assert report.verdict is Verdict.PASS
+
+    def test_singleton_interior_node_impossible_under_overlap(self) -> None:
+        # Every value in interior interval 2 also sits in interval 1
+        # or 3 at overlap 0.5, so a singleton interior node at
+        # min_support 1 cannot be produced by the pipeline.
+        with pytest.raises(LensError, match="no single lens value"):
+            NerveGraph(
+                LensConfig(),
+                (LensNode(2, 0, ("a",)),),
+                (),
+                trace_count=1,
+                passed_count=1,
+            )
+
+    def test_underflow_node_impossible_when_lens_min_not_positive(self) -> None:
+        with pytest.raises(LensError, match="underflow cannot occur"):
+            NerveGraph(
+                LensConfig(),
+                (LensNode(-1, 0, ("a",)),),
+                (),
+                trace_count=1,
+                passed_count=1,
+            )
+
+    def test_trace_missing_from_retained_middle_node_refused(self) -> None:
+        config = LensConfig(overlap=0.75)
+        nodes = (
+            LensNode(0, 0, ("a", "b")),
+            LensNode(1, 0, ("b",)),
+            LensNode(2, 0, ("a", "b")),
+        )
+        edges = (
+            LensEdge((0, 0), (1, 0), ("b",)),
+            LensEdge((0, 0), (2, 0), ("a", "b")),
+            LensEdge((1, 0), (2, 0), ("b",)),
+        )
+        with pytest.raises(LensError, match="no single lens value"):
+            NerveGraph(config, nodes, edges, trace_count=2, passed_count=2)
+
+    def test_exact_lens_value_not_rounded_into_range(self) -> None:
+        # Float 0.3 * 3 == 0.8999999999999999 == lens_max, but the
+        # exact declared lens exceeds lens_max: overflow node, not
+        # the last interval.
+        config = LensConfig(
+            retry_weight=0.3,
+            error_weight=0.0,
+            lens_min=0.0,
+            lens_max=0.8999999999999999,
+            resolution=1,
+            overlap=0.0,
+        )
+        graph = build_graph(
+            (TraceRecord("x", retries=3, tool_errors=0, turns=3,
+                         passed=False),),
+            config,
+        )
+        assert graph.node_keys == frozenset({(1, 0)})
+
+    def test_extreme_counts_land_in_overflow_not_crash(self) -> None:
+        graph = build_graph(
+            (TraceRecord("x", retries=10**400, tool_errors=0, turns=3,
+                         passed=False),)
+        )
+        assert graph.node_keys == frozenset({(LensConfig().resolution, 0)})
+
+    def test_extreme_config_weight_refused_as_lens_error(self) -> None:
+        with pytest.raises(LensError, match="too large"):
+            LensConfig(retry_weight=10**400)
+
+    def test_resolution_above_declared_bound_refused(self) -> None:
+        with pytest.raises(LensError, match="resolution must be at most"):
+            LensConfig(resolution=10**8)
+
+    def test_padded_trace_id_refused(self) -> None:
+        with pytest.raises(LensError, match="whitespace"):
+            TraceRecord(" p", retries=0, tool_errors=0, turns=3, passed=True)
+
+    def test_partial_config_json_refused(self) -> None:
+        with pytest.raises(LensError, match="missing keys"):
+            case_from_json(
+                '{"config": {"resolution": 6, "overlap": 0.5},'
+                ' "reference": [], "candidate": []}'
+            )
+
+    def test_case_duplicate_trace_ids_refused_at_construction(self) -> None:
+        from agenteval_bench.failure_mode_lens import LensCase
+
+        record = TraceRecord("dup-0", retries=0, tool_errors=0, turns=3,
+                             passed=True)
+        with pytest.raises(LensError, match="duplicate trace_id"):
+            LensCase(
+                config=LensConfig(),
+                reference=(record, record),
+                candidate=(),
+            )
+
 
 class TestJsonAuthoring:
     def _case_text(self) -> str:
@@ -469,7 +580,7 @@ class TestJsonAuthoring:
 
         return json.dumps(
             {
-                "config": {"resolution": 6, "overlap": 0.5},
+                "config": LensConfig().to_dict(),
                 "reference": [record(item) for item in _healthy("ref")],
                 "candidate": [
                     record(item)

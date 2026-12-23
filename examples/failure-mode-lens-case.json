@@ -7,7 +7,8 @@
     "resolution": 6,
     "overlap": 0.5,
     "turns_band_width": 5,
-    "min_support": 1
+    "min_support": 1,
+    "min_candidate_coverage": 0.5
   },
   "reference": [
     {
