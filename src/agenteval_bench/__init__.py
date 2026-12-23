@@ -482,22 +482,37 @@ from agenteval_bench.final_state import aggregate as aggregate_final_state
 from agenteval_bench.final_state import case_from_json as final_state_case_from_json
 from agenteval_bench.final_state import render_summary as render_final_state_summary
 from agenteval_bench.generalization import (
-    BoundKind,
-    BoundSpec,
-    ComponentKind,
+    BoundKind as GeneralizationBoundKind,
+)
+from agenteval_bench.generalization import (
+    BoundSpec as GeneralizationBoundSpec,
+)
+from agenteval_bench.generalization import (
+    ComponentKind as GeneralizationComponentKind,
+)
+from agenteval_bench.generalization import (
     GeneralizationPolicy,
     GeneralizationRecord,
     GeneralizationStatus,
     LearnedComponent,
-    RegistryReport,
     UnverifiedComponentError,
-    assess_registry,
-    components_from_json,
     default_generalization_policy,
-    require_verified,
+    required_n,
+)
+from agenteval_bench.generalization import (
+    RegistryReport as GeneralizationRegistryReport,
 )
 from agenteval_bench.generalization import assess as assess_generalization
+from agenteval_bench.generalization import (
+    assess_registry as assess_generalization_registry,
+)
+from agenteval_bench.generalization import (
+    components_from_json as generalization_components_from_json,
+)
 from agenteval_bench.generalization import may_gate as generalization_may_gate
+from agenteval_bench.generalization import (
+    require_verified as require_generalization_verified,
+)
 from agenteval_bench.inference_ladder import (
     DEFAULT_LOOP_THRESHOLD,
     DEFAULT_SIGNALS,
@@ -957,8 +972,6 @@ __all__ = [
     "BatteryPolicy",
     "BatteryReport",
     "BatteryStatus",
-    "BoundKind",
-    "BoundSpec",
     "BoundaryCase",
     "BoundaryError",
     "BoundaryReport",
@@ -1006,7 +1019,6 @@ __all__ = [
     "ComplaintCluster",
     "ComplexityAxes",
     "ComplexityAxis",
-    "ComponentKind",
     "Condition",
     "ConfidenceObservation",
     "Confirmation",
@@ -1163,8 +1175,12 @@ __all__ = [
     "GateDecision",
     "GateStatus",
     "GatewayTarget",
+    "GeneralizationBoundKind",
+    "GeneralizationBoundSpec",
+    "GeneralizationComponentKind",
     "GeneralizationPolicy",
     "GeneralizationRecord",
+    "GeneralizationRegistryReport",
     "GeneralizationStatus",
     "GoldTrace",
     "GradeReport",
@@ -1281,7 +1297,6 @@ __all__ = [
     "RecallQuery",
     "Regime",
     "RegimeReport",
-    "RegistryReport",
     "RegressionCycle",
     "RegressionPack",
     "RegressionReport",
@@ -1437,9 +1452,9 @@ __all__ = [
     "assess_claim",
     "assess_decision",
     "assess_generalization",
+    "assess_generalization_registry",
     "assess_observations",
     "assess_ranking",
-    "assess_registry",
     "assess_scorer",
     "asymmetry_comparison_from_json",
     "asymmetry_comparison_to_json",
@@ -1494,7 +1509,6 @@ __all__ = [
     "compare_ladders",
     "compare_reports",
     "compare_to_fixture",
-    "components_from_json",
     "compute_alignment_metric",
     "config_fingerprint",
     "confirm_case",
@@ -1560,6 +1574,7 @@ __all__ = [
     "final_state_match",
     "flip_assumption_prompt",
     "freeze_state",
+    "generalization_components_from_json",
     "generalization_may_gate",
     "generate_battery",
     "generate_chain_task",
@@ -1629,13 +1644,14 @@ __all__ = [
     "require_calibrated",
     "require_confirmable",
     "require_depth_report",
+    "require_generalization_verified",
     "require_high_stakes_decision",
     "require_ledger_ok",
     "require_no_regression",
     "require_ranking",
     "require_sensor_may_gate",
     "require_triple_regime",
-    "require_verified",
+    "required_n",
     "retrieval_case_from_json",
     "review_run",
     "run_battery",

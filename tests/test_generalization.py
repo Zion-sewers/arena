@@ -23,12 +23,14 @@ from agenteval_bench.generalization import (
     GeneralizationPolicy,
     GeneralizationRecord,
     LearnedComponent,
+    RegistryReport,
     UnverifiedComponentError,
     assess,
     assess_registry,
     components_from_json,
     may_gate,
     require_verified,
+    required_n,
 )
 
 
@@ -159,6 +161,7 @@ def test_judge_with_declared_margin_and_bound_verifies() -> None:
             empirical_risk=0.05,
             bound=BoundSpec(kind="vc_dimension", dimension=50),
             margin_gamma=0.1,
+            margin_radius=1.0,
         )
     )
     assert record.status == "verified"
@@ -182,11 +185,13 @@ def test_loose_bound_is_unverified_not_a_large_pass() -> None:
     assert "too loose" in record.reasons[0]
 
 
-def test_risk_plus_epsilon_reaching_one_is_vacuous() -> None:
-    component = replace(_vc_router(), empirical_risk=0.99)
-    record = assess(component)
-    assert record.status == "unverified"
-    assert any("reaches 1" in reason for reason in record.reasons)
+def test_certified_risk_above_ceiling_is_unverified() -> None:
+    # A tight gap around a bad component is not an endorsement:
+    # risk 0.60 with epsilon 0.07 certifies only "wrong up to 67%".
+    for risk in (0.60, 0.99):
+        record = assess(replace(_vc_router(), empirical_risk=risk))
+        assert record.status == "unverified"
+        assert any("certified risk too high" in r for r in record.reasons)
 
 
 def test_stricter_policy_can_unverify_a_loose_component() -> None:
@@ -231,53 +236,185 @@ def test_out_of_range_declarations_are_refused() -> None:
 
 
 def test_hand_built_verified_record_without_arithmetic_is_refused() -> None:
+    bound = BoundSpec(kind="vc_dimension", dimension=50)
+    base = {
+        "name": "fake",
+        "kind": "router",
+        "status": "verified",
+        "n_train": 100_000,
+        "empirical_risk": 0.0,
+        "delta": 0.05,
+        "max_gap": 0.10,
+        "max_risk_upper_bound": 0.50,
+        "bound": bound,
+    }
     with pytest.raises(ValueError, match="requires epsilon"):
-        GeneralizationRecord(
-            name="fake",
-            kind="router",
-            status="verified",
-            n_train=10,
-            empirical_risk=0.0,
-            delta=0.05,
-            max_gap=0.10,
-            bound_kind="vc_dimension",
-        )
+        GeneralizationRecord(**base)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="must equal empirical_risk"):
         GeneralizationRecord(
-            name="fake",
-            kind="router",
-            status="verified",
-            n_train=10,
-            empirical_risk=0.0,
-            delta=0.05,
-            max_gap=0.10,
-            bound_kind="vc_dimension",
-            epsilon=0.01,
-            risk_upper_bound=0.50,
-        )
-    with pytest.raises(ValueError, match="requires a margin_gamma"):
-        GeneralizationRecord(
-            name="fake",
-            kind="judge",
-            status="verified",
-            n_train=10,
-            empirical_risk=0.0,
-            delta=0.05,
-            max_gap=0.10,
-            bound_kind="vc_dimension",
-            epsilon=0.01,
-            risk_upper_bound=0.01,
+            **base, epsilon=0.0684897443884685, risk_upper_bound=0.50  # type: ignore[arg-type]
         )
     with pytest.raises(ValueError, match="at least one reason"):
         GeneralizationRecord(
+            **{**base, "status": "unverified"}  # type: ignore[arg-type]
+        )
+
+
+def test_consistent_fabrication_is_refused_by_rederivation() -> None:
+    # The round-1 critique attack: self-consistent arithmetic, epsilon
+    # that no declared bound derives. n=10 cannot yield epsilon 0.01.
+    with pytest.raises(ValueError, match="does not follow from the declared bound"):
+        GeneralizationRecord(
             name="fake",
             kind="router",
-            status="unverified",
+            status="verified",
+            n_train=100_000,
+            empirical_risk=0.0,
+            delta=0.05,
+            max_gap=0.10,
+            max_risk_upper_bound=0.50,
+            bound=BoundSpec(kind="vc_dimension", dimension=50),
+            epsilon=0.01,
+            risk_upper_bound=0.01,
+        )
+    with pytest.raises(ValueError, match="no finite bound derives it"):
+        GeneralizationRecord(
+            name="fake",
+            kind="router",
+            status="verified",
             n_train=10,
             empirical_risk=0.0,
             delta=0.05,
             max_gap=0.10,
+            max_risk_upper_bound=0.50,
+            epsilon=0.01,
+            risk_upper_bound=0.01,
         )
+
+
+def test_gate_refuses_duck_typed_records() -> None:
+    from types import SimpleNamespace
+
+    with pytest.raises(TypeError, match="GeneralizationRecord"):
+        may_gate(SimpleNamespace(status="verified"))  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="GeneralizationRecord"):
+        RegistryReport(records=(SimpleNamespace(name="a", status="verified"),))  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="LearnedComponent"):
+        assess(SimpleNamespace(name="x"))  # type: ignore[arg-type]
+
+
+def test_policy_shopping_does_not_gate_under_default_policy() -> None:
+    loose = GeneralizationPolicy(delta=0.5, max_gap=0.5, max_risk_upper_bound=0.99)
+    record = assess(_vc_router(n_train=2_000, dimension=50), loose)
+    assert record.status == "verified"  # under the loose policy, honestly labeled
+    assert may_gate(record) is False  # default gate refuses the loose stamp
+    assert may_gate(record, loose) is True  # explicit policy gates explicitly
+    with pytest.raises(UnverifiedComponentError, match="looser policy"):
+        require_verified(record)
+    with pytest.raises(ValueError, match="delta must be in"):
+        GeneralizationPolicy(delta=0.99)
+    with pytest.raises(ValueError, match="max_gap must be in"):
+        GeneralizationPolicy(max_gap=0.99)
+
+
+def test_tiny_or_scaleless_judge_margin_is_unverified() -> None:
+    tiny = LearnedComponent(
+        name="judge-tiny",
+        kind="judge",
+        n_train=100_000,
+        empirical_risk=0.05,
+        bound=BoundSpec(kind="vc_dimension", dimension=50),
+        margin_gamma=1e-12,
+        margin_radius=1.0,
+    )
+    record = assess(tiny)
+    assert record.status == "unverified"
+    assert any("negligible at data scale" in r for r in record.reasons)
+    scaleless = replace(tiny, margin_gamma=0.5, margin_radius=None)
+    assert assess(scaleless).status == "unverified"
+
+
+def test_margin_disagreement_between_component_and_bound_is_refused() -> None:
+    with pytest.raises(ValueError, match="disagrees with the margin bound"):
+        LearnedComponent(
+            name="judge-mismatch",
+            kind="judge",
+            n_train=50_000,
+            empirical_risk=0.08,
+            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+            margin_gamma=999.0,
+        )
+
+
+def test_rademacher_and_margin_formulas_are_pinned() -> None:
+    n_train, delta = 20_000, 0.05
+    record = assess(
+        LearnedComponent(
+            name="scorer-pin",
+            kind="scorer",
+            n_train=n_train,
+            empirical_risk=0.10,
+            bound=BoundSpec(kind="rademacher", rademacher_complexity=0.01),
+        )
+    )
+    # Empirical-complexity form: factor 3 on the concentration term.
+    expected = 2 * 0.01 + 3 * math.sqrt(math.log(2 / delta) / (2 * n_train))
+    assert record.epsilon == pytest.approx(expected)
+    margin_record = assess(
+        LearnedComponent(
+            name="judge-pin",
+            kind="judge",
+            n_train=50_000,
+            empirical_risk=0.08,
+            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+        )
+    )
+    assert margin_record.epsilon == pytest.approx(
+        math.sqrt(((1.0 / 0.2) ** 2 + math.log(1 / delta)) / 50_000)
+    )
+    assert "shape-only" in assess_registry(
+        [
+            LearnedComponent(
+                name="judge-pin",
+                kind="judge",
+                n_train=50_000,
+                empirical_risk=0.08,
+                bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+            )
+        ]
+    ).summary()
+
+
+def test_overflow_margin_and_huge_counts_fail_closed() -> None:
+    record = assess(
+        LearnedComponent(
+            name="judge-overflow",
+            kind="judge",
+            n_train=50_000,
+            empirical_risk=0.08,
+            bound=BoundSpec(kind="margin", radius=1e200, margin_gamma=1e-200),
+        )
+    )
+    assert record.status == "unverified"
+    assert record.epsilon is None
+    json.dumps(record.to_dict())  # no inf leaks into the record
+    with pytest.raises(ValueError, match="n_train must be <="):
+        LearnedComponent(
+            name="x", kind="router", n_train=10**400, empirical_risk=0.1
+        )
+
+
+def test_required_n_is_the_remediation_number() -> None:
+    bound = BoundSpec(kind="vc_dimension", dimension=50)
+    needed = required_n(bound, empirical_risk=0.05)
+    assert needed is not None and needed > 1_000
+    assert assess(_vc_router(n_train=needed)).status == "verified"
+    assert assess(_vc_router(n_train=needed - 1)).status == "unverified"
+    # Rademacher floor above the ceiling: no n verifies.
+    assert (
+        required_n(BoundSpec(kind="rademacher", rademacher_complexity=0.4))
+        is None
+    )
 
 
 # --- Registry ---------------------------------------------------------------
@@ -337,6 +474,13 @@ def test_json_boundary_refuses_stringly_and_bool_numbers() -> None:
             '[{"name": "x", "kind": "router", "n_train": true,'
             ' "empirical_risk": 0.1}]'
         )
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        components_from_json(
+            '[{"name": "x", "kind": "router", "n_train": 10,'
+            ' "n_train": 100000, "empirical_risk": 0.1}]'
+        )
+    with pytest.raises(ValueError, match="must not be empty"):
+        components_from_json("[]")
     with pytest.raises(ValueError, match="unknown component keys"):
         components_from_json(
             '[{"name": "x", "kind": "router", "n_train": 10,'
