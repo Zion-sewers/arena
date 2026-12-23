@@ -3339,7 +3339,7 @@ def test_comparison_ledger_scans_comparison_count(monkeypatch, capsys):
     )
     assert code == 0, out
     assert "comparison-ledger recorded-best-of-20: PASS" in out
-    assert "K=20 comparisons" in out
+    assert "K=20 planned comparisons" in out
     assert "Metric ledger (comparison-ledger): 1/1 metrics clean" in out
     _assert_stdout_covered(
         out,
