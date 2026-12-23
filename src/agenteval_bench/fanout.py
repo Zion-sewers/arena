@@ -89,7 +89,7 @@ class FanOutCeiling:
     bound_axis: BoundAxis
 
     def __post_init__(self) -> None:
-        self.validate()
+        _validate_ceiling_fields(self.ceiling, self.rationale, self.bound_axis)
 
     def validate(self) -> None:
         """Re-check the declaration.
@@ -97,26 +97,37 @@ class FanOutCeiling:
         Runs at construction and again before dispatch, so a
         declaration mutated past the frozen-dataclass guard (for
         example via ``object.__setattr__``) is still refused before
-        any work fans out.
+        any work fans out. The gate itself calls the module-level
+        field check directly, never this method, so a subclass
+        overriding ``validate`` cannot waive it.
         """
-        if isinstance(self.ceiling, bool) or not isinstance(self.ceiling, int):
-            raise FanOutError(
-                f"fan-out ceiling {self.ceiling!r} is not an integer worker count"
-            )
-        if self.ceiling < 1:
-            raise FanOutError(
-                f"fan-out ceiling {self.ceiling} must be >= 1: a ceiling of "
-                "zero is not a bound, it is a deadlock declared in config"
-            )
-        if not isinstance(self.rationale, str) or not self.rationale.strip():
-            raise FanOutError(
-                "fan-out declaration carries no rationale: every ceiling "
-                "must state which resource it protects and why this number"
-            )
-        if not isinstance(self.bound_axis, BoundAxis):
-            raise FanOutError(
-                f"fan-out bound_axis {self.bound_axis!r} is not a BoundAxis"
-            )
+        _validate_ceiling_fields(self.ceiling, self.rationale, self.bound_axis)
+
+
+def _validate_ceiling_fields(
+    ceiling: object, rationale: object, bound_axis: object
+) -> None:
+    """The declaration check, as a plain function of the fields.
+
+    Deliberately not a method dispatch: validation that a subclass
+    can override is validation the checked object controls.
+    """
+    if isinstance(ceiling, bool) or not isinstance(ceiling, int):
+        raise FanOutError(
+            f"fan-out ceiling {ceiling!r} is not an integer worker count"
+        )
+    if ceiling < 1:
+        raise FanOutError(
+            f"fan-out ceiling {ceiling} must be >= 1: a ceiling of "
+            "zero is not a bound, it is a deadlock declared in config"
+        )
+    if not isinstance(rationale, str) or not rationale.strip():
+        raise FanOutError(
+            "fan-out declaration carries no rationale: every ceiling "
+            "must state which resource it protects and why this number"
+        )
+    if not isinstance(bound_axis, BoundAxis):
+        raise FanOutError(f"fan-out bound_axis {bound_axis!r} is not a BoundAxis")
 
 
 @dataclass(frozen=True)
@@ -132,37 +143,16 @@ class FanOutConfig:
     case_dispatch: FanOutCeiling
 
     def __post_init__(self) -> None:
-        self.validate()
+        validate_fanout_config(self)
 
     def validate(self) -> None:
-        """Refuse any config that is not two valid, separate declarations."""
-        for point, declaration in (
-            (FanOutPoint.JUDGE_CALLS, self.judge_calls),
-            (FanOutPoint.CASE_DISPATCH, self.case_dispatch),
-        ):
-            if not isinstance(declaration, FanOutCeiling):
-                raise FanOutError(
-                    f"fan_out.{point.value} is missing or not a "
-                    "FanOutCeiling declaration: every fan-out point must "
-                    "declare ceiling, rationale, and bound_axis before "
-                    "any case runs"
-                )
-            declaration.validate()
-            allowed = _ALLOWED_AXES[point]
-            if declaration.bound_axis not in allowed:
-                raise FanOutError(
-                    f"fan_out.{point.value} binds on "
-                    f"{declaration.bound_axis.value!r}, expected one of "
-                    f"{sorted(axis.value for axis in allowed)}: judge-call "
-                    "and compute fan-out bind on different resources and "
-                    "carry separate ceilings, never one global ceiling"
-                )
-        if self.judge_calls is self.case_dispatch:
-            raise FanOutError(
-                "fan_out.judge_calls and fan_out.case_dispatch are the "
-                "same declaration object: one global ceiling cannot "
-                "serve both points"
-            )
+        """Refuse any config that is not two valid, separate declarations.
+
+        Convenience wrapper only: the runner and suite construction
+        call :func:`validate_fanout_config` directly, so a subclass
+        overriding this method cannot waive the gate.
+        """
+        validate_fanout_config(self)
 
     def as_dict(self) -> dict[str, dict[str, int | str]]:
         """JSON-shaped provenance for run records."""
@@ -177,6 +167,50 @@ class FanOutConfig:
                 (FanOutPoint.CASE_DISPATCH, self.case_dispatch),
             )
         }
+
+
+def validate_fanout_config(config: FanOutConfig) -> None:
+    """Refuse any config that is not two valid, separate declarations.
+
+    A plain function of the fields, deliberately not a method
+    dispatch: the runner and suite construction call this directly,
+    so a subclass overriding ``validate`` (or a declaration subclass
+    doing the same) cannot waive the gate.
+    """
+    if not isinstance(config, FanOutConfig):
+        raise FanOutError(
+            f"fan_out {config!r} is not a FanOutConfig declaring "
+            "judge_calls and case_dispatch ceilings"
+        )
+    for point, declaration in (
+        (FanOutPoint.JUDGE_CALLS, config.judge_calls),
+        (FanOutPoint.CASE_DISPATCH, config.case_dispatch),
+    ):
+        if not isinstance(declaration, FanOutCeiling):
+            raise FanOutError(
+                f"fan_out.{point.value} is missing or not a "
+                "FanOutCeiling declaration: every fan-out point must "
+                "declare ceiling, rationale, and bound_axis before "
+                "any case runs"
+            )
+        _validate_ceiling_fields(
+            declaration.ceiling, declaration.rationale, declaration.bound_axis
+        )
+        allowed = _ALLOWED_AXES[point]
+        if declaration.bound_axis not in allowed:
+            raise FanOutError(
+                f"fan_out.{point.value} binds on "
+                f"{declaration.bound_axis.value!r}, expected one of "
+                f"{sorted(axis.value for axis in allowed)}: judge-call "
+                "and compute fan-out bind on different resources and "
+                "carry separate ceilings, never one global ceiling"
+            )
+    if config.judge_calls is config.case_dispatch:
+        raise FanOutError(
+            "fan_out.judge_calls and fan_out.case_dispatch are the "
+            "same declaration object: one global ceiling cannot "
+            "serve both points"
+        )
 
 
 def default_fanout_config() -> FanOutConfig:
@@ -283,7 +317,9 @@ def parse_fanout_config(raw: object) -> FanOutConfig:
 
 def worker_count(declaration: FanOutCeiling, item_count: int) -> int:
     """Live workers a dispatch will use: the ceiling, never the input."""
-    declaration.validate()
+    _validate_ceiling_fields(
+        declaration.ceiling, declaration.rationale, declaration.bound_axis
+    )
     if item_count < 0:
         raise FanOutError(f"item_count {item_count} must be >= 0")
     return min(declaration.ceiling, item_count)
@@ -304,7 +340,9 @@ def bounded_map(
     after later items may already have run; that trade is part of
     the rationale a raised ceiling must record.
     """
-    declaration.validate()
+    _validate_ceiling_fields(
+        declaration.ceiling, declaration.rationale, declaration.bound_axis
+    )
     if declaration.ceiling == 1 or len(items) <= 1:
         return [fn(item) for item in items]
     with ThreadPoolExecutor(
