@@ -3323,6 +3323,56 @@ def test_dedup_gate_scans_absorption_rate(monkeypatch, capsys):
         ],
     )
 
+def test_comparison_ledger_scans_comparison_count(monkeypatch, capsys):
+    # arena#94: K, the sealed comparison count, is a HARD count of
+    # registered comparisons; the headline delta, raw and adjusted
+    # p-values, and the finding row are its declared components. The
+    # shipped example is a best-of-20 campaign whose real effect
+    # survives Bonferroni control, so the command exits 0.
+    code, out, _ = _run(
+        [
+            "comparison-ledger",
+            "--case",
+            _examples("comparison-ledger-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "comparison-ledger recorded-best-of-20: PASS" in out
+    assert "K=20 comparisons" in out
+    assert "Metric ledger (comparison-ledger): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "comparison-ledger",
+        [
+            (
+                r"^  best delta [+-]\d+\.\d+ \(\S+\) over K=\d+ comparisons$",
+                "comparison_count",
+                "headline delta with K beside it",
+            ),
+            (
+                r"^  method=\S+ alpha=[\d.]+ ledger_digest=[0-9a-f]+$",
+                None,
+                "method, alpha, and sealed digest row (declared component)",
+            ),
+            (
+                r"^  uncorrected best raw p=[\d.eE+-]+$",
+                None,
+                "uncorrected best raw p row (declared component)",
+            ),
+            (
+                r"^  claimed \S+ adjusted p=[\d.eE+-]+$",
+                None,
+                "claimed adjusted p row (declared component)",
+            ),
+            (
+                r"^  \[winner_crowned\] ",
+                None,
+                "winner finding row (declared component)",
+            ),
+        ],
+    )
+
 def test_expansion_attribution_scans_min_precision(monkeypatch, capsys):
     # arena#86: the lowest pooled introduced precision across the
     # three strategies is a HARD proportion over introduced chunks;
@@ -3523,6 +3573,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("stage-substitution", None): "test_stage_substitution_scans_executed_rate",
     ("token-drop", None): "test_token_drop_scans_overall_rate",
     ("dedup-gate", None): "test_dedup_gate_scans_absorption_rate",
+    ("comparison-ledger", None): "test_comparison_ledger_scans_comparison_count",
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
