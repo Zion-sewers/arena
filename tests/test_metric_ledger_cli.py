@@ -3361,12 +3361,12 @@ def test_comparison_ledger_scans_comparison_count(monkeypatch, capsys):
                 ),
             ),
             (
-                r"^  uncorrected best raw p=[\d.eE+-]+$",
+                r"^  uncorrected best raw one-sided p=[\d.eE+-]+$",
                 None,
                 "uncorrected best raw p row (declared component)",
             ),
             (
-                r"^  claimed \S+ adjusted p=[\d.eE+-]+$",
+                r"^  claimed \S+ Bonferroni adjusted one-sided p=[\d.eE+-]+$",
                 None,
                 "claimed adjusted p row (declared component)",
             ),
