@@ -19,6 +19,7 @@ from agenteval_bench.fanout import (
     FanOutError,
     default_fanout_config,
     parse_fanout_config,
+    validate_fanout_config,
 )
 
 # Dimensions a single eval case can be tagged with. Reliability is a
@@ -247,7 +248,7 @@ class EvalSuite:
                 f"{self.name!r}: expected a FanOutConfig declaring "
                 "judge_calls and case_dispatch ceilings"
             )
-        self.fan_out.validate()
+        validate_fanout_config(self.fan_out)
 
     @classmethod
     def from_yaml(cls, path: str) -> EvalSuite:
