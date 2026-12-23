@@ -35,10 +35,13 @@ executable:
   refused at the seam, not left to caller memory.
 
 Bound formulas (loss in [0, 1], confidence 1 - delta):
-* VC [established]: epsilon = sqrt((d * (ln(2n/d) + 1) + ln(4/delta)) / n),
-  the Vapnik-Chervonenkis uniform-convergence form. Requires n > d;
-  at n <= d the capacity term swallows the sample and the statement
-  is vacuous by construction.
+* VC [established]: epsilon = sqrt(8/n * (d * ln(2en/d) + ln(4/delta))),
+  the two-sided uniform-convergence bound for [0, 1] loss in
+  Shalev-Shwartz and Ben-David, Understanding Machine Learning,
+  Theorem 6.11 with the Sauer growth bound: with probability at
+  least 1 - delta, sup over the class of |risk - empirical risk|
+  is at most epsilon. Requires n > d; at n <= d the capacity term
+  swallows the sample and the statement is vacuous by construction.
 * Rademacher [established]: epsilon = 2 * R_n + 3 * sqrt(ln(2/delta) / (2n)),
   the empirical-complexity form (Mohri et al.): the empirical
   complexity itself must concentrate, which is what the factor 3
@@ -104,7 +107,10 @@ class UnverifiedComponentError(ValueError):
 def _require_number(name: str, value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{name} must be a number, got {value!r}")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError:
+        raise ValueError(f"{name} must be finite, got a huge integer") from None
     if not math.isfinite(result):
         raise ValueError(f"{name} must be finite, got {value!r}")
     return result
@@ -113,7 +119,14 @@ def _require_number(name: str, value: object) -> float:
 def _require_int(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError(f"{name} must be an int, got {value!r}")
-    return value
+    return int(value)
+
+
+def _require_exact(name: str, value: object, cls: type) -> None:
+    # Subclasses can override field access with setter properties and
+    # mint values their stored fields lack. Seams take exact types.
+    if type(value) is not cls:
+        raise TypeError(f"{name} must be exactly {cls.__name__}, got {type(value).__name__}")
 
 
 @dataclass(frozen=True)
@@ -138,8 +151,7 @@ class BoundSpec:
             object.__setattr__(self, "kind", BoundKind(self.kind))
         except ValueError:
             raise ValueError(
-                f"bound kind must be one of {[k.value for k in BoundKind]}, "
-                f"got {self.kind!r}"
+                f"bound kind must be one of {[k.value for k in BoundKind]}, got {self.kind!r}"
             ) from None
         supplied = {
             "dimension": self.dimension,
@@ -162,21 +174,18 @@ class BoundSpec:
                 )
         if self.dimension is not None:
             dimension = _require_int("dimension", self.dimension)
+            object.__setattr__(self, "dimension", dimension)
             if dimension < 1:
                 raise ValueError(f"dimension must be >= 1, got {dimension}")
             if dimension > MAX_COUNT:
                 raise ValueError(f"dimension must be <= {MAX_COUNT}, got {dimension}")
         if self.rademacher_complexity is not None:
-            complexity = _require_number(
-                "rademacher_complexity", self.rademacher_complexity
-            )
+            complexity = _require_number("rademacher_complexity", self.rademacher_complexity)
             # For a [0, 1]-valued loss class the empirical Rademacher
             # complexity cannot exceed 1/2; a larger declaration is
             # not a measurement of the class this gate bounds.
             if not 0.0 <= complexity <= 0.5:
-                raise ValueError(
-                    f"rademacher_complexity must be in [0, 0.5], got {complexity}"
-                )
+                raise ValueError(f"rademacher_complexity must be in [0, 0.5], got {complexity}")
             object.__setattr__(self, "rademacher_complexity", complexity)
         if self.radius is not None:
             radius = _require_number("radius", self.radius)
@@ -220,6 +229,7 @@ class LearnedComponent:
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("component name must be a non-empty string")
+        object.__setattr__(self, "name", str(self.name))
         try:
             object.__setattr__(self, "kind", ComponentKind(self.kind))
         except ValueError:
@@ -228,6 +238,7 @@ class LearnedComponent:
                 f"{[k.value for k in ComponentKind]}, got {self.kind!r}"
             ) from None
         n_train = _require_int("n_train", self.n_train)
+        object.__setattr__(self, "n_train", n_train)
         if n_train < 1:
             raise ValueError(f"n_train must be >= 1, got {n_train}")
         if n_train > MAX_COUNT:
@@ -236,8 +247,8 @@ class LearnedComponent:
         if not 0.0 <= risk <= 1.0:
             raise ValueError(f"empirical_risk must be in [0, 1], got {risk}")
         object.__setattr__(self, "empirical_risk", risk)
-        if self.bound is not None and not isinstance(self.bound, BoundSpec):
-            raise TypeError(f"bound must be a BoundSpec or None, got {self.bound!r}")
+        if self.bound is not None:
+            _require_exact("bound", self.bound, BoundSpec)
         if self.margin_gamma is not None:
             gamma = _require_number("margin_gamma", self.margin_gamma)
             if gamma <= 0.0:
@@ -258,17 +269,9 @@ class LearnedComponent:
             # One margin story: a component-level margin that disagrees
             # with the margin bound would document a bound that was not
             # the one computed.
-            if (
-                self.margin_gamma is not None
-                and self.margin_gamma != self.bound.margin_gamma
-            ):
-                raise ValueError(
-                    "margin_gamma disagrees with the margin bound's margin_gamma"
-                )
-            if (
-                self.margin_radius is not None
-                and self.margin_radius != self.bound.radius
-            ):
+            if self.margin_gamma is not None and self.margin_gamma != self.bound.margin_gamma:
+                raise ValueError("margin_gamma disagrees with the margin bound's margin_gamma")
+            if self.margin_radius is not None and self.margin_radius != self.bound.radius:
                 raise ValueError("margin_radius disagrees with the margin bound's radius")
         if self.test_accuracy is not None:
             accuracy = _require_number("test_accuracy", self.test_accuracy)
@@ -328,14 +331,14 @@ class GeneralizationPolicy:
             raise ValueError(f"delta must be in (0, 0.5], got {delta}")
         object.__setattr__(self, "delta", delta)
         max_gap = _require_number("max_gap", self.max_gap)
+        object.__setattr__(self, "max_gap", max_gap)
         if not 0.0 < max_gap <= 0.5:
             raise ValueError(f"max_gap must be in (0, 0.5], got {max_gap}")
         object.__setattr__(self, "max_gap", max_gap)
         max_risk = _require_number("max_risk_upper_bound", self.max_risk_upper_bound)
+        object.__setattr__(self, "max_risk_upper_bound", max_risk)
         if not 0.0 < max_risk < 1.0:
-            raise ValueError(
-                f"max_risk_upper_bound must be in (0, 1), got {max_risk}"
-            )
+            raise ValueError(f"max_risk_upper_bound must be in (0, 1), got {max_risk}")
         object.__setattr__(self, "max_risk_upper_bound", max_risk)
         ratio = _require_number("min_judge_margin_ratio", self.min_judge_margin_ratio)
         if not 0.0 < ratio <= 1.0:
@@ -356,14 +359,12 @@ def _epsilon(bound: BoundSpec, n_train: int, delta: float) -> float | None:
         assert dimension is not None  # BoundSpec construction guarantees it
         if n_train <= dimension:
             return None
-        capacity = dimension * (math.log(2.0 * n_train / dimension) + 1.0)
-        return math.sqrt((capacity + math.log(4.0 / delta)) / n_train)
+        capacity = dimension * math.log(2.0 * math.e * n_train / dimension)
+        return math.sqrt(8.0 / n_train * (capacity + math.log(4.0 / delta)))
     if bound.kind is BoundKind.RADEMACHER:
         complexity = bound.rademacher_complexity
         assert complexity is not None
-        return 2.0 * complexity + 3.0 * math.sqrt(
-            math.log(2.0 / delta) / (2.0 * n_train)
-        )
+        return 2.0 * complexity + 3.0 * math.sqrt(math.log(2.0 / delta) / (2.0 * n_train))
     radius = bound.radius
     gamma = bound.margin_gamma
     assert radius is not None and gamma is not None
@@ -408,31 +409,36 @@ class GeneralizationRecord:
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("record name must be a non-empty string")
+        object.__setattr__(self, "name", str(self.name))
         try:
             object.__setattr__(self, "kind", ComponentKind(self.kind))
             object.__setattr__(self, "status", GeneralizationStatus(self.status))
         except ValueError:
             raise ValueError("record kind/status must be valid enum values") from None
         n_train = _require_int("n_train", self.n_train)
+        object.__setattr__(self, "n_train", n_train)
         if not 1 <= n_train <= MAX_COUNT:
             raise ValueError(f"n_train must be in [1, {MAX_COUNT}], got {n_train}")
         risk = _require_number("empirical_risk", self.empirical_risk)
+        object.__setattr__(self, "empirical_risk", risk)
         if not 0.0 <= risk <= 1.0:
             raise ValueError(f"empirical_risk must be in [0, 1], got {risk}")
         delta = _require_number("delta", self.delta)
+        object.__setattr__(self, "delta", delta)
         if not 0.0 < delta <= 0.5:
             raise ValueError(f"delta must be in (0, 0.5], got {delta}")
         max_gap = _require_number("max_gap", self.max_gap)
+        object.__setattr__(self, "max_gap", max_gap)
         if not 0.0 < max_gap <= 0.5:
             raise ValueError(f"max_gap must be in (0, 0.5], got {max_gap}")
         max_risk = _require_number("max_risk_upper_bound", self.max_risk_upper_bound)
+        object.__setattr__(self, "max_risk_upper_bound", max_risk)
         if not 0.0 < max_risk < 1.0:
             raise ValueError(f"max_risk_upper_bound must be in (0, 1), got {max_risk}")
-        if self.bound is not None and not isinstance(self.bound, BoundSpec):
-            raise TypeError(f"bound must be a BoundSpec or None, got {self.bound!r}")
-        floor = _require_number(
-            "min_judge_margin_ratio", self.min_judge_margin_ratio
-        )
+        if self.bound is not None:
+            _require_exact("bound", self.bound, BoundSpec)
+        floor = _require_number("min_judge_margin_ratio", self.min_judge_margin_ratio)
+        object.__setattr__(self, "min_judge_margin_ratio", floor)
         if not 0.0 < floor <= 1.0:
             raise ValueError(f"min_judge_margin_ratio must be in (0, 1], got {floor}")
         if self.bound is not None and self.bound.kind is BoundKind.MARGIN:
@@ -440,29 +446,27 @@ class GeneralizationRecord:
             # bound's, not a restatement that clears the floor the
             # bound itself fails.
             if self.margin_gamma != self.bound.margin_gamma:
-                raise ValueError(
-                    "record margin_gamma disagrees with the margin bound"
-                )
+                raise ValueError("record margin_gamma disagrees with the margin bound")
             if self.margin_radius != self.bound.radius:
-                raise ValueError(
-                    "record margin_radius disagrees with the margin bound"
-                )
+                raise ValueError("record margin_radius disagrees with the margin bound")
         for field_name, value in (
             ("margin_gamma", self.margin_gamma),
             ("margin_radius", self.margin_radius),
         ):
-            if value is not None and _require_number(field_name, value) <= 0.0:
-                raise ValueError(f"{field_name} must be > 0, got {value}")
+            if value is not None:
+                plain = _require_number(field_name, value)
+                object.__setattr__(self, field_name, plain)
+                if plain <= 0.0:
+                    raise ValueError(f"{field_name} must be > 0, got {value}")
         if not isinstance(self.reasons, tuple) or not all(
             isinstance(reason, str) and reason for reason in self.reasons
         ):
             raise ValueError("reasons must be a tuple of non-empty strings")
+        object.__setattr__(self, "reasons", tuple(str(r) for r in self.reasons))
         # Re-derive: epsilon on the record must be the epsilon of the
         # declared bound, recomputed here, not a number the caller
         # found convenient.
-        derived = (
-            _epsilon(self.bound, n_train, delta) if self.bound is not None else None
-        )
+        derived = _epsilon(self.bound, n_train, delta) if self.bound is not None else None
         if derived is not None and not math.isfinite(derived):
             derived = None
         if self.epsilon is None:
@@ -470,6 +474,7 @@ class GeneralizationRecord:
                 raise ValueError("verified record requires epsilon")
         else:
             epsilon = _require_number("epsilon", self.epsilon)
+            object.__setattr__(self, "epsilon", epsilon)
             if derived is None:
                 raise ValueError(
                     "epsilon present but no finite bound derives it: "
@@ -477,19 +482,15 @@ class GeneralizationRecord:
                 )
             if not math.isclose(epsilon, derived, rel_tol=1e-12, abs_tol=1e-15):
                 raise ValueError(
-                    f"epsilon {epsilon} does not follow from the declared "
-                    f"bound (derived {derived})"
+                    f"epsilon {epsilon} does not follow from the declared bound (derived {derived})"
                 )
         if self.risk_upper_bound is not None:
             upper = _require_number("risk_upper_bound", self.risk_upper_bound)
+            object.__setattr__(self, "risk_upper_bound", upper)
             if self.epsilon is None:
                 raise ValueError("risk_upper_bound requires epsilon")
-            if not math.isclose(
-                upper, risk + self.epsilon, rel_tol=0.0, abs_tol=1e-12
-            ):
-                raise ValueError(
-                    "risk_upper_bound must equal empirical_risk + epsilon"
-                )
+            if not math.isclose(upper, risk + self.epsilon, rel_tol=0.0, abs_tol=1e-12):
+                raise ValueError("risk_upper_bound must equal empirical_risk + epsilon")
         if self.status is GeneralizationStatus.VERIFIED:
             if self.reasons:
                 raise ValueError("verified record must carry no reasons")
@@ -498,13 +499,9 @@ class GeneralizationRecord:
             if self.epsilon is None or self.risk_upper_bound is None:
                 raise ValueError("verified record requires epsilon and risk_upper_bound")
             if not 0.0 < self.epsilon <= max_gap:
-                raise ValueError(
-                    f"verified epsilon must be in (0, max_gap], got {self.epsilon}"
-                )
+                raise ValueError(f"verified epsilon must be in (0, max_gap], got {self.epsilon}")
             if self.risk_upper_bound > max_risk:
-                raise ValueError(
-                    "verified risk_upper_bound exceeds max_risk_upper_bound"
-                )
+                raise ValueError("verified risk_upper_bound exceeds max_risk_upper_bound")
             if self.kind is ComponentKind.JUDGE:
                 if self.margin_gamma is None or self.margin_radius is None:
                     raise ValueError(
@@ -513,9 +510,7 @@ class GeneralizationRecord:
                 if self.margin_gamma > self.margin_radius:
                     raise ValueError("verified judge margin exceeds its radius")
                 if self.margin_gamma / self.margin_radius < floor:
-                    raise ValueError(
-                        "verified judge margin ratio is below the policy floor"
-                    )
+                    raise ValueError("verified judge margin ratio is below the policy floor")
         else:
             if not self.reasons:
                 raise ValueError("unverified record requires at least one reason")
@@ -567,16 +562,20 @@ def assess(
 
     ``component.test_accuracy`` is deliberately never read here.
     """
-    if not isinstance(component, LearnedComponent):
-        raise TypeError(
-            f"component must be a LearnedComponent, got {type(component).__name__}"
-        )
-    if policy is not None and not isinstance(policy, GeneralizationPolicy):
-        raise TypeError(
-            f"policy must be a GeneralizationPolicy, got {type(policy).__name__}"
-        )
+    _require_exact("component", component, LearnedComponent)
+    if policy is not None:
+        _require_exact("policy", policy, GeneralizationPolicy)
     active = policy if policy is not None else default_generalization_policy()
     reasons: list[str] = []
+    if (
+        component.bound is not None
+        and component.bound.kind is BoundKind.MARGIN
+        and not active.allow_margin_shape_only
+    ):
+        reasons.append(
+            "margin bound is shape-only and the assessing policy does not "
+            "allow shape-only bounds to verify"
+        )
     epsilon: float | None = None
     if component.bound is None:
         reasons.append(
@@ -592,14 +591,16 @@ def assess(
             )
         elif not math.isfinite(raw_epsilon):
             reasons.append(
-                "vacuous bound: capacity term overflows float range at "
-                "the declared margin scale"
+                "vacuous bound: capacity term overflows float range at the declared margin scale"
             )
         else:
             epsilon = raw_epsilon
             if epsilon > active.max_gap:
                 needed = required_n(
-                    component.bound, active, component.empirical_risk
+                    component.bound,
+                    active,
+                    component.empirical_risk,
+                    component_kind=component.kind,
                 )
                 remediation = (
                     f"; required_n={needed} at the declared capacity"
@@ -608,8 +609,7 @@ def assess(
                 )
                 reasons.append(
                     f"bound too loose: epsilon={epsilon:.4f} exceeds "
-                    f"max_gap={active.max_gap:.4f} at n_train={component.n_train}"
-                    + remediation
+                    f"max_gap={active.max_gap:.4f} at n_train={component.n_train}" + remediation
                 )
             elif component.empirical_risk + epsilon > active.max_risk_upper_bound:
                 reasons.append(
@@ -642,11 +642,7 @@ def assess(
     return GeneralizationRecord(
         name=component.name,
         kind=component.kind,
-        status=(
-            GeneralizationStatus.VERIFIED
-            if verified
-            else GeneralizationStatus.UNVERIFIED
-        ),
+        status=(GeneralizationStatus.VERIFIED if verified else GeneralizationStatus.UNVERIFIED),
         n_train=component.n_train,
         empirical_risk=component.empirical_risk,
         delta=active.delta,
@@ -655,9 +651,7 @@ def assess(
         min_judge_margin_ratio=active.min_judge_margin_ratio,
         bound=component.bound,
         epsilon=epsilon,
-        risk_upper_bound=(
-            component.empirical_risk + epsilon if epsilon is not None else None
-        ),
+        risk_upper_bound=(component.empirical_risk + epsilon if epsilon is not None else None),
         margin_gamma=margin,
         margin_radius=margin_radius,
         reasons=tuple(reasons),
@@ -668,6 +662,7 @@ def required_n(
     bound: BoundSpec,
     policy: GeneralizationPolicy | None = None,
     empirical_risk: float = 0.0,
+    component_kind: ComponentKind | str | None = None,
 ) -> int | None:
     """Smallest n at which this capacity statement would verify.
 
@@ -676,17 +671,15 @@ def required_n(
     gate passes. None when no n can verify (a Rademacher floor
     2 * R_n already above the gap ceiling).
     """
-    if not isinstance(bound, BoundSpec):
-        raise TypeError(f"bound must be a BoundSpec, got {type(bound).__name__}")
-    if policy is not None and not isinstance(policy, GeneralizationPolicy):
-        raise TypeError(
-            f"policy must be a GeneralizationPolicy, got {type(policy).__name__}"
-        )
+    _require_exact("bound", bound, BoundSpec)
+    if policy is not None:
+        _require_exact("policy", policy, GeneralizationPolicy)
     active = policy if policy is not None else default_generalization_policy()
-    if bound.kind is BoundKind.MARGIN:
+    kind = ComponentKind(component_kind) if component_kind is not None else None
+    if bound.kind is BoundKind.MARGIN and kind is ComponentKind.JUDGE:
         assert bound.radius is not None and bound.margin_gamma is not None
         if bound.margin_gamma / bound.radius < active.min_judge_margin_ratio:
-            return None  # no n cures a margin below the judge floor
+            return None  # no n cures a judge margin below the floor
     risk = _require_number("empirical_risk", empirical_risk)
     if not 0.0 <= risk <= 1.0:
         raise ValueError(f"empirical_risk must be in [0, 1], got {risk}")
@@ -730,21 +723,23 @@ def may_gate(
     looser policy than the one presented here does not gate. Pass
     the assessing policy explicitly to gate under it.
     """
-    if not isinstance(record, GeneralizationRecord):
-        raise TypeError(
-            f"record must be a GeneralizationRecord, got {type(record).__name__}"
-        )
-    if policy is not None and not isinstance(policy, GeneralizationPolicy):
-        raise TypeError(
-            f"policy must be a GeneralizationPolicy, got {type(policy).__name__}"
-        )
+    _require_exact("record", record, GeneralizationRecord)
+    if policy is not None:
+        _require_exact("policy", policy, GeneralizationPolicy)
     active = policy if policy is not None else default_generalization_policy()
+    if record.status is not GeneralizationStatus.VERIFIED:
+        return False
+    if record.epsilon is None or record.risk_upper_bound is None:
+        return False
+    if record.kind is ComponentKind.JUDGE:
+        if record.margin_gamma is None or record.margin_radius is None:
+            return False
+        if record.margin_gamma / record.margin_radius < active.min_judge_margin_ratio:
+            return False
     return (
-        record.status is GeneralizationStatus.VERIFIED
-        and record.delta <= active.delta
-        and record.max_gap <= active.max_gap
-        and record.max_risk_upper_bound <= active.max_risk_upper_bound
-        and record.min_judge_margin_ratio >= active.min_judge_margin_ratio
+        record.delta <= active.delta
+        and record.epsilon <= active.max_gap
+        and record.risk_upper_bound <= active.max_risk_upper_bound
         and (active.allow_margin_shape_only or not record.bound_shape_only)
     )
 
@@ -769,41 +764,60 @@ class RegistryReport:
     """Grades for a whole registry of learned components."""
 
     records: tuple[GeneralizationRecord, ...]
+    policy: GeneralizationPolicy | None = None
 
     def __post_init__(self) -> None:
+        if self.policy is not None:
+            _require_exact("policy", self.policy, GeneralizationPolicy)
         if not isinstance(self.records, tuple):
-            raise TypeError(
-                f"records must be a tuple, got {type(self.records).__name__}"
-            )
+            raise TypeError(f"records must be a tuple, got {type(self.records).__name__}")
         if not self.records:
             raise ValueError("registry report requires at least one record")
         for record in self.records:
-            if not isinstance(record, GeneralizationRecord):
-                raise TypeError(
-                    "registry records must be GeneralizationRecord, "
-                    f"got {type(record).__name__}"
-                )
+            _require_exact("registry record", record, GeneralizationRecord)
         names = [record.name for record in self.records]
         if len(set(names)) != len(names):
             raise ValueError("registry report records must have unique names")
 
     @property
+    def assessing_policy(self) -> GeneralizationPolicy:
+        return self.policy if self.policy is not None else default_generalization_policy()
+
+    @property
     def all_verified(self) -> bool:
-        return all(may_gate(record) for record in self.records)
+        return all(may_gate(record, self.assessing_policy) for record in self.records)
 
     @property
     def unverified(self) -> tuple[GeneralizationRecord, ...]:
-        return tuple(record for record in self.records if not may_gate(record))
+        return tuple(
+            record for record in self.records if not may_gate(record, self.assessing_policy)
+        )
+
+    @property
+    def family_confidence(self) -> float | None:
+        counted = [
+            record
+            for record in self.records
+            if record.status is GeneralizationStatus.VERIFIED and not record.bound_shape_only
+        ]
+        if not counted:
+            return None
+        return max(0.0, 1.0 - sum(record.delta for record in counted))
+
+    @property
+    def family_excluded(self) -> int:
+        return sum(
+            1
+            for record in self.records
+            if record.status is not GeneralizationStatus.VERIFIED or record.bound_shape_only
+        )
 
     def summary(self) -> str:
         lines: list[str] = []
         for record in self.records:
             line = f"{record.name} ({record.kind.value}): {record.status.value.upper()}"
             if record.epsilon is not None and record.risk_upper_bound is not None:
-                line += (
-                    f" epsilon={record.epsilon:.4f} "
-                    f"risk<={record.risk_upper_bound:.4f}"
-                )
+                line += f" epsilon={record.epsilon:.4f} risk<={record.risk_upper_bound:.4f}"
                 if record.bound_kind is BoundKind.MARGIN:
                     # Absorbed constants: the shape is the statement,
                     # a confidence figure would overclaim the theorem.
@@ -814,20 +828,38 @@ class RegistryReport:
                 line += f" [{'; '.join(record.reasons)}]"
             lines.append(line)
         verdict = "ALL VERIFIED" if self.all_verified else "UNVERIFIED PRESENT"
-        # Union bound: k statements at delta each fail family-wise
-        # with probability at most k * delta. The headline carries it
-        # so ALL VERIFIED never reads as certainty.
-        family_delta = min(1.0, sum(record.delta for record in self.records))
-        lines.append(
-            f"registry: {verdict} "
-            f"(family-wise confidence at least {1.0 - family_delta:.2f} "
-            f"by union bound over {len(self.records)} components)"
-        )
+        # Union bound over established verified statements only.
+        # Shape-only and unverified members carry no confidence
+        # statement, so they are excluded and named, never summed.
+        confidence = self.family_confidence
+        counted = len(self.records) - self.family_excluded
+        if confidence is None:
+            lines.append(
+                f"registry: {verdict} (no established verified bound; "
+                f"shape-only excluded: {self.family_excluded})"
+            )
+        else:
+            lines.append(
+                f"registry: {verdict} "
+                f"(family-wise confidence at least {confidence:.2f} "
+                f"by union bound over {counted} established components; "
+                f"shape-only excluded: {self.family_excluded})"
+            )
         return "\n".join(lines)
 
     def to_dict(self) -> dict[str, object]:
+        policy = self.assessing_policy
         return {
             "all_verified": self.all_verified,
+            "family_confidence": self.family_confidence,
+            "family_excluded": self.family_excluded,
+            "policy": {
+                "delta": policy.delta,
+                "max_gap": policy.max_gap,
+                "max_risk_upper_bound": policy.max_risk_upper_bound,
+                "min_judge_margin_ratio": policy.min_judge_margin_ratio,
+                "allow_margin_shape_only": policy.allow_margin_shape_only,
+            },
             "records": [record.to_dict() for record in self.records],
         }
 
@@ -841,20 +873,18 @@ def assess_registry(
     An empty registry verifies nothing, so it cannot pass a gate by
     having no unverified members.
     """
-    if isinstance(components, (str, bytes, Mapping)) or not isinstance(
-        components, Sequence
-    ):
-        raise TypeError(
-            f"components must be a sequence, got {type(components).__name__}"
-        )
+    if isinstance(components, (str, bytes, Mapping)) or not isinstance(components, Sequence):
+        raise TypeError(f"components must be a sequence, got {type(components).__name__}")
     if not components:
         raise ValueError("registry requires at least one component")
     names = [component.name for component in components]
     if len(set(names)) != len(names):
         duplicates = sorted({name for name in names if names.count(name) > 1})
         raise ValueError(f"duplicate component names in registry: {duplicates}")
+    active = policy if policy is not None else default_generalization_policy()
     return RegistryReport(
-        records=tuple(assess(component, policy) for component in components)
+        records=tuple(assess(component, active) for component in components),
+        policy=active,
     )
 
 
@@ -912,7 +942,10 @@ def components_from_json(text: str) -> tuple[LearnedComponent, ...]:
     downstream. The typed constructors re-check every value, so
     nothing reaches the gate that the in-code path would refuse.
     """
-    parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    try:
+        parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except OverflowError:
+        raise ValueError("registry JSON number overflows float range") from None
     if not isinstance(parsed, list):
         raise TypeError("component registry JSON must be a list")
     if not parsed:

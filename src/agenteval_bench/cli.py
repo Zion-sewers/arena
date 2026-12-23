@@ -5709,6 +5709,14 @@ def cmd_generalization(args: list[str]) -> int:
     args, delta_s = _flag(args, "--delta")
     args, max_gap_s = _flag(args, "--max-gap")
     args, max_risk_s = _flag(args, "--max-risk")
+    args, min_ratio_s = _flag(args, "--min-judge-margin-ratio")
+    args, no_shape_only = _has(args, "--no-margin-shape-only")
+    if args:
+        print(
+            f"Error: unknown generalization arguments: {args}",
+            file=sys.stderr,
+        )
+        return 1
     if not registry_path:
         print(
             "Error: generalization needs --registry <file.json>",
@@ -5722,8 +5730,12 @@ def cmd_generalization(args: list[str]) -> int:
             max_risk_upper_bound=(
                 float(max_risk_s) if max_risk_s is not None else 0.35
             ),
+            min_judge_margin_ratio=(
+                float(min_ratio_s) if min_ratio_s is not None else 0.01
+            ),
+            allow_margin_shape_only=not no_shape_only,
         )
-    except (ValueError, TypeError) as e:
+    except (ValueError, TypeError, OverflowError) as e:
         print(f"Error: unusable generalization policy: {e}", file=sys.stderr)
         return 1
     try:
@@ -5733,7 +5745,7 @@ def cmd_generalization(args: list[str]) -> int:
         return 1
     try:
         components = components_from_json(text)
-    except (ValueError, TypeError) as e:
+    except (ValueError, TypeError, OverflowError) as e:
         print(f"Error: unusable registry: {e}", file=sys.stderr)
         return 1
     report = assess_registry(components, policy)
@@ -5786,7 +5798,8 @@ def main() -> None:
         print("                                (exit 0 satisfied, 2 thin allocation, 1 bad registry)")
         print("       agenteval-bench generalization --registry <file.json>")
         print("                                [--delta 0.05] [--max-gap 0.10]")
-        print("                                [--max-risk 0.35] [--json] [--out report.json]")
+        print("                                [--max-risk 0.35] [--min-judge-margin-ratio 0.01]")
+        print("                                [--no-margin-shape-only] [--json] [--out report.json]")
         print("                                (exit 0 all verified, 2 unverified present, 1 bad input)")
         print("       agenteval-bench calibrate --observations <file.json>")
         print("                                [--min-total 50] [--bins 10]")

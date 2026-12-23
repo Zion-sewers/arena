@@ -2,7 +2,7 @@
   {
     "name": "example-router",
     "kind": "router",
-    "n_train": 100000,
+    "n_train": 1000000,
     "empirical_risk": 0.05,
     "bound": {"kind": "vc_dimension", "dimension": 50},
     "test_accuracy": 0.94

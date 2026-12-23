@@ -63,7 +63,12 @@ statement is `UNVERIFIED`. That case is in the demo and in the tests.
 Loss in [0, 1], confidence `1 - delta`:
 
 - VC dimension `d` [established]:
-  `epsilon = sqrt((d * (ln(2n/d) + 1) + ln(4/delta)) / n)`.
+  `epsilon = sqrt(8/n * (d * ln(2en/d) + ln(4/delta)))`, the
+  two-sided uniform-convergence bound for [0, 1] loss, Shalev-Shwartz
+  and Ben-David, Understanding Machine Learning, Theorem 6.11 with
+  the Sauer growth bound. With probability at least `1 - delta`,
+  the sup over the class of |risk - empirical risk| is at most
+  epsilon.
 - Empirical Rademacher complexity `R_n` [established]:
   `epsilon = 2 * R_n + 3 * sqrt(ln(2/delta) / (2n))`.
 - Margin `gamma`, data radius `R` [adaptation]:
@@ -128,10 +133,15 @@ same distribution, samples are independent (duplicated or
 correlated cases inflate n), and the capacity statement accounts
 for model selection and hyperparameter search, which consume
 capacity the declared bound must include. Under drift the premise
-fails silently. A registry of k components each verified at delta
+fails silently. A registry of k established verified components each at delta
 carries a family-wise failure probability up to k * delta; the
-registry summary prints the union-bound family confidence so the
-headline never reads as certainty. The margin bound is shape-only
+registry summary prints the union-bound family confidence over
+established verified members only, with shape-only and unverified
+members excluded and named, so the headline never reads as
+certainty and never reclaims confidence a shape-only bound
+withholds. The report retains its assessing policy end to end:
+`all_verified`, the summary, and `to_dict` all gate and report
+under that policy, including `allow_margin_shape_only`. The margin bound is shape-only
 (absorbed constants): records carry a machine-readable
 `bound_shape_only` marker, and a policy can refuse to gate on it
 with `allow_margin_shape_only=False`. Re-derivation proves the

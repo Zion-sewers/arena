@@ -22,7 +22,7 @@ def main() -> int:
         LearnedComponent(
             name="router-a",
             kind="router",
-            n_train=100_000,
+            n_train=1_000_000,
             empirical_risk=0.05,
             bound=BoundSpec(kind="vc_dimension", dimension=50),
             test_accuracy=0.94,
