@@ -1771,6 +1771,32 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "comparison_count": MetricSpec(
+            name="comparison_count",
+            kind=MetricKind.HARD,
+            phenomenon="number of comparisons registered in the sealed "
+            "campaign ledger (K), counted before any best-config claim "
+            "is gated, so the search budget is printed beside the "
+            "headline delta (arena#94)",
+            assumptions=(
+                _a(
+                    "The count is meaningless without the corrected "
+                    "verdict beside it: a best-of-K delta quoted with K "
+                    "but crowned on its raw p-value still declares a "
+                    "winner from noise",
+                    "a headline delta is quoted with K while the claim "
+                    "passed on the uncorrected p-value",
+                ),
+                _a(
+                    "K counts registered comparisons only; evaluations "
+                    "run off-ledger are invisible to the count, so the "
+                    "sealed ledger digest in the report is what makes "
+                    "the declared budget auditable",
+                    "the count is quoted as the full search budget for "
+                    "a campaign that evaluated configurations off-ledger",
+                ),
+            ),
+        ),
         "expansion_attribution_min_precision": MetricSpec(
             name="expansion_attribution_min_precision",
             kind=MetricKind.HARD,

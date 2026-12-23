@@ -5485,6 +5485,70 @@ def cmd_dedup_gate(args: list[str]) -> int:
     return 1
 
 
+def cmd_comparison_ledger(args: list[str]) -> int:
+    """Comparison ledger + multiplicity control (arena#94).
+
+    Sealed campaign ledger, best-config claim gated on Bonferroni or
+    Benjamini-Hochberg adjusted p over K registered comparisons, K
+    printed beside the headline delta. Exit 0 PASS, 1 FAIL or
+    UNKNOWN, 2 bad input.
+    """
+    from agenteval_bench.comparison_ledger import (
+        ComparisonLedgerError,
+        Verdict,
+        case_from_json,
+        evaluate_claim,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: comparison-ledger takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        report = evaluate_claim(case.ledger, case.claimed_entry_id)
+    except (OSError, ComparisonLedgerError) as e:
+        print(f"Error: cannot run comparison-ledger case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"comparison_count": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "comparison-ledger",
+        "comparison_count": report.comparison_count,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(f"comparison_count: {report.comparison_count}")
+        print(ledger_audit.summary("comparison-ledger"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
+
 def cmd_expansion_attribution(args: list[str]) -> int:
     """Query-expansion attribution eval (arena#86).
 
@@ -5946,6 +6010,13 @@ def main() -> None:
         print("                                 2 bad input; dedup-before-")
         print("                                 aggregation gate, duplicate")
         print("                                 injection invariance)")
+        print("       agenteval-bench comparison-ledger --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; sealed comparison")
+        print("                                 ledger, best-of-K claim gated on")
+        print("                                 multiplicity-adjusted p, K beside")
+        print("                                 the headline delta)")
         print("       agenteval-bench expansion-attribution --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
@@ -6085,6 +6156,8 @@ def main() -> None:
         sys.exit(cmd_stage_substitution(rest))
     elif cmd == "dedup-gate":
         sys.exit(cmd_dedup_gate(rest))
+    elif cmd == "comparison-ledger":
+        sys.exit(cmd_comparison_ledger(rest))
     elif cmd == "expansion-attribution":
         sys.exit(cmd_expansion_attribution(rest))
     elif cmd == "distractor-robustness":

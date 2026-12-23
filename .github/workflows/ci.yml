@@ -167,6 +167,10 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.dedup_gate_demo
       - name: Dedup-gate CLI (recorded redelivered trace run, duplicates absorbed)
         run: agenteval-bench dedup-gate --case examples/dedup-gate-case.json
+      - name: Comparison-ledger demo (best-of-20 noise refused after multiplicity control; real 0.3-sigma effect crowned; K sealed)
+        run: PYTHONPATH=src python -m agenteval_bench.comparison_ledger_demo
+      - name: Comparison-ledger CLI (recorded best-of-20 campaign, real effect crowned)
+        run: agenteval-bench comparison-ledger --case examples/comparison-ledger-case.json
       - name: Expansion-attribution demo (ranking by introduced precision; distractor-heavy, displacement, idle-strategy cases)
         run: PYTHONPATH=src python -m agenteval_bench.expansion_attribution_demo
       - name: Expansion-attribution CLI (recorded 50-case suite, three strategies ranked)
