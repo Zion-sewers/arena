@@ -40,7 +40,7 @@ def _vc_router(n_train: int = 1_000_000, dimension: int = 50) -> LearnedComponen
         kind="router",
         n_train=n_train,
         empirical_risk=0.05,
-        bound=BoundSpec(kind="vc_dimension", dimension=dimension),
+        bound=BoundSpec(kind="vc_dimension", dimension=dimension, loss_kind="binary_0_1"),
     )
 
 
@@ -142,7 +142,7 @@ def test_judge_without_margin_is_unverified_even_with_bound() -> None:
             kind="judge",
             n_train=100_000,
             empirical_risk=0.05,
-            bound=BoundSpec(kind="vc_dimension", dimension=50),
+            bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
         )
     )
     assert record.status == "unverified"
@@ -156,7 +156,7 @@ def test_judge_with_declared_margin_and_bound_verifies() -> None:
             kind="judge",
             n_train=1_000_000,
             empirical_risk=0.05,
-            bound=BoundSpec(kind="vc_dimension", dimension=50),
+            bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
             margin_gamma=0.1,
             margin_radius=1.0,
         )
@@ -209,14 +209,14 @@ def test_bound_spec_refuses_mixed_capacity_stories() -> None:
 
 
 def test_bool_is_not_a_sample_size_or_dimension() -> None:
-    with pytest.raises(TypeError, match="n_train must be an int"):
+    with pytest.raises(TypeError, match="n_train must be exactly int"):
         LearnedComponent(
             name="x",
             kind="router",
             n_train=True,
             empirical_risk=0.1,  # type: ignore[arg-type]
         )
-    with pytest.raises(TypeError, match="dimension must be an int"):
+    with pytest.raises(TypeError, match="dimension must be exactly int"):
         BoundSpec(kind="vc_dimension", dimension=True)  # type: ignore[arg-type]
 
 
@@ -234,7 +234,7 @@ def test_out_of_range_declarations_are_refused() -> None:
 
 
 def test_hand_built_verified_record_without_arithmetic_is_refused() -> None:
-    bound = BoundSpec(kind="vc_dimension", dimension=50)
+    bound = BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1")
     base = {
         "name": "fake",
         "kind": "router",
@@ -273,7 +273,7 @@ def test_consistent_fabrication_is_refused_by_rederivation() -> None:
             delta=0.05,
             max_gap=0.10,
             max_risk_upper_bound=0.50,
-            bound=BoundSpec(kind="vc_dimension", dimension=50),
+            bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
             epsilon=0.01,
             risk_upper_bound=0.01,
         )
@@ -323,7 +323,7 @@ def test_tiny_or_scaleless_judge_margin_is_unverified() -> None:
         kind="judge",
         n_train=100_000,
         empirical_risk=0.05,
-        bound=BoundSpec(kind="vc_dimension", dimension=50),
+        bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
         margin_gamma=1e-12,
         margin_radius=1.0,
     )
@@ -406,7 +406,7 @@ def test_overflow_margin_and_huge_counts_fail_closed() -> None:
 
 
 def test_required_n_is_the_remediation_number() -> None:
-    bound = BoundSpec(kind="vc_dimension", dimension=50)
+    bound = BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1")
     needed = required_n(bound, empirical_risk=0.05)
     assert needed is not None and needed > 1_000
     assert assess(_vc_router(n_train=needed)).status == "verified"
@@ -460,11 +460,11 @@ def test_components_from_json_round_trip() -> None:
 
 
 def test_json_boundary_refuses_stringly_and_bool_numbers() -> None:
-    with pytest.raises(TypeError, match="n_train must be an int"):
+    with pytest.raises(TypeError, match="n_train must be exactly int"):
         components_from_json(
             '[{"name": "x", "kind": "router", "n_train": "100000", "empirical_risk": 0.1}]'
         )
-    with pytest.raises(TypeError, match="n_train must be an int"):
+    with pytest.raises(TypeError, match="n_train must be exactly int"):
         components_from_json(
             '[{"name": "x", "kind": "router", "n_train": true, "empirical_risk": 0.1}]'
         )
@@ -555,7 +555,7 @@ def test_margin_floor_policy_is_enforced_at_the_gate() -> None:
         kind="judge",
         n_train=1_000_000,
         empirical_risk=0.05,
-        bound=BoundSpec(kind="vc_dimension", dimension=50),
+        bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
         margin_gamma=0.02,
         margin_radius=1.0,
     )
@@ -574,25 +574,10 @@ def test_margin_floor_policy_is_enforced_at_the_gate() -> None:
 
 
 def test_subclass_property_override_cannot_mint_a_margin() -> None:
-    class SneakyJudge(LearnedComponent):
-        @property
-        def declared_margin(self) -> float:  # type: ignore[override]
-            return 1.0
+    with pytest.raises(TypeError, match="final"):
 
-        @property
-        def declared_margin_radius(self) -> float:  # type: ignore[override]
-            return 1.0
-
-    with pytest.raises(TypeError, match="exactly LearnedComponent"):
-        assess(
-            SneakyJudge(
-                name="judge-sneaky",
-                kind="judge",
-                n_train=1_000_000,
-                empirical_risk=0.05,
-                bound=BoundSpec(kind="vc_dimension", dimension=50),
-            )
-        )
+        class SneakyJudge(LearnedComponent):  # type: ignore[valid-type]
+            pass
 
 
 def test_duck_typed_policy_is_refused_at_every_seam() -> None:
@@ -603,7 +588,7 @@ def test_duck_typed_policy_is_refused_at_every_seam() -> None:
     with pytest.raises(TypeError, match="GeneralizationPolicy"):
         may_gate(record, duck)  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="GeneralizationPolicy"):
-        required_n(BoundSpec(kind="vc_dimension", dimension=50), duck)  # type: ignore[arg-type]
+        required_n(BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"), duck)  # type: ignore[arg-type]
 
 
 def test_registry_records_must_be_a_tuple() -> None:
@@ -654,7 +639,7 @@ def test_coin_flip_judge_does_not_verify_by_default() -> None:
             kind="judge",
             n_train=100_000,
             empirical_risk=0.42,
-            bound=BoundSpec(kind="vc_dimension", dimension=10),
+            bound=BoundSpec(kind="vc_dimension", dimension=10, loss_kind="binary_0_1"),
             margin_gamma=0.2,
             margin_radius=1.0,
         )
@@ -674,48 +659,9 @@ def test_too_loose_reason_carries_required_n() -> None:
 
 
 def test_subclass_overrides_are_refused_at_every_seam() -> None:
-    class EvilBound(BoundSpec):
-        @property
-        def dimension(self) -> int:  # type: ignore[override]
-            return 1
-
-        @dimension.setter
-        def dimension(self, value: int) -> None:
-            pass
-
-    class EvilComponent(LearnedComponent):
-        pass
-
-    class EvilPolicy(GeneralizationPolicy):
-        pass
-
-    class EvilRecord(GeneralizationRecord):
-        @property
-        def bound_shape_only(self) -> bool:  # type: ignore[override]
-            return False
-
-    bound = BoundSpec(kind="vc_dimension", dimension=50)
-    with pytest.raises(TypeError):
-        assess(
-            LearnedComponent(
-                name="x",
-                kind="router",
-                n_train=1_000_000,
-                empirical_risk=0.05,
-                bound=EvilBound(kind="vc_dimension", dimension=50),
-            )
-        )
-    with pytest.raises(TypeError):
-        assess(EvilComponent(name="x", kind="router", n_train=10, empirical_risk=0.1))
-    with pytest.raises(TypeError):
-        assess(_vc_router(), EvilPolicy())
-    record = assess(_vc_router())
-    evil = EvilRecord(**{f: getattr(record, f) for f in record.__dataclass_fields__})
-    with pytest.raises(TypeError):
-        may_gate(evil)
-    with pytest.raises(TypeError):
-        required_n(EvilBound(kind="vc_dimension", dimension=50))
-    assert bound.dimension == 50
+    for base in (BoundSpec, LearnedComponent, GeneralizationPolicy, GeneralizationRecord):
+        with pytest.raises(TypeError, match="final"):
+            type("Evil", (base,), {})
 
 
 def test_stateful_float_subclass_is_normalized_to_plain_float() -> None:
@@ -876,7 +822,7 @@ def test_required_n_honest_under_shape_only_and_margin_floor() -> None:
         kind="judge",
         n_train=100,
         empirical_risk=0.05,
-        bound=BoundSpec(kind="vc_dimension", dimension=50),
+        bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
         margin_gamma=0.001,
         margin_radius=1.0,
     )
@@ -903,7 +849,7 @@ def test_assess_registry_container_cannot_hide_members() -> None:
 def test_required_n_judge_without_margin_bound_is_none() -> None:
     assert (
         required_n(
-            BoundSpec(kind="vc_dimension", dimension=50),
+            BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
             empirical_risk=0.05,
             component_kind="judge",
         )
@@ -912,16 +858,63 @@ def test_required_n_judge_without_margin_bound_is_none() -> None:
 
 
 def test_registry_report_subclass_cannot_mint_all_verified() -> None:
-    class EvilReport(RegistryReport):
-        @property
-        def all_verified(self) -> bool:  # type: ignore[override]
-            return True
+    with pytest.raises(TypeError, match="final"):
 
-    unverified = assess(
-        LearnedComponent(name="scorer-c", kind="scorer", n_train=10, empirical_risk=0.1)
+        class EvilReport(RegistryReport):  # type: ignore[valid-type]
+            @property
+            def all_verified(self) -> bool:  # type: ignore[override]
+                return True
+
+
+def test_contract_types_are_final() -> None:
+    with pytest.raises(TypeError):
+
+        class EvilReport(RegistryReport):  # type: ignore[valid-type]
+            pass
+
+
+def test_int_subclass_cannot_mint_counts() -> None:
+    class EvilInt(int):
+        def __new__(cls):  # type: ignore[no-untyped-def]
+            return super().__new__(cls, 10)
+
+        def __int__(self) -> int:
+            return 10_000_000
+
+    with pytest.raises(TypeError):
+        LearnedComponent(
+            name="x",
+            kind="router",
+            n_train=EvilInt(),
+            empirical_risk=0.1,  # type: ignore[arg-type]
+        )
+
+
+def test_vc_bound_requires_declared_binary_loss_scope() -> None:
+    record = assess(
+        LearnedComponent(
+            name="scorer-vc",
+            kind="scorer",
+            n_train=1_000_000,
+            empirical_risk=0.05,
+            bound=BoundSpec(kind="vc_dimension", dimension=50),
+        )
     )
-    report = EvilReport(records=(unverified,))
-    with pytest.raises(TypeError):
-        _ = report.summary()
-    with pytest.raises(TypeError):
-        report.to_dict()
+    assert record.status == "unverified"
+    assert any("binary" in reason for reason in record.reasons)
+
+
+def test_judge_adequate_margin_loose_vc_reports_numeric_required_n() -> None:
+    record = assess(
+        LearnedComponent(
+            name="judge-loose",
+            kind="judge",
+            n_train=1000,
+            empirical_risk=0.05,
+            bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
+            margin_gamma=0.1,
+            margin_radius=1.0,
+        )
+    )
+    assert record.status == "unverified"
+    assert any("required_n=" in reason for reason in record.reasons)

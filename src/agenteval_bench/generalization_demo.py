@@ -24,7 +24,7 @@ def main() -> int:
             kind="router",
             n_train=1_000_000,
             empirical_risk=0.05,
-            bound=BoundSpec(kind="vc_dimension", dimension=50),
+            bound=BoundSpec(kind="vc_dimension", dimension=50, loss_kind="binary_0_1"),
             test_accuracy=0.94,
         ),
         LearnedComponent(

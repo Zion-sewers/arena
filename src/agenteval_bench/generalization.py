@@ -118,9 +118,15 @@ def _require_number(name: str, value: object) -> float:
 
 
 def _require_int(name: str, value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{name} must be an int, got {value!r}")
-    return int(value)
+    if type(value) is not int:
+        raise TypeError(f"{name} must be exactly int, got {value!r}")
+    return value
+
+
+class _Final:
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        if cls.__bases__ != (_Final,):
+            raise TypeError(f"{cls.__bases__[0].__name__} is final and cannot be subclassed")
 
 
 def _require_exact(name: str, value: object, cls: type) -> None:
@@ -131,7 +137,7 @@ def _require_exact(name: str, value: object, cls: type) -> None:
 
 
 @dataclass(frozen=True)
-class BoundSpec:
+class BoundSpec(_Final):
     """One capacity statement, exactly one kind, no mixed fields.
 
     ``vc_dimension`` needs ``dimension``; ``rademacher`` needs
@@ -142,6 +148,7 @@ class BoundSpec:
     """
 
     kind: BoundKind
+    loss_kind: str | None = None
     dimension: int | None = None
     rademacher_complexity: float | None = None
     radius: float | None = None
@@ -154,6 +161,11 @@ class BoundSpec:
             raise ValueError(
                 f"bound kind must be one of {[k.value for k in BoundKind]}, got {self.kind!r}"
             ) from None
+        if self.loss_kind is not None and (
+            type(self.loss_kind) is not str
+            or self.loss_kind not in {"binary_0_1", "margin_loss_at_gamma", "loss_class"}
+        ):
+            raise ValueError("loss_kind must be binary_0_1, margin_loss_at_gamma, or loss_class")
         supplied = {
             "dimension": self.dimension,
             "rademacher_complexity": self.rademacher_complexity,
@@ -209,7 +221,7 @@ class BoundSpec:
 
 
 @dataclass(frozen=True)
-class LearnedComponent:
+class LearnedComponent(_Final):
     """Declaration of one learned component and its training evidence.
 
     ``test_accuracy`` is diagnostic only. The gate never reads it:
@@ -302,7 +314,7 @@ class LearnedComponent:
 
 
 @dataclass(frozen=True)
-class GeneralizationPolicy:
+class GeneralizationPolicy(_Final):
     """What counts as a guarantee.
 
     ``delta`` is the failure probability of the bound statement.
@@ -379,7 +391,7 @@ def _epsilon(bound: BoundSpec, n_train: int, delta: float) -> float | None:
 
 
 @dataclass(frozen=True)
-class GeneralizationRecord:
+class GeneralizationRecord(_Final):
     """The graded guarantee for one component.
 
     The record carries its full capacity statement (``bound``) and
@@ -541,6 +553,7 @@ class GeneralizationRecord:
         if self.bound is not None:
             bound = {
                 "kind": self.bound.kind.value,
+                "loss_kind": self.bound.loss_kind,
                 "dimension": self.bound.dimension,
                 "rademacher_complexity": self.bound.rademacher_complexity,
                 "radius": self.bound.radius,
@@ -579,6 +592,16 @@ def assess(
         _require_exact("policy", policy, GeneralizationPolicy)
     active = policy if policy is not None else default_generalization_policy()
     reasons: list[str] = []
+    if (
+        component.bound is not None
+        and component.bound.kind is BoundKind.VC_DIMENSION
+        and component.bound.loss_kind != "binary_0_1"
+    ):
+        reasons.append(
+            "VC bound scope undeclared: VC dimension bounds 0-1 loss over a "
+            "binary-valued class; declare loss_kind=binary_0_1 or use "
+            "pseudo-dimension for graded loss"
+        )
     if (
         component.bound is not None
         and component.bound.kind is BoundKind.MARGIN
@@ -630,7 +653,9 @@ def assess(
                         component.bound,
                         active,
                         component.empirical_risk,
-                        component_kind=component.kind,
+                        component_kind=(
+                            component.kind if component.bound.kind is BoundKind.MARGIN else None
+                        ),
                     )
                 )
                 remediation = (
@@ -795,7 +820,7 @@ def require_verified(
 
 
 @dataclass(frozen=True)
-class RegistryReport:
+class RegistryReport(_Final):
     """Grades for a whole registry of learned components."""
 
     records: tuple[GeneralizationRecord, ...]
@@ -952,7 +977,7 @@ _COMPONENT_KEYS = {
     "margin_radius",
     "test_accuracy",
 }
-_BOUND_KEYS = {"kind", "dimension", "rademacher_complexity", "radius", "margin_gamma"}
+_BOUND_KEYS = {"kind", "loss_kind", "dimension", "rademacher_complexity", "radius", "margin_gamma"}
 
 
 def _bound_from_mapping(raw: object) -> BoundSpec:
@@ -970,6 +995,7 @@ def _bound_from_mapping(raw: object) -> BoundSpec:
         ) from None
     return BoundSpec(
         kind=bound_kind,
+        loss_kind=raw.get("loss_kind"),  # type: ignore[arg-type]
         dimension=raw.get("dimension"),  # type: ignore[arg-type]
         rademacher_complexity=raw.get("rademacher_complexity"),  # type: ignore[arg-type]
         radius=raw.get("radius"),  # type: ignore[arg-type]
