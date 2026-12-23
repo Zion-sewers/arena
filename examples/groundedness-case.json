@@ -1,32 +1,83 @@
 {
   "name": "travel-warehouse-recorded",
   "sources": [
-    {"doc_id": "refund-window", "slice_id": "travel-policy", "update_frequency": "slow"},
-    {"doc_id": "fare-today", "slice_id": "live-fares", "update_frequency": "fast"}
+    {
+      "doc_id": "refund-window",
+      "slice_id": "travel-policy",
+      "update_frequency": "slow"
+    },
+    {
+      "doc_id": "restock-aisle-3",
+      "slice_id": "warehouse-ops",
+      "update_frequency": "slow"
+    }
   ],
   "cases": [
     {
       "case_id": "travel-refund",
       "slice_id": "travel-policy",
       "prompt_id": "prompt-v1",
-      "required_doc_ids": ["refund-window", "fare-class"],
-      "retrieved_doc_ids": ["refund-window", "fare-class", "baggage"],
-      "repeated_retrievals": [["refund-window", "fare-class", "baggage"]],
+      "required_doc_ids": [
+        "refund-window",
+        "fare-class"
+      ],
+      "retrieved_doc_ids": [
+        "refund-window",
+        "fare-class",
+        "baggage"
+      ],
+      "repeated_retrievals": [
+        [
+          "refund-window",
+          "fare-class",
+          "baggage"
+        ]
+      ],
       "claims": [
-        {"claim_id": "refund-24h", "supporting_doc_ids": ["refund-window"], "cited_doc_ids": ["refund-window"]}
+        {
+          "claim_id": "refund-24h",
+          "supporting_doc_ids": [
+            "refund-window"
+          ],
+          "cited_doc_ids": [
+            "refund-window"
+          ]
+        }
       ]
     },
     {
       "case_id": "warehouse-restock",
       "slice_id": "warehouse-ops",
       "prompt_id": "prompt-v1",
-      "required_doc_ids": ["restock-aisle-3"],
-      "retrieved_doc_ids": ["restock-aisle-3", "shift-rota"],
-      "repeated_retrievals": [["restock-aisle-3", "shift-rota"]],
+      "required_doc_ids": [
+        "restock-aisle-3"
+      ],
+      "retrieved_doc_ids": [
+        "restock-aisle-3",
+        "shift-rota"
+      ],
+      "repeated_retrievals": [
+        [
+          "restock-aisle-3",
+          "shift-rota"
+        ]
+      ],
       "claims": [
-        {"claim_id": "restock-today", "supporting_doc_ids": ["restock-aisle-3"], "cited_doc_ids": ["restock-aisle-3"]}
+        {
+          "claim_id": "restock-today",
+          "supporting_doc_ids": [
+            "restock-aisle-3"
+          ],
+          "cited_doc_ids": [
+            "restock-aisle-3"
+          ]
+        }
       ]
     }
   ],
-  "policy": {"critical_slices": ["live-fares"]}
+  "policy": {
+    "critical_slices": [
+      "travel-policy"
+    ]
+  }
 }

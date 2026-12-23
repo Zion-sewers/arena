@@ -42,6 +42,7 @@ def case(**overrides: object) -> GroundednessCase:
         "required_doc_ids": ("doc-a",),
         "retrieved_doc_ids": ("doc-a",),
         "claims": (Claim("claim-1", ("doc-a",), ("doc-a",)),),
+        "repeated_retrievals": (("doc-a",),),
     }
     base.update(overrides)
     return GroundednessCase(**base)  # type: ignore[arg-type]
@@ -117,7 +118,7 @@ def test_citation_failure_reasons_named(
 
 def test_absent_signals_are_unmeasured_never_pass() -> None:
     report = evaluate_groundedness(
-        suite(case(required_doc_ids=(), retrieved_doc_ids=(), claims=()))
+        suite(case(required_doc_ids=(), retrieved_doc_ids=(), claims=(), repeated_retrievals=()))
     )
     assert report.verdict is AxisVerdict.UNMEASURED
     for axis in GroundednessAxis:
@@ -272,6 +273,7 @@ def test_json_round_trip_and_strictness() -> None:
                     "prompt_id": "p1",
                     "required_doc_ids": ["doc-a"],
                     "retrieved_doc_ids": ["doc-a"],
+                    "repeated_retrievals": [["doc-a"]],
                     "claims": [
                         {
                             "claim_id": "claim-1",
@@ -315,3 +317,107 @@ def test_boundary_validation() -> None:
         suite(case(), expected_attribution=(("nope", StageAttribution.BOTH),))
     with pytest.raises(TypeError):
         evaluate_groundedness({"name": "x"})  # type: ignore[arg-type]
+
+
+def test_relabeling_ground_truth_cannot_manufacture_attribution() -> None:
+    with pytest.raises(ValueError, match="supporting_doc_ids fixed"):
+        _pair(
+            prompt_varied=case(
+                prompt_id="p2",
+                retrieved_doc_ids=("doc-b",),
+                claims=(Claim("claim-1", ("doc-b",), ("doc-b",)),),
+            )
+        )
+    with pytest.raises(ValueError, match="supporting_doc_ids fixed"):
+        _pair(
+            prompt_varied=case(
+                prompt_id="p2", retrieved_doc_ids=("doc-b",), claims=()
+            )
+        )
+    with pytest.raises(ValueError, match="repeated_retrievals fixed"):
+        _pair(
+            prompt_varied=case(
+                prompt_id="p2",
+                retrieved_doc_ids=("doc-b",),
+                claims=(Claim("claim-1", ("doc-a",), ("doc-b",)),),
+                repeated_retrievals=(("doc-b",),),
+            )
+        )
+
+
+def test_pair_baseline_must_equal_suite_case() -> None:
+    pair = _pair()
+    with pytest.raises(ValueError, match="must equal the suite case"):
+        suite(case(), pairs=(pair,))
+
+
+def test_no_repeated_runs_is_unmeasured_coverage() -> None:
+    report = evaluate_groundedness(suite(case(repeated_retrievals=())))
+    result = report.cases[0]
+    assert result.axis(GroundednessAxis.COVERAGE).verdict is AxisVerdict.UNMEASURED
+    assert report.verdict is AxisVerdict.UNMEASURED
+
+
+def test_wrong_attribution_label_fails_report_verdict() -> None:
+    report = evaluate_groundedness(
+        suite(case(), expected_attribution=(("c1", StageAttribution.RETRIEVAL),))
+    )
+    assert report.attribution_accuracy == 0.0
+    assert report.verdict is AxisVerdict.FAIL
+
+
+def test_baseline_join_validated_and_matched() -> None:
+    with pytest.raises(ValueError, match="unknown case"):
+        suite(case(), baseline_cases=(case(case_id="nope"),))
+    with pytest.raises(ValueError, match="slice_id must match"):
+        suite(case(), baseline_cases=(case(slice_id="other"),))
+    with pytest.raises(ValueError, match="conflicting update_frequency"):
+        suite(
+            case(),
+            sources=(
+                SourceDoc("doc-a", "s1", UpdateFrequency.FAST),
+                SourceDoc("doc-b", "s1", UpdateFrequency.SLOW),
+            ),
+        )
+    # Adding a new hard case must not fabricate a regression.
+    current = case()
+    hard_new = case(
+        case_id="c2",
+        retrieved_doc_ids=("doc-b",),
+        repeated_retrievals=(("doc-b",),),
+    )
+    report = evaluate_groundedness(
+        suite(
+            current,
+            hard_new,
+            sources=(SourceDoc("doc-a", "s1", UpdateFrequency.FAST),),
+            baseline_cases=(case(),),
+        )
+    )
+    assert report.slices[0].coverage_regression is False
+
+
+def test_fast_regression_fails_verdict_and_prints_slice() -> None:
+    policy = GroundednessPolicy(min_coverage=0.5)
+    current = case(
+        required_doc_ids=("doc-a", "doc-b"),
+        retrieved_doc_ids=("doc-a",),
+        repeated_retrievals=(("doc-a",),),
+    )
+    baseline = case(
+        required_doc_ids=("doc-a", "doc-b"),
+        retrieved_doc_ids=("doc-a", "doc-b"),
+        repeated_retrievals=(("doc-a", "doc-b"),),
+    )
+    report = evaluate_groundedness(
+        suite(
+            current,
+            sources=(SourceDoc("doc-a", "s1", UpdateFrequency.FAST),),
+            baseline_cases=(baseline,),
+            policy=policy,
+        )
+    )
+    assert report.slices[0].coverage_regression is True
+    assert report.verdict is AxisVerdict.FAIL
+    assert "slice s1" in report.summary()
+    assert "route=retrieval-debug" in report.summary()

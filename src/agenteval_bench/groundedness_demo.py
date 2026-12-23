@@ -53,6 +53,7 @@ def _case(
         required_doc_ids=required,
         retrieved_doc_ids=retrieved,
         claims=claims,
+        repeated_retrievals=(retrieved,),
     )
 
 

@@ -224,6 +224,25 @@ class HoldFixedPair:
                 raise ValueError("paired experiments must keep required_doc_ids fixed")
             if varied.slice_id != base.slice_id:
                 raise ValueError("paired experiments must keep slice_id fixed")
+            # Ground truth is not generator output: claim ids and
+            # supporting docs are identical across arms, only citations
+            # may move. Relabeling support or dropping a claim would
+            # manufacture attribution instead of measuring it.
+            if [(c.claim_id, c.supporting_doc_ids) for c in varied.claims] != [
+                (c.claim_id, c.supporting_doc_ids) for c in base.claims
+            ]:
+                raise ValueError(
+                    "paired experiments must keep claim ids and "
+                    "supporting_doc_ids fixed (only cited_doc_ids may vary)"
+                )
+        # The prompt arm holds retrieval fixed, repeated runs included:
+        # a rank-instability failure is a retrieval signal and must not
+        # be repairable by the prompt arm. The context arm varies
+        # retrieval, so its repeated runs are its own.
+        if self.prompt_varied.repeated_retrievals != base.repeated_retrievals:
+            raise ValueError(
+                "prompt_varied must hold repeated_retrievals fixed"
+            )
 
 
 @dataclass(frozen=True)
@@ -343,6 +362,7 @@ class GroundednessReport:
     slices: tuple[SliceResult, ...]
     attribution_accuracy: float | None
     labeled_cases: int
+    attribution_gate_verdict: AxisVerdict = AxisVerdict.UNMEASURED
 
     @property
     def verdict(self) -> AxisVerdict:
@@ -350,6 +370,18 @@ class GroundednessReport:
             return AxisVerdict.UNMEASURED
         verdicts = {c.verdict for c in self.cases}
         if AxisVerdict.FAIL in verdicts:
+            return AxisVerdict.FAIL
+        # A labeled battery whose attribution disagrees with the
+        # injected faults fails the gate even when every axis passes.
+        if self.attribution_gate_verdict is AxisVerdict.FAIL:
+            return AxisVerdict.FAIL
+        # A coverage regression on a fast-changing slice is a routed
+        # failure, not a footnote under a PASS.
+        if any(
+            slice_result.coverage_regression
+            and slice_result.update_frequency is UpdateFrequency.FAST
+            for slice_result in self.slices
+        ):
             return AxisVerdict.FAIL
         if AxisVerdict.UNMEASURED in verdicts:
             return AxisVerdict.UNMEASURED
@@ -372,6 +404,7 @@ class GroundednessReport:
                 axis.value: self.axis_verdict(axis).value for axis in GroundednessAxis
             },
             "attribution_accuracy": self.attribution_accuracy,
+            "attribution_gate": self.attribution_gate_verdict.value,
             "labeled_cases": self.labeled_cases,
             "cases": [c.to_dict() for c in self.cases],
             "slices": [s.to_dict() for s in self.slices],
@@ -394,9 +427,24 @@ class GroundednessReport:
         for axis in GroundednessAxis:
             mean = self.axis_mean(axis)
             rendered = f"{mean:.4f}" if mean is not None else "unmeasured"
+            measured = sum(
+                1 for c in self.cases if c.axis(axis).value is not None
+            )
             lines.append(
                 f"  {axis.value}: {self.axis_verdict(axis).value} "
-                f"{metric_names[axis]}={rendered}"
+                f"{metric_names[axis]}={rendered} "
+                f"(measured {measured}/{len(self.cases)} cases)"
+            )
+        for slice_result in self.slices:
+            frequency = (
+                slice_result.update_frequency.value
+                if slice_result.update_frequency is not None
+                else "unknown"
+            )
+            lines.append(
+                f"  slice {slice_result.slice_id} freshness={frequency} "
+                f"coverage_regression={slice_result.coverage_regression} "
+                f"route={slice_result.route.value}"
             )
         if self.attribution_accuracy is not None:
             lines.append(
@@ -448,6 +496,34 @@ class GroundednessSuite:
         unknown_pairs = set(pair_ids) - set(case_ids)
         if unknown_pairs:
             raise ValueError(f"hold-fixed pair for unknown case(s): {sorted(unknown_pairs)}")
+        cases_by_id = {c.case_id: c for c in self.cases}
+        for pair in self.pairs:
+            if pair.baseline != cases_by_id[pair.baseline.case_id]:
+                raise ValueError(
+                    "hold-fixed pair baseline must equal the suite case "
+                    f"{pair.baseline.case_id!r} it attributes"
+                )
+        baseline_ids = [c.case_id for c in self.baseline_cases]
+        if len(set(baseline_ids)) != len(baseline_ids):
+            raise ValueError("baseline case ids must not contain duplicates")
+        for baseline in self.baseline_cases:
+            current = cases_by_id.get(baseline.case_id)
+            if current is None:
+                raise ValueError(f"baseline case for unknown case {baseline.case_id!r}")
+            if baseline.slice_id != current.slice_id:
+                raise ValueError("baseline case slice_id must match the current case")
+            if baseline.required_doc_ids != current.required_doc_ids:
+                raise ValueError(
+                    "baseline case required_doc_ids must match the current case"
+                )
+        slice_frequency: dict[str, UpdateFrequency] = {}
+        for source in self.sources:
+            declared = slice_frequency.setdefault(source.slice_id, source.update_frequency)
+            if declared is not source.update_frequency:
+                raise ValueError(
+                    f"conflicting update_frequency declarations for slice "
+                    f"{source.slice_id!r}"
+                )
         if not isinstance(self.policy, GroundednessPolicy):
             raise TypeError("policy must be a GroundednessPolicy")
         if not isinstance(self.expected_attribution, tuple):
@@ -517,12 +593,25 @@ def _evaluate_case_axes(
                 f"rank instability {instability:.3f} above ceiling "
                 f"{policy.max_rank_instability:.3f}"
             )
-        coverage = AxisResult(
-            GroundednessAxis.COVERAGE,
-            AxisVerdict.FAIL if failures else AxisVerdict.PASS,
-            value,
-            "; ".join(failures) if failures else f"all required docs retrieved ({value:.3f})",
-        )
+        if failures:
+            coverage = AxisResult(
+                GroundednessAxis.COVERAGE, AxisVerdict.FAIL, value, "; ".join(failures)
+            )
+        elif instability is None:
+            coverage = AxisResult(
+                GroundednessAxis.COVERAGE,
+                AxisVerdict.UNMEASURED,
+                value,
+                "required docs retrieved but no repeated retrieval runs "
+                "recorded; rank instability absent, not stable",
+            )
+        else:
+            coverage = AxisResult(
+                GroundednessAxis.COVERAGE,
+                AxisVerdict.PASS,
+                value,
+                f"all required docs retrieved ({value:.3f})",
+            )
 
     unsupported: list[str] = []
     citation_failures: list[tuple[str, str]] = []
@@ -592,6 +681,7 @@ def route_failure(
     *,
     coverage_failed: bool,
     fast_changing_slice: bool,
+    freshness_known: bool = True,
 ) -> Route:
     """Where the fix goes. Hard rule: a coverage failure on a
     fast-changing slice routes to retrieval debugging, never to prompt
@@ -602,6 +692,10 @@ def route_failure(
         return Route.RETRIEVAL_DEBUG
     if attribution is StageAttribution.RETRIEVAL:
         return Route.RETRIEVAL_DEBUG
+    if coverage_failed and not freshness_known:
+        # Missing freshness metadata must not permit prompt-edit
+        # routing by omission.
+        return Route.INVESTIGATE
     if attribution is StageAttribution.GENERATION:
         return Route.PROMPT_EDIT
     if attribution is StageAttribution.BOTH:
@@ -639,6 +733,7 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
                 coverage_failed=axes[0].verdict is AxisVerdict.FAIL,
                 fast_changing_slice=slice_frequency.get(case.slice_id)
                 is UpdateFrequency.FAST,
+                freshness_known=case.slice_id in slice_frequency,
             )
         else:
             attribution = StageAttribution.UNMEASURED
@@ -647,6 +742,7 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
                 coverage_failed=axes[0].verdict is AxisVerdict.FAIL,
                 fast_changing_slice=slice_frequency.get(case.slice_id)
                 is UpdateFrequency.FAST,
+                freshness_known=case.slice_id in slice_frequency,
             )
         results.append(
             CaseResult(
@@ -666,12 +762,30 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
     slice_ids = sorted({c.slice_id for c in suite.cases})
     slices: list[SliceResult] = []
     for slice_id in slice_ids:
+        # Regression compares the matched population only: cases with a
+        # recorded baseline, on both sides. Adding or dropping cases
+        # must not fabricate or dilute a regression.
+        matched = [
+            c for c in results
+            if c.slice_id == slice_id and c.case_id in baseline_by_id
+        ]
         coverages = [
             c.axis(GroundednessAxis.COVERAGE).value
-            for c in results
-            if c.slice_id == slice_id and c.axis(GroundednessAxis.COVERAGE).value is not None
+            for c in matched
+            if c.axis(GroundednessAxis.COVERAGE).value is not None
         ]
-        mean_coverage = sum(coverages) / len(coverages) if coverages else None
+        if baseline_by_id and matched:
+            mean_coverage = sum(coverages) / len(coverages) if coverages else None
+        else:
+            all_coverages = [
+                c.axis(GroundednessAxis.COVERAGE).value
+                for c in results
+                if c.slice_id == slice_id
+                and c.axis(GroundednessAxis.COVERAGE).value is not None
+            ]
+            mean_coverage = (
+                sum(all_coverages) / len(all_coverages) if all_coverages else None
+            )
         baseline_coverages: list[float] = []
         for case in suite.cases:
             if case.slice_id != slice_id or case.case_id not in baseline_by_id:
@@ -718,12 +832,19 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
     else:
         accuracy = None
 
+    if accuracy is None:
+        gate_verdict = AxisVerdict.UNMEASURED
+    elif accuracy >= policy.min_attribution_accuracy:
+        gate_verdict = AxisVerdict.PASS
+    else:
+        gate_verdict = AxisVerdict.FAIL
     return GroundednessReport(
         name=suite.name,
         cases=tuple(results),
         slices=tuple(slices),
         attribution_accuracy=accuracy,
         labeled_cases=len(expected),
+        attribution_gate_verdict=gate_verdict,
     )
 
 

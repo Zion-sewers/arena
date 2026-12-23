@@ -3382,7 +3382,7 @@ def cmd_groundedness(args: list[str]) -> int:
         except OSError as e:
             print(f"Error: cannot write report: {e}", file=sys.stderr)
             return 2
-        print(f"Report: {out}")
+        print(f"Report: {out}", file=sys.stderr if as_json else sys.stdout)
     if report.verdict is AxisVerdict.PASS:
         # A flagged ledger audit is a failed gate, not a footnote.
         return 0 if ledger_audit.all_ok else 1

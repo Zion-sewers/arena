@@ -65,3 +65,20 @@ the case JSON `policy` object, explicitly, per suite.
 Evidence tags: coverage/faithfulness/citation metrics are established
 in RAG eval literature; hold-fixed stage attribution as a hard routing
 rule is an adaptation. Neutral travel/warehouse domains only.
+
+## Recorded JSON schema
+
+Top level: `name`, `cases`, optional `sources`, `pairs`,
+`baseline_cases`, `expected_attribution` (map of case id to
+attribution label), and `policy`. A pair is
+`{"baseline": case, "prompt_varied": case, "context_varied": case}`;
+the baseline must equal the suite case it attributes, claim ids and
+`supporting_doc_ids` must be identical across arms (only
+`cited_doc_ids` may move), and the prompt arm must hold retrieved ids
+and repeated runs fixed. `baseline_cases` are earlier recordings of
+the same case ids with the same slice and required set; regression is
+computed over the matched population only. All sources in one slice
+must agree on `update_frequency`. A labeled attribution that
+disagrees with the computed attribution fails the report verdict and
+the CLI exit code, as does a fast-slice coverage regression. Coverage
+without recorded repeated runs is UNMEASURED, not stable.
