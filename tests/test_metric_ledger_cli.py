@@ -3473,6 +3473,68 @@ def test_metric_claim_alignment_json_out_stdout_is_pure_json(
     )
 
 
+def test_self_containment_scans_pass_and_unknown_rates(monkeypatch, capsys):
+    # arena#97: both rates are HARD proportions over corpus units and
+    # both render as declared lines, so the audit covers exactly the
+    # numbers printed. The shipped example admits every unit, so the
+    # command exits 0.
+    code, out, _ = _run(
+        [
+            "self-containment",
+            "--case",
+            _examples("self-containment-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "verdict: pass" in out
+    assert "Metric ledger (self-containment): 2/2 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "self-containment",
+        [
+            (
+                r"^self_containment_pass_rate: \d+\.\d+",
+                "self_containment_pass_rate",
+                "self_containment_pass_rate line",
+            ),
+            (
+                r"^self_containment_unknown_rate: \d+\.\d+",
+                "self_containment_unknown_rate",
+                "self_containment_unknown_rate line",
+            ),
+            (
+                r"^verdict: \w+ \(pass \d+, fail \d+, unknown \d+, total \d+\)",
+                None,
+                "verdict count line (declared components of both rates)",
+            ),
+        ],
+    )
+
+
+def test_self_containment_json_out_stdout_is_pure_json(
+    monkeypatch, capsys, tmp_path
+):
+    # arena#97 fix-forward: --json --out must not print a Report line
+    # into stdout; stdout stays parseable JSON.
+    out_path = tmp_path / "report.json"
+    code, out, _ = _run(
+        [
+            "self-containment",
+            "--case",
+            _examples("self-containment-case.json"),
+            "--json",
+            "--out",
+            str(out_path),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    payload = json.loads(out)
+    assert payload["command"] == "self-containment"
+    assert json.loads(out_path.read_text())["command"] == "self-containment"
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3526,6 +3588,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
+    ("self-containment", None): "test_self_containment_scans_pass_and_unknown_rates",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

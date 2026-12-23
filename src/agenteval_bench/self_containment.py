@@ -870,6 +870,22 @@ def render_summary(report: CorpusReport) -> str:
             f"unknown {report.unknown_count}, total {report.total})"
         ),
         (
+            "self_containment_pass_rate: "
+            + (
+                "unmeasured (empty corpus)"
+                if report.pass_rate is None
+                else f"{report.pass_rate:.4f}"
+            )
+        ),
+        (
+            "self_containment_unknown_rate: "
+            + (
+                "unmeasured (empty corpus)"
+                if report.unknown_rate is None
+                else f"{report.unknown_rate:.4f}"
+            )
+        ),
+        (
             "assumptions: English lexicons; pronoun needs a named "
             "antecedent earlier in the same sentence; bare definite "
             "description needs a named entity in the same sentence; "

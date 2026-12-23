@@ -5288,7 +5288,8 @@ def cmd_self_containment(args: list[str]) -> int:
         except OSError as e:
             print(f"Error: cannot write report: {e}", file=sys.stderr)
             return 2
-        print(f"Report: {out}")
+        if not as_json:
+            print(f"Report: {out}")
     return 0 if report.verdict is Verdict.PASS else 1
 
 

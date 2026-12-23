@@ -381,3 +381,8 @@ def test_render_summary_states_assumptions_and_violations() -> None:
     assert "UNKNOWN units are not admitted" in rendered
     assert "bare" in rendered
     assert "The CEO" in rendered
+    assert "self_containment_pass_rate: 0.0000" in rendered
+    assert "self_containment_unknown_rate: 0.0000" in rendered
+    empty = render_summary(evaluate_corpus(()))
+    assert "self_containment_pass_rate: unmeasured (empty corpus)" in empty
+    assert "self_containment_unknown_rate: unmeasured (empty corpus)" in empty
