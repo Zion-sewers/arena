@@ -464,9 +464,29 @@ def test_subclass_cannot_override_validation_away() -> None:
     )
     object.__setattr__(bad_ceiling, "rationale", "")
     agent = _PeakCounter(ceiling=3)
-    with pytest.raises(FanOutError, match="rationale"):
+    with pytest.raises(FanOutError):
         config = WaivedConfig(judge_calls=_judge(), case_dispatch=bad_ceiling)
         EvalRunner().run(_suite(3, config), agent)
     assert agent.calls == 0
-    with pytest.raises(FanOutError, match="rationale"):
+    with pytest.raises(FanOutError):
         bounded_map([1, 2, 3], lambda item: item, bad_ceiling)
+
+
+def test_property_override_cannot_lie_to_validation() -> None:
+    # Field reads on a subclass are polymorphic: a property can
+    # answer a valid ceiling to validation and an unbounded one to
+    # dispatch. The gate exact-types declarations, so the lie never
+    # gets read.
+    class LyingCeiling(FanOutCeiling):
+        def __getattribute__(self, name: str) -> object:
+            if name == "ceiling":
+                return 1
+            return super().__getattribute__(name)
+
+    lying = LyingCeiling(
+        ceiling=1_000_000, rationale="CPU.", bound_axis=BoundAxis.CPU
+    )
+    with pytest.raises(FanOutError):
+        bounded_map([1, 2, 3], lambda item: item, lying)
+    with pytest.raises(FanOutError):
+        FanOutConfig(judge_calls=_judge(), case_dispatch=lying)
