@@ -3334,24 +3334,26 @@ def test_comparison_ledger_scans_comparison_count(monkeypatch, capsys):
             "comparison-ledger",
             "--case",
             _examples("comparison-ledger-case.json"),
+            "--expect-digest",
+            "17114625aac0e064affda1a19caed36b8a94e3460d50d6f75e6773e2ff7eeaa7",
         ],
         monkeypatch, capsys,
     )
     assert code == 0, out
     assert "comparison-ledger recorded-best-of-20: PASS" in out
-    assert "K=20 planned comparisons" in out
+    assert "20 recorded of K=20 planned comparisons at alpha=0.05" in out
     assert "Metric ledger (comparison-ledger): 1/1 metrics clean" in out
     _assert_stdout_covered(
         out,
         "comparison-ledger",
         [
             (
-                r"^  best delta [+-]\d+\.\d+ \(\S+\) over K=\d+ planned comparisons$",
+                r"^  best recorded delta [+-][\d.]+ \(\S+\) among \d+ recorded of K=\d+ planned comparisons at alpha=[\d.]+$",
                 "comparison_count",
                 "headline delta with K beside it",
             ),
             (
-                r"^  method=bonferroni alpha=[\d.]+ unrecorded=\d+ plan_digest=[0-9a-f]+$",
+                r"^  method=bonferroni alpha=[\d.]+ unrecorded=\d+ digest_pinned=yes plan_digest=[0-9a-f]+$",
                 None,
                 (
                     "method, alpha, unrecorded count, plan digest row "
@@ -3367,6 +3369,11 @@ def test_comparison_ledger_scans_comparison_count(monkeypatch, capsys):
                 r"^  claimed \S+ adjusted p=[\d.eE+-]+$",
                 None,
                 "claimed adjusted p row (declared component)",
+            ),
+            (
+                r"^  required delta to pass at claimed standard error: [+-][\d.]+$",
+                None,
+                "required delta row (declared component)",
             ),
             (
                 r"^  \[winner_crowned\] ",

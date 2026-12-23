@@ -99,7 +99,10 @@ def main() -> None:
     )
 
     real = deltas[:19] + [0.3]
-    report = evaluate_claim(_recorded(real), "cfg-19")
+    real_ledger = _recorded(real)
+    report = evaluate_claim(
+        real_ledger, "cfg-19", expected_digest=pinned_digest
+    )
     print(render_summary(report))
     _check(
         "real 0.3-sigma effect passes the same-size ledger",
@@ -109,18 +112,29 @@ def main() -> None:
     # Not reporting losers does not shrink K: record only the noise
     # winner against the full sealed plan and it is still refused.
     partial = _planned().seal().record(best_id, deltas[best_index], SE)
-    report = evaluate_claim(partial, best_id)
+    report = evaluate_claim(partial, best_id, expected_digest=pinned_digest)
     print(render_summary(report))
     _check(
         "unrecorded planned comparisons still count in K",
         report.comparison_count == 20 and report.unrecorded_count == 19,
     )
     _check(
-        "winner-only reporting is still refused",
-        report.verdict is Verdict.FAIL,
+        "winner-only reporting is refused as incomplete results",
+        report.verdict is Verdict.FAIL
+        and any(
+            f.kind is FindingKind.INCOMPLETE_RESULTS for f in report.findings
+        ),
+    )
+    unpinned = evaluate_claim(_recorded(real), "cfg-19")
+    _check(
+        "unpinned claim cannot crown, even with a real effect",
+        unpinned.verdict is Verdict.FAIL
+        and any(f.kind is FindingKind.UNPINNED_PLAN for f in unpinned.findings),
     )
 
-    report = evaluate_claim(ledger, "cfg-never-planned")
+    report = evaluate_claim(
+        ledger, "cfg-never-planned", expected_digest=pinned_digest
+    )
     _check(
         "unregistered claim is a gate failure",
         report.verdict is Verdict.FAIL

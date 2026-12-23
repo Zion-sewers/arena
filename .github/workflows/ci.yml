@@ -170,11 +170,11 @@ jobs:
       - name: Comparison-ledger demo (best-of-20 noise refused after multiplicity control; real 0.3-sigma effect crowned; K sealed)
         run: PYTHONPATH=src python -m agenteval_bench.comparison_ledger_demo
       - name: Comparison-ledger CLI (recorded best-of-20 campaign, real effect crowned)
-        run: agenteval-bench comparison-ledger --case examples/comparison-ledger-case.json
+        run: agenteval-bench comparison-ledger --case examples/comparison-ledger-case.json --expect-digest 17114625aac0e064affda1a19caed36b8a94e3460d50d6f75e6773e2ff7eeaa7
       - name: Comparison-ledger CLI (recorded noise campaign, winner refused)
         run: |
           set +e
-          agenteval-bench comparison-ledger --case examples/comparison-ledger-refused-case.json
+          agenteval-bench comparison-ledger --case examples/comparison-ledger-refused-case.json --expect-digest 15ca3c4412e62fe5d7289ef6666fc144318d5eeafd9fc61067c2413ae66b3018
           test $? -eq 1 || { echo "comparison-ledger on the noise case must exit 1 (winner refused)" >&2; exit 1; }
       - name: Expansion-attribution demo (ranking by introduced precision; distractor-heavy, displacement, idle-strategy cases)
         run: PYTHONPATH=src python -m agenteval_bench.expansion_attribution_demo

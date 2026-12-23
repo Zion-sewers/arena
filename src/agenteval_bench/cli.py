@@ -5499,27 +5499,41 @@ def cmd_comparison_ledger(args: list[str]) -> int:
         Verdict,
         case_from_json,
         evaluate_claim,
+        plan_from_json,
         render_summary,
     )
 
     args, case_path = _flag(args, "--case")
     args, out = _flag(args, "--out")
     args, expect_digest = _flag(args, "--expect-digest")
+    args, plan_only = _has(args, "--plan-only")
     args, as_json = _has(args, "--json")
     if args or not case_path:
         print(
             "Error: comparison-ledger takes --case <file.json> "
-            "[--expect-digest <sha256>] [--json] [--out report.json]",
+            "[--plan-only] [--expect-digest <sha256>] [--json] "
+            "[--out report.json]",
             file=sys.stderr,
         )
         return 2
     try:
         with open(case_path, encoding="utf-8") as f:
-            case = case_from_json(f.read())
+            text = f.read()
+        if plan_only:
+            # Phase one: seal the declared plan and print the digest
+            # to pin before evaluating anything.
+            plan = plan_from_json(text)
+            print(f"campaign_id: {plan.campaign_id}")
+            print(f"comparison_count: {plan.comparison_count}")
+            print(f"plan_digest: {plan.digest}")
+            print("pin this digest out of band; claims require it via "
+                  "--expect-digest")
+            return 0
+        case = case_from_json(text)
         report = evaluate_claim(
             case.ledger,
             case.claimed_entry_id,
-            expected_digest=expect_digest or case.expected_digest,
+            expected_digest=expect_digest,
         )
     except (OSError, ComparisonLedgerError) as e:
         print(f"Error: cannot run comparison-ledger case: {e}", file=sys.stderr)
@@ -6017,12 +6031,15 @@ def main() -> None:
         print("                                 aggregation gate, duplicate")
         print("                                 injection invariance)")
         print("       agenteval-bench comparison-ledger --case <file.json>")
+        print("                                [--plan-only]")
+        print("                                [--expect-digest <sha256>]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
-        print("                                 2 bad input; sealed comparison")
-        print("                                 ledger, best-of-K claim gated on")
-        print("                                 multiplicity-adjusted p, K beside")
-        print("                                 the headline delta)")
+        print("                                 2 bad input; --plan-only seals")
+        print("                                 the plan and prints the digest")
+        print("                                 to pin before evaluating; a")
+        print("                                 claim crowns only pinned,")
+        print("                                 Bonferroni-gated over planned K)")
         print("       agenteval-bench expansion-attribution --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")

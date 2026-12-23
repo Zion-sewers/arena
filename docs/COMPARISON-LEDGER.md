@@ -20,6 +20,9 @@ registered before anything is evaluated. `seal()` freezes the
 planned set, K, and alpha; the plan digest (order-insensitive
 SHA-256 over campaign, alpha, and planned identities) is the
 commitment to pin at campaign start, in a commit or run manifest.
+The CLI does phase one: `comparison-ledger --case plan.json
+--plan-only` seals the declared plan and prints the digest to pin
+before evaluating anything.
 Only then does `record()` accept results, by planned entry_id.
 Registering after the seal, recording before it, recording an
 unplanned entry, and recording twice are all refused. A planned
@@ -52,10 +55,17 @@ stricter. The issue allows either; this gate chooses Bonferroni.
   result (`missing_result`), claiming a non-best entry (`not_best`),
   and a tie for best (`tie_for_best`). An empty ledger is UNKNOWN,
   never a vacuous pass.
-- `expected_digest` pins the campaign-start plan. A rebuilt ledger
-  with shrunken K, changed alpha, or swapped identities fails as
-  `digest_mismatch` instead of crowning. The CLI takes
-  `--expect-digest`, and a case file may carry `expected_digest`.
+- The digest pin is required, and it is out-of-band only. Without
+  `expected_digest` a claim fails as `unpinned_plan`; a rebuilt
+  ledger with shrunken K, changed alpha, or swapped identities
+  fails as `digest_mismatch`. The CLI takes `--expect-digest`; a
+  case file carrying its own pin is refused, because a pin stored
+  beside the plan it pins is self-attestation.
+- Every planned comparison must report. A claim while planned
+  entries lack results fails as `incomplete_results`: best among
+  the recorded subset is not best of the planned campaign. The
+  headline always reads best recorded among R recorded of K planned
+  at the declared alpha, and alpha above 0.5 is refused.
 - The report prints K beside the headline delta always, crowned or
   refused, names the uncorrected best with raw and adjusted
   p-values, states the delta that would have been required to pass,
@@ -91,8 +101,8 @@ decision, not the estimate.
 
 ```
 PYTHONPATH=src python -m agenteval_bench.comparison_ledger_demo
-agenteval-bench comparison-ledger --case examples/comparison-ledger-case.json
-agenteval-bench comparison-ledger --case examples/comparison-ledger-refused-case.json
+agenteval-bench comparison-ledger --case examples/comparison-ledger-case.json --expect-digest 17114625aac0e064affda1a19caed36b8a94e3460d50d6f75e6773e2ff7eeaa7
+agenteval-bench comparison-ledger --case examples/comparison-ledger-refused-case.json --expect-digest 15ca3c4412e62fe5d7289ef6666fc144318d5eeafd9fc61067c2413ae66b3018
 ```
 
 Exit 0 PASS (winner crowned), 1 FAIL or UNKNOWN, 2 bad input. The

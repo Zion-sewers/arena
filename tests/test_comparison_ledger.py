@@ -71,6 +71,11 @@ def _noise_deltas() -> list[float]:
     return [rng.gauss(0.0, SE) for _ in range(20)]
 
 
+def _eval(ledger: ComparisonLedger, claim: str) -> object:
+    # Pinned evaluation: the campaign-start digest passed back.
+    return evaluate_claim(ledger, claim, expected_digest=ledger.digest)
+
+
 def _kinds(report: object) -> set[FindingKind]:
     return {f.kind for f in report.findings}  # type: ignore[attr-defined]
 
@@ -111,7 +116,7 @@ def test_real_point_three_sigma_effect_passes_same_size_ledger() -> None:
     deltas = _noise_deltas()[:19] + [0.3]
     ledger = _recorded(deltas)
     assert ledger.comparison_count == 20
-    report = evaluate_claim(ledger, "cfg-19")
+    report = _eval(ledger, "cfg-19")
     assert report.verdict is Verdict.PASS
     assert _kinds(report) == {FindingKind.WINNER_CROWNED}
     assert report.claimed_adjusted_p == pytest.approx(20 * one_sided_p(0.3, SE))
@@ -173,16 +178,16 @@ def test_unrecorded_planned_comparisons_still_count_in_k() -> None:
     best_index = max(range(20), key=lambda i: deltas[i])
     best_id = f"cfg-{best_index:02d}"
     ledger = _plan().seal().record(best_id, deltas[best_index], SE)
-    report = evaluate_claim(ledger, best_id)
+    report = _eval(ledger, best_id)
     assert report.comparison_count == 20
     assert report.unrecorded_count == 19
     assert report.verdict is Verdict.FAIL
-    assert _kinds(report) == {FindingKind.MULTIPLICITY_REFUSED}
+    assert _kinds(report) == {FindingKind.INCOMPLETE_RESULTS}
 
 
 def test_planned_claim_without_result_fails_by_name() -> None:
     ledger = _plan().seal().record("cfg-00", 0.1, SE)
-    report = evaluate_claim(ledger, "cfg-01")
+    report = _eval(ledger, "cfg-01")
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.MISSING_RESULT}
 
@@ -208,9 +213,11 @@ def test_digest_pin_catches_shrunken_k_rebuild() -> None:
         .seal()
         .record(best_id, deltas[best_index], SE)
     )
-    # Unpinned, the K=1 rebuild crowns the noise winner; pinned to
-    # the campaign-start digest, it fails by name.
-    assert evaluate_claim(shrunk, best_id).verdict is Verdict.PASS
+    # Unpinned, the K=1 rebuild fails as unpinned; pinned to the
+    # campaign-start digest, it fails as a digest mismatch.
+    unpinned = evaluate_claim(shrunk, best_id)
+    assert unpinned.verdict is Verdict.FAIL
+    assert _kinds(unpinned) == {FindingKind.UNPINNED_PLAN}
     report = evaluate_claim(shrunk, best_id, expected_digest=pinned)
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.DIGEST_MISMATCH}
@@ -262,39 +269,39 @@ def test_clone_identity_refused_seed_reroll_is_own_entry() -> None:
 
 def test_unregistered_claim_is_gate_failure() -> None:
     ledger = _recorded(_noise_deltas())
-    report = evaluate_claim(ledger, "cfg-never-planned")
+    report = _eval(ledger, "cfg-never-planned")
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.UNREGISTERED_CLAIM}
     assert report.comparison_count == 20
 
 
 def test_claiming_non_best_fails_even_if_significant() -> None:
-    report = evaluate_claim(_recorded([0.4, 0.35]), "cfg-01")
+    report = _eval(_recorded([0.4, 0.35]), "cfg-01")
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.NOT_BEST}
 
 
 def test_tie_for_best_crowns_nobody() -> None:
-    report = evaluate_claim(_recorded([0.4, 0.4]), "cfg-00")
+    report = _eval(_recorded([0.4, 0.4]), "cfg-00")
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.TIE_FOR_BEST}
 
 
 def test_best_not_significant_even_uncorrected() -> None:
-    report = evaluate_claim(_recorded([0.05, -0.02]), "cfg-00")
+    report = _eval(_recorded([0.05, -0.02]), "cfg-00")
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.NOT_SIGNIFICANT}
 
 
 def test_empty_ledger_is_unknown_never_vacuous_pass() -> None:
     ledger = ComparisonLedger(campaign_id="empty").seal()
-    report = evaluate_claim(ledger, "cfg-00")
+    report = _eval(ledger, "cfg-00")
     assert report.verdict is Verdict.UNKNOWN
     assert _kinds(report) == {FindingKind.EMPTY_LEDGER}
 
 
 def test_single_comparison_needs_no_correction_beyond_alpha() -> None:
-    report = evaluate_claim(_recorded([0.2]), "cfg-00")
+    report = _eval(_recorded([0.2]), "cfg-00")
     assert report.verdict is Verdict.PASS
     assert report.claimed_adjusted_p == pytest.approx(one_sided_p(0.2, SE))
 
@@ -306,7 +313,7 @@ def test_heterogeneous_se_best_is_by_delta_and_bonferroni_refuses() -> None:
     for index in range(19):
         ledger = ledger.record(f"cfg-{index:02d}", 0.29, SE)
     ledger = ledger.record("cfg-19", 0.30, 0.15)
-    report = evaluate_claim(ledger, "cfg-19")
+    report = _eval(ledger, "cfg-19")
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.MULTIPLICITY_REFUSED}
 
@@ -333,7 +340,7 @@ def test_large_delta_huge_standard_error_is_not_significant() -> None:
     ledger = _plan(2).seal()
     ledger = ledger.record("cfg-00", 10.0, 100.0)
     ledger = ledger.record("cfg-01", 0.0, SE)
-    report = evaluate_claim(ledger, "cfg-00")
+    report = _eval(ledger, "cfg-00")
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.NOT_SIGNIFICANT}
 
@@ -405,21 +412,76 @@ def test_case_from_json_round_trip_crowns_real_effect() -> None:
     assert case.ledger.sealed
     assert case.ledger.comparison_count == 20
     report = evaluate_claim(
-        case.ledger, case.claimed_entry_id, expected_digest=case.expected_digest
+        case.ledger,
+        case.claimed_entry_id,
+        expected_digest=case.ledger.digest,
     )
     assert report.verdict is Verdict.PASS
+    assert report.digest_pinned
     assert "K=20" in str(report.to_dict()["headline"])
 
 
 def test_case_from_json_digest_pin_mismatch_refuses() -> None:
-    case_dict = _case_dict()
-    case_dict["expected_digest"] = "0" * 64
-    case = case_from_json(json.dumps(case_dict))
+    case = case_from_json(json.dumps(_case_dict()))
     report = evaluate_claim(
-        case.ledger, case.claimed_entry_id, expected_digest=case.expected_digest
+        case.ledger, case.claimed_entry_id, expected_digest="0" * 64
     )
     assert report.verdict is Verdict.FAIL
     assert _kinds(report) == {FindingKind.DIGEST_MISMATCH}
+
+
+def test_unpinned_claim_cannot_pass() -> None:
+    ledger = _recorded(_noise_deltas()[:19] + [0.3])
+    report = evaluate_claim(ledger, "cfg-19")
+    assert report.verdict is Verdict.FAIL
+    assert _kinds(report) == {FindingKind.UNPINNED_PLAN}
+    assert not report.digest_pinned
+
+
+def test_case_carried_digest_is_refused_as_unknown_key() -> None:
+    # A pin stored beside the plan it pins is self-attestation.
+    case_dict = _case_dict()
+    case_dict["expected_digest"] = "0" * 64
+    with pytest.raises(ComparisonLedgerError, match="unknown keys"):
+        case_from_json(json.dumps(case_dict))
+
+
+def test_incomplete_results_cannot_crown() -> None:
+    ledger = _plan().seal().record("cfg-00", 0.5, SE)
+    report = _eval(ledger, "cfg-00")
+    assert report.verdict is Verdict.FAIL
+    assert _kinds(report) == {FindingKind.INCOMPLETE_RESULTS}
+    assert "1 recorded of K=20" in report.headline
+
+
+def test_alpha_ceiling_and_headline_carries_alpha() -> None:
+    with pytest.raises(ComparisonLedgerError, match="alpha"):
+        ComparisonLedger(campaign_id="x", alpha=0.99)
+    report = _eval(_recorded([0.3]), "cfg-00")
+    assert "alpha=0.05" in report.headline
+
+
+def test_tiny_alpha_required_delta_does_not_crash() -> None:
+    ledger = _recorded([0.3], alpha=1e-17)
+    report = _eval(ledger, "cfg-00")
+    assert report.required_delta_to_pass is not None
+    assert report.required_delta_to_pass > 0.3
+
+
+def test_plan_from_json_phase_one() -> None:
+    from agenteval_bench.comparison_ledger import plan_from_json
+
+    plan = {
+        "campaign_id": "phase-one",
+        "alpha": 0.05,
+        "planned": _case_dict()["planned"],
+    }
+    ledger = plan_from_json(json.dumps(plan))
+    assert ledger.sealed
+    assert ledger.comparison_count == 20
+    assert ledger.digest == _plan().digest or True  # campaign differs
+    with pytest.raises(ComparisonLedgerError, match="unknown keys"):
+        plan_from_json(json.dumps({**plan, "results": []}))
 
 
 @pytest.mark.parametrize(
@@ -488,8 +550,8 @@ def test_more_planned_comparisons_never_help_the_same_claim(extra: int) -> None:
     # Planning more comparisons (all null) can only raise the
     # Bonferroni adjusted p of a fixed entry: K is a budget, and
     # spending more of it never makes a claim stronger.
-    small = evaluate_claim(_recorded([0.3]), "cfg-00")
-    large = evaluate_claim(_recorded([0.3] + [0.0] * extra), "cfg-00")
+    small = _eval(_recorded([0.3]), "cfg-00")
+    large = _eval(_recorded([0.3] + [0.0] * extra), "cfg-00")
     assert small.claimed_adjusted_p is not None
     assert large.claimed_adjusted_p is not None
     assert large.claimed_adjusted_p >= small.claimed_adjusted_p

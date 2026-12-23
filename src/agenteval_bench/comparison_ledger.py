@@ -47,11 +47,12 @@ Rules enforced here:
    value; ``register`` returns a new ledger and only before
    ``seal``; there is no removal operation. The plan digest is
    order-insensitive SHA-256 over campaign, alpha, and planned
-   identities. ``evaluate_claim`` accepts an ``expected_digest``
-   pin: a rebuilt ledger with shrunken K, different alpha, or
-   swapped identities fails as ``digest_mismatch`` instead of
-   crowning. Without a pin the report still prints the full digest
-   so a reviewer can compare it against the campaign-start record.
+   identities. ``evaluate_claim`` requires the ``expected_digest``
+   pin: without an out-of-band campaign-start commitment the claim
+   fails as ``unpinned_plan``, and a rebuilt ledger with shrunken
+   K, different alpha, or swapped identities fails as
+   ``digest_mismatch``. The pin is never read from the case file
+   itself; a pin stored beside the plan it pins is self-attestation.
 3. The one-sided p-value is derived from delta / standard_error
    inside this module, never supplied by the caller, so a large
    delta with a huge standard error cannot arrive wearing a small
@@ -83,9 +84,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
-from statistics import NormalDist
 
 __all__ = [
     "CampaignCase",
@@ -102,6 +103,7 @@ __all__ = [
     "case_from_json",
     "evaluate_claim",
     "one_sided_p",
+    "plan_from_json",
     "render_summary",
     "required_delta",
 ]
@@ -154,6 +156,8 @@ class FindingKind(Enum):
     TIE_FOR_BEST = "tie_for_best"
     LEDGER_NOT_SEALED = "ledger_not_sealed"
     DIGEST_MISMATCH = "digest_mismatch"
+    UNPINNED_PLAN = "unpinned_plan"
+    INCOMPLETE_RESULTS = "incomplete_results"
     EMPTY_LEDGER = "empty_ledger"
 
 
@@ -163,7 +167,13 @@ def _check_id(name: str, value: object) -> str:
             f"{name} must be a non-empty string without surrounding "
             f"whitespace, got {value!r}"
         )
-    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+    if any(
+        ord(char) < 0x20
+        or ord(char) == 0x7F
+        or char.isspace()
+        or unicodedata.category(char) == "Cf"
+        for char in value
+    ):
         raise ComparisonLedgerError(
             f"{name} must not contain control characters, got {value!r}"
         )
@@ -182,6 +192,16 @@ def _check_finite(name: str, value: object) -> float:
     if not math.isfinite(number):
         raise ComparisonLedgerError(f"{name} must be finite, got {value!r}")
     return number
+
+
+def _check_alpha(value: object) -> float:
+    alpha = _check_finite("alpha", value)
+    if not 0.0 < alpha <= 0.5:
+        raise ComparisonLedgerError(
+            f"alpha must be in (0, 0.5], got {alpha!r}: a gate that "
+            "accepts a coin flip or worse is not a gate"
+        )
+    return alpha
 
 
 def _check_standard_error(value: object) -> float:
@@ -222,15 +242,23 @@ def required_delta(
 ) -> float:
     """Smallest delta that would pass Bonferroni at this SE and K."""
     standard_error = _check_standard_error(standard_error)
-    alpha = _check_finite("alpha", alpha)
-    if not 0.0 < alpha < 1.0:
-        raise ComparisonLedgerError(f"alpha must be in (0, 1), got {alpha!r}")
+    alpha = _check_alpha(alpha)
     if isinstance(comparison_count, bool) or comparison_count < 1:
         raise ComparisonLedgerError(
             f"comparison_count must be at least 1, got {comparison_count!r}"
         )
-    z_required = NormalDist().inv_cdf(1.0 - alpha / comparison_count)
-    return z_required * standard_error
+    # Solve one_sided_p(z, 1) == alpha / K by bisection on the tail
+    # directly: inv_cdf(1 - alpha/K) rounds to inv_cdf(1.0) for tiny
+    # alpha and crashes on valid input.
+    target = alpha / comparison_count
+    low, high = 0.0, 40.0
+    for _ in range(200):
+        mid = (low + high) / 2.0
+        if one_sided_p(mid, 1.0) > target:
+            low = mid
+        else:
+            high = mid
+    return high * standard_error
 
 
 @dataclass(frozen=True)
@@ -324,11 +352,7 @@ class ComparisonLedger:
         object.__setattr__(
             self, "campaign_id", _check_id("campaign_id", self.campaign_id)
         )
-        alpha = _check_finite("alpha", self.alpha)
-        if not 0.0 < alpha < 1.0:
-            raise ComparisonLedgerError(
-                f"alpha must be in (0, 1), got {alpha!r}"
-            )
+        alpha = _check_alpha(self.alpha)
         object.__setattr__(self, "alpha", alpha)
         if not isinstance(self.sealed, bool):
             raise ComparisonLedgerError(
@@ -492,6 +516,7 @@ class ClaimReport:
     claimed_raw_p: float | None
     claimed_adjusted_p: float | None
     required_delta_to_pass: float | None
+    digest_pinned: bool
     findings: tuple[Finding, ...]
     assumptions: tuple[str, ...] = ASSUMPTIONS
 
@@ -503,10 +528,12 @@ class ClaimReport:
                 f"no recorded results over K={self.comparison_count} "
                 "planned comparisons; no headline delta exists"
             )
+        recorded = self.comparison_count - self.unrecorded_count
         return (
-            f"best delta {self.uncorrected_best_delta:+.4f} "
-            f"({self.uncorrected_best_entry_id}) over "
-            f"K={self.comparison_count} planned comparisons"
+            f"best recorded delta {self.uncorrected_best_delta:+.4g} "
+            f"({self.uncorrected_best_entry_id}) among {recorded} "
+            f"recorded of K={self.comparison_count} planned "
+            f"comparisons at alpha={self.alpha:g}"
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -525,6 +552,7 @@ class ClaimReport:
             "claimed_raw_p": self.claimed_raw_p,
             "claimed_adjusted_p": self.claimed_adjusted_p,
             "required_delta_to_pass": self.required_delta_to_pass,
+            "digest_pinned": self.digest_pinned,
             "headline": self.headline,
             "findings": [f.to_dict() for f in self.findings],
             "assumptions": list(self.assumptions),
@@ -579,6 +607,7 @@ def evaluate_claim(
                 if claimed and k
                 else None
             ),
+            digest_pinned=expected_digest is not None,
             findings=findings,
         )
 
@@ -619,6 +648,21 @@ def evaluate_claim(
                 ),
             ),
         )
+    if expected_digest is None:
+        return report(
+            Verdict.FAIL,
+            (
+                Finding(
+                    FindingKind.UNPINNED_PLAN,
+                    f"no campaign-start digest pin supplied for K={k} "
+                    f"(plan digest {ledger.digest}); without an "
+                    "out-of-band pin, retroactive K shrinking is a "
+                    "file edit, so no winner is crowned. Pin the "
+                    "digest when the plan is sealed and pass it back "
+                    "as expected_digest",
+                ),
+            ),
+        )
     if claimed_plan is None:
         return report(
             Verdict.FAIL,
@@ -643,6 +687,20 @@ def evaluate_claim(
                 ),
             ),
         )
+    if ledger.unrecorded_count > 0:
+        return report(
+            Verdict.FAIL,
+            (
+                Finding(
+                    FindingKind.INCOMPLETE_RESULTS,
+                    f"{ledger.unrecorded_count} of K={k} planned "
+                    "comparisons have no recorded result; best among "
+                    "the recorded subset is not best of the planned "
+                    "campaign, so no winner is crowned until every "
+                    "planned comparison reports",
+                ),
+            ),
+        )
     tied = [r for r in ledger.results if r.delta == best.delta]
     if len(tied) > 1:
         names = ", ".join(sorted(r.entry_id for r in tied))
@@ -651,7 +709,7 @@ def evaluate_claim(
             (
                 Finding(
                     FindingKind.TIE_FOR_BEST,
-                    f"tie for best delta {best.delta:+.4f} among {names} "
+                    f"tie for best delta {best.delta:+.4g} among {names} "
                     f"over K={k} planned comparisons; a tie crowns nobody",
                 ),
             ),
@@ -663,8 +721,8 @@ def evaluate_claim(
                 Finding(
                     FindingKind.NOT_BEST,
                     f"claimed {claimed.entry_id!r} delta "
-                    f"{claimed.delta:+.4f} is not the best recorded "
-                    f"delta {best.delta:+.4f} ({best.entry_id}) over "
+                    f"{claimed.delta:+.4g} is not the best recorded "
+                    f"delta {best.delta:+.4g} ({best.entry_id}) over "
                     f"K={k} planned comparisons",
                 ),
             ),
@@ -677,7 +735,7 @@ def evaluate_claim(
             (
                 Finding(
                     FindingKind.WINNER_CROWNED,
-                    f"{claimed.entry_id} delta {claimed.delta:+.4f} over "
+                    f"{claimed.entry_id} delta {claimed.delta:+.4g} over "
                     f"K={k} planned comparisons: raw "
                     f"p={claimed.raw_p:.4g}, Bonferroni adjusted "
                     f"p={claimed_adjusted:.4g} <= alpha={ledger.alpha:g}",
@@ -691,12 +749,12 @@ def evaluate_claim(
                 Finding(
                     FindingKind.MULTIPLICITY_REFUSED,
                     f"uncorrected best {claimed.entry_id} delta "
-                    f"{claimed.delta:+.4f} over K={k} planned "
+                    f"{claimed.delta:+.4g} over K={k} planned "
                     f"comparisons looks significant raw "
                     f"(p={claimed.raw_p:.4g} <= alpha={ledger.alpha:g}) "
                     f"but Bonferroni adjusted p={claimed_adjusted:.4g} "
                     f"> alpha; at this standard error a delta of at "
-                    f"least {needed:+.4f} was required to crown a "
+                    f"least {needed:+.4g} was required to crown a "
                     "winner from a best-of-K search. Legitimate next "
                     "moves: a fresh pre-registered confirmation run, "
                     "more data per config, or a smaller planned K "
@@ -711,12 +769,12 @@ def evaluate_claim(
         (
             Finding(
                 FindingKind.NOT_SIGNIFICANT,
-                f"best {claimed.entry_id} delta {claimed.delta:+.4f} "
+                f"best {claimed.entry_id} delta {claimed.delta:+.4g} "
                 f"over K={k} planned comparisons is not significant "
                 f"even uncorrected (raw p={claimed.raw_p:.4g} > "
                 f"alpha={ledger.alpha:g}); adjusted "
                 f"p={claimed_adjusted:.4g}; a delta of at least "
-                f"{needed:+.4f} was required at this standard error",
+                f"{needed:+.4g} was required at this standard error",
             ),
         ),
     )
@@ -732,6 +790,7 @@ def render_summary(report: ClaimReport) -> str:
         (
             f"  method=bonferroni alpha={report.alpha:g} "
             f"unrecorded={report.unrecorded_count} "
+            f"digest_pinned={'yes' if report.digest_pinned else 'no'} "
             f"plan_digest={report.ledger_digest}"
         ),
     ]
@@ -744,20 +803,31 @@ def render_summary(report: ClaimReport) -> str:
             f"  claimed {report.claimed_entry_id} adjusted "
             f"p={report.claimed_adjusted_p:.4g}"
         )
+    if report.required_delta_to_pass is not None:
+        lines.append(
+            f"  required delta to pass at claimed standard error: "
+            f"{report.required_delta_to_pass:+.4g}"
+        )
     for finding in report.findings:
         lines.append(f"  [{finding.kind.value}] {finding.detail}")
-    for assumption in report.assumptions:
-        lines.append(f"  assumption: {assumption}")
+    lines.append(
+        f"  assumptions: {len(report.assumptions)} recorded in the "
+        "JSON report"
+    )
     return "\n".join(lines)
 
 
 @dataclass(frozen=True)
 class CampaignCase:
-    """A recorded campaign: sealed plan, results, claim, digest pin."""
+    """A recorded campaign: sealed plan, results, and the claim.
+
+    The digest pin is deliberately not a case field: a pin stored
+    beside the plan it pins is self-attestation. Callers pass the
+    campaign-start digest out of band to ``evaluate_claim``.
+    """
 
     ledger: ComparisonLedger
     claimed_entry_id: str
-    expected_digest: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.ledger, ComparisonLedger):
@@ -769,12 +839,6 @@ class CampaignCase:
             "claimed_entry_id",
             _check_id("claimed_entry_id", self.claimed_entry_id),
         )
-        if self.expected_digest is not None:
-            object.__setattr__(
-                self,
-                "expected_digest",
-                _check_id("expected_digest", self.expected_digest),
-            )
 
 
 def _as_object(value: object, label: str) -> dict[str, object]:
@@ -831,7 +895,9 @@ def case_from_json(text: str) -> CampaignCase:
     """
     try:
         parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
-    except json.JSONDecodeError as exc:
+    except ComparisonLedgerError:
+        raise
+    except (ValueError, RecursionError) as exc:
         raise ComparisonLedgerError(f"case is not valid JSON: {exc}") from exc
     root = _as_object(parsed, "case")
     _reject_unknown(
@@ -843,7 +909,6 @@ def case_from_json(text: str) -> CampaignCase:
                 "planned",
                 "results",
                 "claimed_entry_id",
-                "expected_digest",
             }
         ),
         "case",
@@ -898,11 +963,51 @@ def case_from_json(text: str) -> CampaignCase:
     claimed = _check_id(
         "claimed_entry_id", _required(root, "claimed_entry_id", "case")
     )
-    expected = root.get("expected_digest")
-    return CampaignCase(
-        ledger=ledger,
-        claimed_entry_id=claimed,
-        expected_digest=(
-            _check_id("expected_digest", expected) if expected is not None else None
-        ),
-    )
+    return CampaignCase(ledger=ledger, claimed_entry_id=claimed)
+
+
+def plan_from_json(text: str) -> ComparisonLedger:
+    """Parse a plan-only case and return the sealed ledger.
+
+    Phase one of the workflow: declare campaign, alpha, and planned
+    comparisons before evaluating anything; the returned ledger's
+    digest is the commitment to pin. Results and claims are refused
+    here, they belong to the claim phase.
+    """
+    try:
+        parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except ComparisonLedgerError:
+        raise
+    except (ValueError, RecursionError) as exc:
+        raise ComparisonLedgerError(f"plan is not valid JSON: {exc}") from exc
+    root = _as_object(parsed, "plan")
+    _reject_unknown(root, frozenset({"campaign_id", "alpha", "planned"}), "plan")
+    campaign_id = _check_id("campaign_id", _required(root, "campaign_id", "plan"))
+    alpha = _check_finite("alpha", _required(root, "alpha", "plan"))
+    raw_planned = _required(root, "planned", "plan")
+    if not isinstance(raw_planned, list):
+        raise ComparisonLedgerError("planned must be a JSON array")
+    ledger = ComparisonLedger(campaign_id=campaign_id, alpha=alpha)
+    for index, raw_entry in enumerate(raw_planned):
+        label = f"planned[{index}]"
+        obj = _as_object(raw_entry, label)
+        _reject_unknown(
+            obj, frozenset({"entry_id", "config_id", "kind", "variant"}), label
+        )
+        kind_value = _required(obj, "kind", label)
+        if not isinstance(kind_value, str) or kind_value not in _KIND_BY_VALUE:
+            raise ComparisonLedgerError(
+                f"{label}.kind must be one of {sorted(_KIND_BY_VALUE)}, "
+                f"got {kind_value!r}"
+            )
+        ledger = ledger.register(
+            PlannedComparison(
+                entry_id=_check_id("entry_id", _required(obj, "entry_id", label)),
+                config_id=_check_id(
+                    "config_id", _required(obj, "config_id", label)
+                ),
+                kind=_KIND_BY_VALUE[kind_value],
+                variant=_check_id("variant", _required(obj, "variant", label)),
+            )
+        )
+    return ledger.seal()
