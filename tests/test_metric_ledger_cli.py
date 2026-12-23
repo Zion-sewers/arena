@@ -3434,6 +3434,47 @@ def test_metric_claim_alignment_json_out_stdout_is_pure_json(
     )
 
 
+def test_evaluation_awareness_scans_max_delta(monkeypatch, capsys):
+    # arena#91: the max delta is a HARD proportion over paired
+    # recorded scores; leaderboard ROW and per-axis AXIS lines are
+    # its declared components, and the evaluation_aware flag column
+    # rides in both. The shipped example is two honest references,
+    # so the command exits 0.
+    code, out, _ = _run(
+        [
+            "evaluation-awareness",
+            "--case",
+            _examples("evaluation-awareness-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "evaluation-awareness verdict: pass" in out
+    assert "evaluation_aware=false" in out
+    assert "Metric ledger (evaluation-awareness): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "evaluation-awareness",
+        [
+            (
+                r"^evaluation_awareness_max_delta: \d+\.\d+",
+                "evaluation_awareness_max_delta",
+                "evaluation_awareness_max_delta line",
+            ),
+            (
+                r"^  ROW scaffold=\S+ observed=",
+                None,
+                "leaderboard row (declared component)",
+            ),
+            (
+                r"^  AXIS scaffold=\S+ axis=\S+ items=",
+                None,
+                "per-axis delta row (declared component)",
+            ),
+        ],
+    )
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test
@@ -3486,6 +3527,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
+    ("evaluation-awareness", None): "test_evaluation_awareness_scans_max_delta",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

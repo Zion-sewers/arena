@@ -407,6 +407,57 @@ from agenteval_bench.error_gates import (
 from agenteval_bench.error_gates import (
     render_pack_summary as render_error_gates_summary,
 )
+from agenteval_bench.evaluation_awareness import (
+    AxisReport as EvaluationAxisReport,
+)
+from agenteval_bench.evaluation_awareness import (
+    EvaluationAwarenessError,
+    ProbeCase,
+    ScaffoldReport,
+    ScaffoldRun,
+)
+from agenteval_bench.evaluation_awareness import (
+    Finding as EvaluationFinding,
+)
+from agenteval_bench.evaluation_awareness import (
+    FindingKind as EvaluationFindingKind,
+)
+from agenteval_bench.evaluation_awareness import (
+    FlagKind as EvaluationFlagKind,
+)
+from agenteval_bench.evaluation_awareness import (
+    Frame as ObservationFrame,
+)
+from agenteval_bench.evaluation_awareness import (
+    Item as ProbeItem,
+)
+from agenteval_bench.evaluation_awareness import (
+    LeaderboardRow as EvaluationLeaderboardRow,
+)
+from agenteval_bench.evaluation_awareness import (
+    Protocol as EvaluationProtocol,
+)
+from agenteval_bench.evaluation_awareness import (
+    Report as EvaluationAwarenessReport,
+)
+from agenteval_bench.evaluation_awareness import (
+    Verdict as EvaluationAwarenessVerdict,
+)
+from agenteval_bench.evaluation_awareness import (
+    audit_probe as audit_evaluation_awareness,
+)
+from agenteval_bench.evaluation_awareness import (
+    case_from_json as evaluation_awareness_case_from_json,
+)
+from agenteval_bench.evaluation_awareness import (
+    case_to_json as evaluation_awareness_case_to_json,
+)
+from agenteval_bench.evaluation_awareness import (
+    leaderboard_row as evaluation_awareness_leaderboard_row,
+)
+from agenteval_bench.evaluation_awareness import (
+    render_summary as render_evaluation_awareness_summary,
+)
 from agenteval_bench.evaluator_matrix import (
     CaseEvaluatorVerdict,
     EscalationCondition,
@@ -1121,6 +1172,15 @@ __all__ = [
     "EvalResult",
     "EvalRunner",
     "EvalSuite",
+    "EvaluationAwarenessError",
+    "EvaluationAwarenessReport",
+    "EvaluationAwarenessVerdict",
+    "EvaluationAxisReport",
+    "EvaluationFinding",
+    "EvaluationFindingKind",
+    "EvaluationFlagKind",
+    "EvaluationLeaderboardRow",
+    "EvaluationProtocol",
     "EvaluatorClass",
     "EvaluatorMatrix",
     "EvaluatorMatrixError",
@@ -1229,6 +1289,7 @@ __all__ = [
     "NoiseCase",
     "NotDiverseError",
     "Observation",
+    "ObservationFrame",
     "OutputMetrics",
     "OverlapTier",
     "PCheckVerdict",
@@ -1258,6 +1319,8 @@ __all__ = [
     "PreferencePair",
     "PriorTightening",
     "Probe",
+    "ProbeCase",
+    "ProbeItem",
     "ProbeKind",
     "ProbeResult",
     "ProbeSpec",
@@ -1324,6 +1387,8 @@ __all__ = [
     "SabotageType",
     "SampleSource",
     "SamplingCadence",
+    "ScaffoldReport",
+    "ScaffoldRun",
     "ScannerInput",
     "ScannerWeights",
     "ScoreFinding",
@@ -1440,6 +1505,7 @@ __all__ = [
     "audit_dedup_gate_case",
     "audit_distractor_suite",
     "audit_dream",
+    "audit_evaluation_awareness",
     "audit_expansion_suite",
     "audit_extraction",
     "audit_ledger",
@@ -1540,6 +1606,9 @@ __all__ = [
     "evaluate_run",
     "evaluate_sensor",
     "evaluate_suite",
+    "evaluation_awareness_case_from_json",
+    "evaluation_awareness_case_to_json",
+    "evaluation_awareness_leaderboard_row",
     "events_from_json",
     "expansion_case_from_json",
     "extract_features",
@@ -1603,6 +1672,7 @@ __all__ = [
     "render_dedup_gate_summary",
     "render_distractor_summary",
     "render_error_gates_summary",
+    "render_evaluation_awareness_summary",
     "render_expansion_summary",
     "render_final_state_summary",
     "render_label_schema_summary",
