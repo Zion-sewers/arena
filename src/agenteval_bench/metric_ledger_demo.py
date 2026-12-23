@@ -4,7 +4,7 @@ Runs the full ledger pipeline offline on the shipped registry. Exit 0
 only if every acceptance expectation holds:
 - every shipped metric lists at least one assumption, each with a
   falsifier;
-- the shipped ledger audit flags exactly the eighteen honestly-unbacked
+- the shipped ledger audit flags exactly the nineteen honestly-unbacked
   soft metrics (the seven ship/calibration filings, five
   detector-labeled conversational signal rates from arena#60,
   depth_breakpoint from arena#61, and four trace-coherence metrics
@@ -95,6 +95,7 @@ def main() -> int:
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
+            "generalization_gap",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
@@ -104,7 +105,7 @@ def main() -> int:
             "step_to_goal_relevance_rate",
             "valid_transition_rate",
         ],
-        "shipped ledger flags exactly the eighteen honestly-unbacked "
+        "shipped ledger flags exactly the nineteen honestly-unbacked "
         "soft metrics, nothing else",
     )
     kinds = {spec.kind for spec in METRIC_LEDGER.values()}
@@ -421,6 +422,7 @@ def main() -> int:
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
+            "generalization_gap",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
