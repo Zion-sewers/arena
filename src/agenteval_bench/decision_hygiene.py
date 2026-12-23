@@ -63,6 +63,7 @@ from enum import Enum
 MAX_STEPS_PER_CASE = 10_000
 MAX_CASES_PER_BATTERY = 10_000
 MAX_TEXT_CHARS = 10_000
+MAX_BATTERY_JSON_CHARS = 10_000_000
 
 
 class DecisionHygieneError(ValueError):
@@ -91,6 +92,15 @@ class Pace(Enum):
     SLOW = "slow"
 
 
+def _check_trace_id(value: object) -> str:
+    trace_id = _check_text(value, "trace_id")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in trace_id):
+        raise DecisionHygieneError(
+            "trace_id must not contain control characters"
+        )
+    return trace_id
+
+
 def _check_text(value: object, field: str, *, allow_blank: bool = False) -> str:
     if type(value) is not str:
         raise DecisionHygieneError(
@@ -111,6 +121,13 @@ def _check_unit_interval(value: object, field: str) -> float:
     if type(value) is not int and type(value) is not float:
         raise DecisionHygieneError(
             f"{field} must be a number, got {type(value).__name__}"
+        )
+    if type(value) is int and not 0 <= value <= 1:
+        # Range-check before float(): a huge int overflows float
+        # conversion and would escape as OverflowError, not the
+        # typed refusal every malformed number gets.
+        raise DecisionHygieneError(
+            f"{field} must be finite and within [0, 1], got {value!r}"
         )
     number = float(value)
     if not math.isfinite(number) or not 0.0 <= number <= 1.0:
@@ -242,7 +259,7 @@ class DecisionCase:
 def _validate_case_fields(
     trace_id: object, steps: object, outcome_score: object
 ) -> tuple[TraceStep, ...]:
-    _check_text(trace_id, "trace_id")
+    _check_trace_id(trace_id)
     _check_unit_interval(outcome_score, "outcome_score")
     if type(steps) is not tuple and type(steps) is not list:
         raise DecisionHygieneError(
@@ -296,7 +313,7 @@ class CaseReport:
     axis_scores: tuple[AxisScore, ...]
 
     def __post_init__(self) -> None:
-        _check_text(self.trace_id, "trace_id")
+        _check_trace_id(self.trace_id)
         _check_unit_interval(self.outcome_score, "outcome_score")
         object.__setattr__(self, "outcome_score", float(self.outcome_score))
         raw_axis_scores: object = self.axis_scores
@@ -354,6 +371,7 @@ class BatteryReport:
                 "axis_means must carry exactly one mean per axis, in axis order"
             )
         object.__setattr__(self, "axis_means", means)
+        _check_battery_consistency(reports, float(self.outcome_mean), means)
 
     def mean_for(self, axis: Axis) -> float:
         for axis_score in self.axis_means:
@@ -367,6 +385,34 @@ class BatteryReport:
             "process_axis_means": [s.to_dict() for s in self.axis_means],
             "cases": [r.to_dict() for r in self.reports],
         }
+
+
+def _check_battery_consistency(
+    reports: tuple[CaseReport, ...],
+    outcome_mean: float,
+    axis_means: tuple[AxisScore, ...],
+) -> None:
+    """Means must be the means of the reports they summarize.
+
+    A hand-built or mutated BatteryReport whose means disagree with
+    its per-case columns is refused, so the summary cannot print a
+    headline the cases do not support.
+    """
+    count = len(reports)
+    expected_outcome = math.fsum(r.outcome_score for r in reports) / count
+    if abs(outcome_mean - expected_outcome) > 1e-9:
+        raise DecisionHygieneError(
+            "outcome_mean does not match the per-case outcome column"
+        )
+    for axis_score in axis_means:
+        expected = (
+            math.fsum(r.score_for(axis_score.axis) for r in reports) / count
+        )
+        if abs(axis_score.score - expected) > 1e-9:
+            raise DecisionHygieneError(
+                f"{axis_score.axis.value} mean does not match the "
+                "per-case process column"
+            )
 
 
 def _score_base_rate(before: tuple[TraceStep, ...]) -> AxisScore:
@@ -542,6 +588,8 @@ class HygieneBattery:
             raise DecisionHygieneError("battery needs at least one case")
         if any(type(c) is not DecisionCase for c in cases):
             raise DecisionHygieneError("cases must be DecisionCase values")
+        if len({c.trace_id for c in cases}) != len(cases):
+            raise DecisionHygieneError("duplicate trace_id in battery")
         object.__setattr__(self, "cases", cases)
         _check_unit_interval(self.process_floor, "process_floor")
         object.__setattr__(self, "process_floor", float(self.process_floor))
@@ -683,6 +731,10 @@ def battery_from_json(text: str) -> HygieneBattery:
         raise DecisionHygieneError(
             f"battery JSON must be text, got {type(text).__name__}"
         )
+    if len(text) > MAX_BATTERY_JSON_CHARS:
+        raise DecisionHygieneError(
+            f"battery JSON exceeds {MAX_BATTERY_JSON_CHARS} characters"
+        )
     try:
         parsed = json.loads(text, object_pairs_hook=_no_duplicate_keys)
     except DecisionHygieneError:
@@ -733,6 +785,9 @@ def render_summary(report: BatteryReport) -> str:
         raise DecisionHygieneError(
             f"report must be a BatteryReport, got {type(report).__name__}"
         )
+    _check_battery_consistency(
+        report.reports, float(report.outcome_mean), report.axis_means
+    )
     header = (
         f"{'trace_id':<28} {'outcome':>8} {'base_rate':>10} "
         f"{'reversibility':>14} {'update_cond':>12}"

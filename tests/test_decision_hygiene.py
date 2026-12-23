@@ -421,3 +421,44 @@ def test_json_garbage_refused():
     for bad in ("", "not json", "[]", '{"cases": {}}', '{"cases": []}'):
         with pytest.raises(DecisionHygieneError):
             battery_from_json(bad)
+
+
+def test_huge_int_is_typed_refusal_not_overflow():
+    huge = 10**400
+    with pytest.raises(DecisionHygieneError):
+        _case([Decision(action="a", pace=Pace.FAST)], outcome=huge)
+    with pytest.raises(DecisionHygieneError):
+        BaseRateCitation(rate=huge)
+    doc = json.loads(_battery_json())
+    doc["cases"][0]["outcome_score"] = huge
+    with pytest.raises(DecisionHygieneError):
+        battery_from_json(json.dumps(doc))
+
+
+def test_forged_battery_means_refused():
+    from agenteval_bench.decision_hygiene import AxisScore, BatteryReport
+
+    report = evaluate_case(_case([Decision(action="a", pace=Pace.FAST)], 0.0))
+    with pytest.raises(DecisionHygieneError):
+        BatteryReport(
+            reports=(report,),
+            outcome_mean=1.0,
+            axis_means=tuple(AxisScore(axis, 1.0, "fake") for axis in Axis),
+        )
+    honest = evaluate_battery((_case(FULL_PROCESS, 0.0),))
+    object.__setattr__(honest, "outcome_mean", 1.0)
+    with pytest.raises(DecisionHygieneError):
+        render_summary(honest)
+
+
+def test_trace_id_control_characters_refused():
+    with pytest.raises(DecisionHygieneError):
+        _case(
+            [Decision(action="a", pace=Pace.FAST)],
+            trace_id="x\nmean 9.999",
+        )
+
+
+def test_battery_json_size_cap():
+    with pytest.raises(DecisionHygieneError):
+        battery_from_json(" " * 10_000_001)
