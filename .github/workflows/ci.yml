@@ -179,3 +179,5 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.metric_claim_alignment_demo
       - name: Metric-claim alignment CLI (recorded graded ranking card, three-k disclosure)
         run: agenteval-bench metric-claim-alignment --case examples/metric-claim-alignment-case.json
+      - name: Embedding structure demo (two healthy sources pass both axes; injected hub and relation collapse fail by axis while recall@1 stays 1.0)
+        run: PYTHONPATH=src python -m agenteval_bench.embedding_structure_demo
