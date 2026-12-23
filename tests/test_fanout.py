@@ -404,3 +404,44 @@ def test_agent_failure_surfaces_at_its_suite_position() -> None:
 
     with pytest.raises(RuntimeError, match="agent exploded"):
         EvalRunner().run(_suite(10, _config()), agent)
+
+
+def test_repeated_case_object_keeps_each_positions_output() -> None:
+    # A suite may repeat the same case object to probe a stateful
+    # agent. Outputs are keyed by suite position, so no position
+    # inherits another position's output.
+    case = EvalCase(
+        id="probe",
+        input="input",
+        expected=ExpectedOutput(exact="never-matches"),
+    )
+    suite = EvalSuite(name="probe-suite", cases=[case] * 6, fan_out=_config())
+    lock = threading.Lock()
+    counter = {"n": 0}
+
+    def agent(_prompt: str) -> str:
+        with lock:
+            counter["n"] += 1
+            return f"call-{counter['n']}"
+
+    result = EvalRunner().run(suite, agent)
+    got = [r.details["exact_match"]["got"] for r in result.results]
+    assert sorted(got) == [f"call-{i}" for i in range(1, 7)]
+    assert len(set(got)) == 6
+
+
+def test_sequential_ceiling_scores_before_paying_for_later_cases() -> None:
+    # At the default ceiling of one, dispatch and scoring stay
+    # interleaved: a first-case scoring failure stops the run before
+    # later agent calls happen.
+    from agenteval_bench.scoring import DeterministicScorer
+
+    class ExplodingScorer(DeterministicScorer):
+        def score(self, case: EvalCase, agent_output: str) -> object:
+            raise RuntimeError("scoring exploded")
+
+    agent = _PeakCounter(ceiling=1)
+    runner = EvalRunner(scorer=ExplodingScorer())  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError, match="scoring exploded"):
+        runner.run(_suite(5, default_fanout_config()), agent)
+    assert agent.calls == 1
