@@ -5737,13 +5737,25 @@ def cmd_generalization(args: list[str]) -> int:
         print(f"Error: unusable registry: {e}", file=sys.stderr)
         return 1
     report = assess_registry(components, policy)
+    # Epsilon is inferred from owner-claimed declarations: filed SOFT
+    # with no hard backup, so the audit flags it in every report that
+    # prints it (arena#56). Audited only when an epsilon was printed.
+    ledger_audit = audit_measured(
+        {
+            "generalization_gap": any(
+                record.epsilon is not None for record in report.records
+            )
+        }
+    )
+    payload = {**report.to_dict(), "metric_ledger": ledger_audit.to_dict()}
     if as_json:
-        print(json.dumps(report.to_dict(), indent=2))
+        print(json.dumps(payload, indent=2))
     else:
         print(report.summary())
+        print(ledger_audit.summary("generalization"))
     if out:
         Path(out).write_text(
-            json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8"
+            json.dumps(payload, indent=2) + "\n", encoding="utf-8"
         )
     return 0 if report.all_verified else 2
 

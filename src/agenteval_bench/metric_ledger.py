@@ -2209,6 +2209,34 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "generalization_gap": MetricSpec(
+            name="generalization_gap",
+            kind=MetricKind.SOFT,
+            phenomenon="computed generalization gap epsilon and "
+            "certified risk upper bound per learned component, from "
+            "declared sample size and capacity (arena#54)",
+            assumptions=(
+                _a(
+                    "Epsilon is computed by the gate from the declared "
+                    "capacity statement, never supplied by the caller, "
+                    "and the record re-derives it; the declaration "
+                    "itself (sample size, empirical risk, capacity, "
+                    "margin) is owner-claimed and unaudited, with no "
+                    "independent hard backup measured in the report",
+                    "epsilon is quoted as a measured bound on a "
+                    "component whose declaration was invented",
+                ),
+                _a(
+                    "Training and deployment data share a distribution, "
+                    "samples are independent, and the capacity statement "
+                    "accounts for model selection; margin-bound epsilon "
+                    "is shape-only with absorbed constants and carries "
+                    "a machine-readable marker",
+                    "a verified stamp survives distribution drift or "
+                    "is read as an established bound for a margin claim",
+                ),
+            ),
+        ),
     }
 )
 

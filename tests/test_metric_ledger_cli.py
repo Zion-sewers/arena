@@ -3441,6 +3441,39 @@ def test_metric_claim_alignment_json_out_stdout_is_pure_json(
 # the reachable set from the CLI source, so a new command (or
 # subcommand) fails the test until it is classified. The map value is
 # the test function name that proves the classification.
+def test_generalization_scans_gap(monkeypatch, capsys):
+    # arena#54: epsilon and the certified risk bound are the printed
+    # metrics, filed SOFT in the ledger (computed from owner-claimed
+    # declarations, no hard backup) and flagged by the audit. The
+    # family-wise confidence line is a declared component of the
+    # registry verdict.
+    code, out, _ = _run(
+        ["generalization", "--registry", _examples("generalization-registry.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 2, out  # unbound judge present, by design
+    assert "UNVERIFIED PRESENT" in out
+    assert "Metric ledger (generalization):" in out
+    assert "generalization_gap" in out
+    _assert_stdout_covered(
+        out,
+        "generalization",
+        [
+            (
+                r"^\S+ \(\w+\): VERIFIED epsilon=\d",
+                "generalization_gap",
+                "verified component epsilon line",
+            ),
+            (
+                r"^registry: UNVERIFIED PRESENT \(family-wise confidence",
+                None,
+                "registry verdict with union-bound family confidence",
+            ),
+        ],
+    )
+
+
 _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("run", None): "test_run_audits_only_pass_rate",
     ("decide", None): "test_decide_audits_only_measured_dimensions",
@@ -3482,6 +3515,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("label-schema", None): "test_label_schema_scans_complete_rate",
     ("stage-substitution", None): "test_stage_substitution_scans_executed_rate",
     ("token-drop", None): "test_token_drop_scans_overall_rate",
+    ("generalization", None): "test_generalization_scans_gap",
     ("dedup-gate", None): "test_dedup_gate_scans_absorption_rate",
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
