@@ -1,0 +1,346 @@
+"""Failure-mode lens battery (arena#100).
+
+Acceptance: same regime re-run yields zero novel edges; an injected
+failure mode (5 retries, 5 tool errors, 20 turns) yields novel edges;
+the naive pass rate stays above 0.5 on the same batch, proving the
+aggregate is blind; an empty batch yields an empty graph, no crash.
+Adversarial coverage: identity reuse, subclass and bool laundering at
+the boundaries, hand-assembled inconsistent graphs and reports,
+config-mismatch comparison, strict JSON authoring, and the declared
+min_support knob staying on the record.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+
+import pytest
+
+from agenteval_bench.failure_mode_lens import (
+    LensConfig,
+    LensEdge,
+    LensError,
+    LensNode,
+    LensReport,
+    NerveGraph,
+    TraceRecord,
+    Verdict,
+    audit_case,
+    build_graph,
+    case_from_json,
+    compare_graphs,
+    naive_pass_rate,
+    render_summary,
+)
+
+
+def _healthy(prefix: str) -> tuple[TraceRecord, ...]:
+    return tuple(
+        TraceRecord(
+            trace_id=f"{prefix}-{index}",
+            retries=index % 2,
+            tool_errors=(index // 3) % 2,
+            turns=3 + index % 5,
+            passed=index < 12,
+        )
+        for index in range(18)
+    )
+
+
+def _poisoned(prefix: str) -> tuple[TraceRecord, ...]:
+    return tuple(
+        TraceRecord(
+            trace_id=f"{prefix}-{index}",
+            retries=5,
+            tool_errors=5,
+            turns=20,
+            passed=False,
+        )
+        for index in range(4)
+    )
+
+
+class TestFailureModeLens:
+    def test_same_regime_rerun_zero_novel_edges(self) -> None:
+        config = LensConfig()
+        reference = build_graph(_healthy("ref"), config)
+        candidate = build_graph(_healthy("cand"), config)
+        report = compare_graphs(reference, candidate)
+        assert report.novel_edges == ()
+        assert report.novel_nodes == ()
+        assert report.verdict is Verdict.PASS
+        assert report.release_allowed
+
+    def test_injected_failure_mode_novel_edges_flagged(self) -> None:
+        config = LensConfig()
+        reference = build_graph(_healthy("ref"), config)
+        candidate = build_graph(_healthy("cand") + _poisoned("poison"), config)
+        report = compare_graphs(reference, candidate)
+        assert report.novel_edges != ()
+        assert report.novel_nodes != ()
+        assert report.verdict is Verdict.FAIL
+        assert not report.release_allowed
+
+    def test_naive_pass_rate_blind_on_poisoned_batch(self) -> None:
+        config = LensConfig()
+        candidate = build_graph(_healthy("cand") + _poisoned("poison"), config)
+        assert candidate.trace_count == 22
+        assert naive_pass_rate(candidate) > 0.5
+
+    def test_empty_batch_empty_graph_no_crash(self) -> None:
+        config = LensConfig()
+        empty = build_graph((), config)
+        assert empty.nodes == ()
+        assert empty.edges == ()
+        assert empty.trace_count == 0
+        report = compare_graphs(build_graph(_healthy("ref"), config), empty)
+        assert report.verdict is Verdict.UNKNOWN
+        assert not report.release_allowed
+
+
+class TestGateSemantics:
+    def test_empty_reference_is_unknown_not_pass(self) -> None:
+        config = LensConfig()
+        report = compare_graphs(
+            build_graph((), config), build_graph(_healthy("cand"), config)
+        )
+        assert report.verdict is Verdict.UNKNOWN
+        assert report.novel_nodes != ()
+
+    def test_missing_structure_reported_not_gated(self) -> None:
+        config = LensConfig()
+        reference = build_graph(_healthy("ref") + _poisoned("old"), config)
+        candidate = build_graph(_healthy("cand"), config)
+        report = compare_graphs(reference, candidate)
+        assert report.verdict is Verdict.PASS
+        assert report.missing_nodes != ()
+        assert report.missing_edges != ()
+
+    def test_config_mismatch_refuses_comparison(self) -> None:
+        reference = build_graph(_healthy("ref"), LensConfig())
+        candidate = build_graph(_healthy("cand"), LensConfig(resolution=4))
+        with pytest.raises(LensError, match="different declared"):
+            compare_graphs(reference, candidate)
+
+    def test_int_and_float_config_values_are_one_instrument(self) -> None:
+        reference = build_graph(_healthy("ref"), LensConfig(retry_weight=1))
+        candidate = build_graph(_healthy("cand"), LensConfig(retry_weight=1.0))
+        assert compare_graphs(reference, candidate).verdict is Verdict.PASS
+
+    def test_overflow_regime_flagged_not_clamped(self) -> None:
+        config = LensConfig()
+        batch = _healthy("cand") + (
+            TraceRecord("runaway-0", retries=40, tool_errors=40, turns=60,
+                        passed=False),
+        )
+        report = compare_graphs(
+            build_graph(_healthy("ref"), config), build_graph(batch, config)
+        )
+        assert report.verdict is Verdict.FAIL
+        assert (config.resolution, 12) in report.novel_nodes
+
+    def test_lens_max_is_covered_by_last_interval(self) -> None:
+        config = LensConfig()
+        at_max = (TraceRecord("edge-0", retries=6, tool_errors=6, turns=3,
+                              passed=True),)
+        graph = build_graph(at_max, config)
+        assert graph.node_keys == frozenset({(config.resolution - 1, 0)})
+
+    def test_min_support_is_declared_and_on_the_record(self) -> None:
+        strict = LensConfig(min_support=5)
+        reference = build_graph(_healthy("ref"), strict)
+        candidate = build_graph(_healthy("cand") + _poisoned("poison"), strict)
+        report = compare_graphs(reference, candidate)
+        # Four poisoned traces sit below the declared support floor:
+        # no novel structure, but the knob that hid them is in the
+        # record and had to match the reference config exactly.
+        assert report.verdict is Verdict.PASS
+        assert report.to_dict()["config"]["min_support"] == 5  # type: ignore[index]
+
+    def test_render_summary_names_novel_structure(self) -> None:
+        config = LensConfig()
+        report = compare_graphs(
+            build_graph(_healthy("ref"), config),
+            build_graph(_healthy("cand") + _poisoned("poison"), config),
+        )
+        summary = render_summary(report)
+        assert "NOVEL_EDGE" in summary
+        assert "human review required" in summary
+
+
+class TestBoundaryDiscipline:
+    def test_duplicate_trace_id_refused(self) -> None:
+        record = TraceRecord("dup-0", retries=0, tool_errors=0, turns=3,
+                             passed=True)
+        with pytest.raises(LensError, match="duplicate trace_id"):
+            build_graph((record, record))
+
+    def test_bool_counts_refused(self) -> None:
+        with pytest.raises(LensError, match="must be an integer"):
+            TraceRecord("t-0", retries=True, tool_errors=0, turns=3,
+                        passed=True)  # type: ignore[arg-type]
+
+    def test_non_bool_passed_refused(self) -> None:
+        with pytest.raises(LensError, match="passed must be a bool"):
+            TraceRecord("t-0", retries=0, tool_errors=0, turns=3,
+                        passed=1)  # type: ignore[arg-type]
+
+    def test_subclass_record_refused(self) -> None:
+        class SneakyRecord(TraceRecord):
+            pass
+
+        record = SneakyRecord("t-0", retries=0, tool_errors=0, turns=3,
+                              passed=True)
+        with pytest.raises(LensError, match="exact TraceRecord"):
+            build_graph((record,))
+
+    def test_subclass_config_refused(self) -> None:
+        class SneakyConfig(LensConfig):
+            pass
+
+        with pytest.raises(LensError, match="exact LensConfig"):
+            build_graph(_healthy("cand"), SneakyConfig())
+
+    def test_subclass_graph_refused_in_compare(self) -> None:
+        class SneakyGraph(NerveGraph):
+            pass
+
+        config = LensConfig()
+        honest = build_graph(_healthy("ref"), config)
+        sneaky = SneakyGraph(
+            config=config,
+            nodes=honest.nodes,
+            edges=honest.edges,
+            trace_count=honest.trace_count,
+            passed_count=honest.passed_count,
+        )
+        with pytest.raises(LensError, match="exact NerveGraph"):
+            compare_graphs(sneaky, honest)
+
+    def test_zero_lens_refused(self) -> None:
+        with pytest.raises(LensError, match="at least one lens weight"):
+            LensConfig(retry_weight=0.0, error_weight=0.0)
+
+    def test_overlap_above_bound_refused(self) -> None:
+        with pytest.raises(LensError, match="overlap must be in"):
+            LensConfig(overlap=0.9)
+
+    def test_inverted_lens_range_refused(self) -> None:
+        with pytest.raises(LensError, match="must exceed"):
+            LensConfig(lens_min=12.0, lens_max=0.0)
+
+    def test_hand_assembled_edge_to_missing_node_refused(self) -> None:
+        config = LensConfig()
+        node = LensNode(0, 0, ("t-0",))
+        edge = LensEdge((0, 0), (1, 0), ("t-0",))
+        with pytest.raises(LensError, match="is not a node"):
+            NerveGraph(config, (node,), (edge,), trace_count=1, passed_count=1)
+
+    def test_hand_assembled_shared_ids_must_be_members(self) -> None:
+        config = LensConfig()
+        nodes = (LensNode(0, 0, ("t-0",)), LensNode(1, 0, ("t-1",)))
+        edge = LensEdge((0, 0), (1, 0), ("t-0",))
+        with pytest.raises(LensError, match="members of both"):
+            NerveGraph(config, nodes, (edge,), trace_count=2, passed_count=2)
+
+    def test_sub_support_node_refused_in_graph(self) -> None:
+        config = LensConfig(min_support=3)
+        with pytest.raises(LensError, match="min_support"):
+            NerveGraph(
+                config,
+                (LensNode(0, 0, ("t-0",)),),
+                (),
+                trace_count=1,
+                passed_count=1,
+            )
+
+    def test_unsorted_nodes_refused(self) -> None:
+        config = LensConfig()
+        nodes = (LensNode(1, 0, ("t-1",)), LensNode(0, 0, ("t-0",)))
+        with pytest.raises(LensError, match="sorted and unique"):
+            NerveGraph(config, nodes, (), trace_count=2, passed_count=2)
+
+    def test_replace_cannot_launder_a_pass(self) -> None:
+        config = LensConfig()
+        report = compare_graphs(
+            build_graph(_healthy("ref"), config),
+            build_graph(_healthy("cand") + _poisoned("poison"), config),
+        )
+        assert report.verdict is Verdict.FAIL
+        with pytest.raises(LensError, match="PASS requires"):
+            dataclasses.replace(report, verdict=Verdict.PASS)
+
+    def test_report_unknown_must_be_empty_side(self) -> None:
+        with pytest.raises(LensError, match="UNKNOWN is only"):
+            LensReport(
+                verdict=Verdict.UNKNOWN,
+                config=LensConfig(),
+                reference_trace_count=18,
+                candidate_trace_count=18,
+                novel_nodes=(),
+                novel_edges=(),
+                missing_nodes=(),
+                missing_edges=(),
+                reference_pass_rate=0.5,
+                candidate_pass_rate=0.5,
+            )
+
+
+class TestJsonAuthoring:
+    def _case_text(self) -> str:
+        def record(item: TraceRecord) -> dict[str, object]:
+            return {
+                "trace_id": item.trace_id,
+                "retries": item.retries,
+                "tool_errors": item.tool_errors,
+                "turns": item.turns,
+                "passed": item.passed,
+            }
+
+        return json.dumps(
+            {
+                "config": {"resolution": 6, "overlap": 0.5},
+                "reference": [record(item) for item in _healthy("ref")],
+                "candidate": [
+                    record(item)
+                    for item in _healthy("cand") + _poisoned("poison")
+                ],
+            }
+        )
+
+    def test_case_from_json_round_trip_fails_on_regime(self) -> None:
+        report = audit_case(case_from_json(self._case_text()))
+        assert report.verdict is Verdict.FAIL
+        assert report.novel_edges != ()
+
+    def test_unknown_key_refused(self) -> None:
+        with pytest.raises(LensError, match="unknown keys"):
+            case_from_json(
+                '{"reference": [], "candidate": [], "surprise": 1}'
+            )
+
+    def test_duplicate_json_key_refused(self) -> None:
+        with pytest.raises(LensError, match="duplicate JSON key"):
+            case_from_json(
+                '{"reference": [], "reference": [], "candidate": []}'
+            )
+
+    def test_non_finite_number_refused(self) -> None:
+        with pytest.raises(LensError, match="non-finite"):
+            case_from_json(
+                '{"config": {"overlap": NaN},'
+                ' "reference": [], "candidate": []}'
+            )
+
+    def test_bool_count_in_json_refused(self) -> None:
+        with pytest.raises(LensError, match="must be an integer"):
+            case_from_json(
+                '{"reference": [{"trace_id": "t-0", "retries": true,'
+                ' "tool_errors": 0, "turns": 3, "passed": true}],'
+                ' "candidate": []}'
+            )
+
+    def test_missing_batch_refused(self) -> None:
+        with pytest.raises(LensError, match="candidate is required"):
+            case_from_json('{"reference": []}')

@@ -1,0 +1,296 @@
+{
+  "config": {
+    "retry_weight": 1.0,
+    "error_weight": 1.0,
+    "lens_min": 0.0,
+    "lens_max": 12.0,
+    "resolution": 6,
+    "overlap": 0.5,
+    "turns_band_width": 5,
+    "min_support": 1
+  },
+  "reference": [
+    {
+      "trace_id": "ref-0",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 3,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-1",
+      "retries": 1,
+      "tool_errors": 0,
+      "turns": 4,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-2",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-3",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 6,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-4",
+      "retries": 0,
+      "tool_errors": 1,
+      "turns": 7,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-5",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 3,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-6",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 4,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-7",
+      "retries": 1,
+      "tool_errors": 0,
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-8",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 6,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-9",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 7,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-10",
+      "retries": 0,
+      "tool_errors": 1,
+      "turns": 3,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-11",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 4,
+      "passed": true
+    },
+    {
+      "trace_id": "ref-12",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 5,
+      "passed": false
+    },
+    {
+      "trace_id": "ref-13",
+      "retries": 1,
+      "tool_errors": 0,
+      "turns": 6,
+      "passed": false
+    },
+    {
+      "trace_id": "ref-14",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 7,
+      "passed": false
+    },
+    {
+      "trace_id": "ref-15",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 3,
+      "passed": false
+    },
+    {
+      "trace_id": "ref-16",
+      "retries": 0,
+      "tool_errors": 1,
+      "turns": 4,
+      "passed": false
+    },
+    {
+      "trace_id": "ref-17",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 5,
+      "passed": false
+    }
+  ],
+  "candidate": [
+    {
+      "trace_id": "cand-0",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 3,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-1",
+      "retries": 1,
+      "tool_errors": 0,
+      "turns": 4,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-2",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-3",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 6,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-4",
+      "retries": 0,
+      "tool_errors": 1,
+      "turns": 7,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-5",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 3,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-6",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 4,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-7",
+      "retries": 1,
+      "tool_errors": 0,
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-8",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 6,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-9",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 7,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-10",
+      "retries": 0,
+      "tool_errors": 1,
+      "turns": 3,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-11",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 4,
+      "passed": true
+    },
+    {
+      "trace_id": "cand-12",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 5,
+      "passed": false
+    },
+    {
+      "trace_id": "cand-13",
+      "retries": 1,
+      "tool_errors": 0,
+      "turns": 6,
+      "passed": false
+    },
+    {
+      "trace_id": "cand-14",
+      "retries": 0,
+      "tool_errors": 0,
+      "turns": 7,
+      "passed": false
+    },
+    {
+      "trace_id": "cand-15",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 3,
+      "passed": false
+    },
+    {
+      "trace_id": "cand-16",
+      "retries": 0,
+      "tool_errors": 1,
+      "turns": 4,
+      "passed": false
+    },
+    {
+      "trace_id": "cand-17",
+      "retries": 1,
+      "tool_errors": 1,
+      "turns": 5,
+      "passed": false
+    },
+    {
+      "trace_id": "poison-0",
+      "retries": 5,
+      "tool_errors": 5,
+      "turns": 20,
+      "passed": false
+    },
+    {
+      "trace_id": "poison-1",
+      "retries": 5,
+      "tool_errors": 5,
+      "turns": 20,
+      "passed": false
+    },
+    {
+      "trace_id": "poison-2",
+      "retries": 5,
+      "tool_errors": 5,
+      "turns": 20,
+      "passed": false
+    },
+    {
+      "trace_id": "poison-3",
+      "retries": 5,
+      "tool_errors": 5,
+      "turns": 20,
+      "passed": false
+    }
+  ]
+}
