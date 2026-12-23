@@ -890,8 +890,9 @@ def case_from_json(text: str) -> CampaignCase:
     are registered and sealed, then ``results`` attach by entry_id.
     ``alpha`` and per-entry ``kind`` and ``variant`` are required, so
     pre-specification is declared, never defaulted. Duplicate JSON
-    keys are refused. ``expected_digest`` pins the campaign-start
-    plan commitment when the caller has one.
+    keys are refused. The digest pin is not a case field: callers
+    pass the campaign-start digest out of band to
+    ``evaluate_claim``, and an unpinned claim cannot pass.
     """
     try:
         parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
@@ -987,6 +988,11 @@ def plan_from_json(text: str) -> ComparisonLedger:
     raw_planned = _required(root, "planned", "plan")
     if not isinstance(raw_planned, list):
         raise ComparisonLedgerError("planned must be a JSON array")
+    if not raw_planned:
+        raise ComparisonLedgerError(
+            "planned is empty: a K=0 plan commits to nothing and "
+            "can only ever return UNKNOWN"
+        )
     ledger = ComparisonLedger(campaign_id=campaign_id, alpha=alpha)
     for index, raw_entry in enumerate(raw_planned):
         label = f"planned[{index}]"

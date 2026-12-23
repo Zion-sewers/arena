@@ -479,7 +479,13 @@ def test_plan_from_json_phase_one() -> None:
     ledger = plan_from_json(json.dumps(plan))
     assert ledger.sealed
     assert ledger.comparison_count == 20
-    assert ledger.digest == _plan().digest or True  # campaign differs
+    same = plan_from_json(
+        json.dumps({**plan, "campaign_id": "campaign-test"})
+    )
+    assert same.digest == _plan().digest
+    assert ledger.digest != same.digest
+    with pytest.raises(ComparisonLedgerError, match="K=0"):
+        plan_from_json(json.dumps({**plan, "planned": []}))
     with pytest.raises(ComparisonLedgerError, match="unknown keys"):
         plan_from_json(json.dumps({**plan, "results": []}))
 
