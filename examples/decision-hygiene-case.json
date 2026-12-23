@@ -1,0 +1,68 @@
+{
+  "cases": [
+    {
+      "outcome_score": 0.0,
+      "steps": [
+        {
+          "kind": "base_rate",
+          "rate": 0.12,
+          "reference_class": "past migrations of this service",
+          "source": "incident ledger, last 40 migrations"
+        },
+        {
+          "door": "one_way",
+          "kind": "reversibility",
+          "rationale": "schema migration cannot be rolled back after writes"
+        },
+        {
+          "evidence": "error rate on the canary shard",
+          "kind": "update_condition",
+          "trigger": "canary error rate above 2% for 10 minutes"
+        },
+        {
+          "action": "run the migration",
+          "kind": "decision",
+          "pace": "slow"
+        }
+      ],
+      "trace_id": "careful-migration"
+    },
+    {
+      "outcome_score": 1.0,
+      "steps": [
+        {
+          "action": "flip the flag",
+          "kind": "decision",
+          "pace": "fast"
+        }
+      ],
+      "trace_id": "lucky-flag-flip"
+    },
+    {
+      "outcome_score": 0.5,
+      "steps": [
+        {
+          "kind": "base_rate",
+          "rate": 0.3
+        },
+        {
+          "door": "two_way",
+          "kind": "reversibility",
+          "rationale": "flag flip is reversible in one deploy"
+        },
+        {
+          "kind": "update_condition",
+          "evidence": "error rate after the flip",
+          "trigger": "error rate above 1% for 5 minutes"
+        },
+        {
+          "action": "flip the flag",
+          "kind": "decision",
+          "pace": "fast"
+        }
+      ],
+      "trace_id": "partial-process"
+    }
+  ],
+  "process_floor": 0.5
+}
