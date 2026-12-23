@@ -3535,6 +3535,41 @@ def test_self_containment_json_out_stdout_is_pure_json(
     assert json.loads(out_path.read_text())["command"] == "self-containment"
 
 
+def test_self_containment_cli_exit_codes(monkeypatch, capsys, tmp_path):
+    # arena#97: exit 1 on FAIL or UNKNOWN, exit 2 on bad input.
+    failing = tmp_path / "failing.json"
+    failing.write_text(
+        json.dumps(
+            {"units": [{"unit_id": "bare", "text": "The CEO celebrated."}]}
+        ),
+        encoding="utf-8",
+    )
+    code, out, _ = _run(
+        ["self-containment", "--case", str(failing)], monkeypatch, capsys
+    )
+    assert code == 1, out
+    assert "verdict: fail" in out
+    unknown = tmp_path / "unknown.json"
+    unknown.write_text(
+        json.dumps({"units": [{"unit_id": "nums", "text": "2024 2025"}]}),
+        encoding="utf-8",
+    )
+    code, out, _ = _run(
+        ["self-containment", "--case", str(unknown)], monkeypatch, capsys
+    )
+    assert code == 1, out
+    assert "verdict: unknown" in out
+    code, _, err = _run(
+        ["self-containment", "--case", str(tmp_path / "missing.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 2
+    assert "Error:" in err
+    code, _, err = _run(["self-containment"], monkeypatch, capsys)
+    assert code == 2
+    assert "Error:" in err
+
+
 # Round-5 dispatch coverage (arch B2, hole 2): every command main()
 # can reach must be classified here — a scan test in this file proves
 # its stdout has no undeclared numeric metric line, or a named test

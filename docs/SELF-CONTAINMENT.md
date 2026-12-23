@@ -28,9 +28,11 @@ Sentence by sentence:
   name or merge the sentences.
 - A bare definite description (`the` plus a role, organization, or
   event noun such as `the CEO`, `the company`, `the acquisition`,
-  allowing up to two intervening lowercase modifiers, as in
-  `the software company`) needs a named entity somewhere in the
-  same sentence.
+  allowing up to six intervening modifiers of any case, as in
+  `the very large software company` or `the U.S. CEO`, stopped by
+  clause-boundary words) needs a named entity somewhere in the
+  same sentence. Sentence-initial demonstrative `that` before a
+  copula ("That was a turning point.") counts as a pronoun.
 - A named entity is a capitalized name token that is not
   sentence-initial, a sentence-initial name corroborated by a
   capitalized non-initial use elsewhere in the unit or by a
@@ -65,8 +67,10 @@ ledger with their assumptions.
 English only. All-caps acronyms (NASA, IBM) are not treated as
 named entities unless declared, because capitalization alone cannot
 tell NASA from CEO; `declared_entities` is the supported path, and
-a declaration cannot launder a bare description ("the company" as a
-declared entity is refused). Relative pronouns (which, who, that)
+a declaration cannot launder a bare description ("the company" or
+"big company" as a declared entity is refused; a bare noun inside a
+declaration needs a name-like token beside it, as in "Microsoft
+company"). Relative pronouns (which, who, and non-initial that)
 are not flagged. A capitalized common noun mid-sentence can be
 mistaken for a name, and title-case-everything text switches
 case-based name detection off (declared entities still count),

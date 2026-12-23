@@ -386,3 +386,71 @@ def test_render_summary_states_assumptions_and_violations() -> None:
     empty = render_summary(evaluate_corpus(()))
     assert "self_containment_pass_rate: unmeasured (empty corpus)" in empty
     assert "self_containment_unknown_rate: unmeasured (empty corpus)" in empty
+
+
+# --- critique round 1: bare-scan reachability -----------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Acronym modifiers must not make the bare noun unreachable.
+        "The U.S. CEO announced layoffs.",
+        # Title-case text: case detection is off, and the capitalized
+        # modifier must not stop the scan either.
+        "The Large Company Grew Quickly Today.",
+        # Three stacked modifiers evaded the old two-modifier window.
+        "The very large software company grew quickly.",
+        "The very large legacy enterprise software company grew.",
+    ],
+)
+def test_bare_description_scan_reaches_past_modifiers(text: str) -> None:
+    report = evaluate_unit(_unit(text))
+    assert report.verdict is Verdict.FAIL
+    assert any(
+        v.kind is ViolationKind.BARE_DEFINITE_DESCRIPTION
+        for v in report.violations
+    )
+
+
+def test_named_modifier_still_identifies_bare_noun() -> None:
+    report = evaluate_unit(_unit("The Microsoft CEO announced layoffs."))
+    assert report.verdict is Verdict.PASS
+
+
+def test_clause_boundary_stops_bare_scan() -> None:
+    # "company" after a reporting verb is not the head of "the
+    # results"; the only bare description here is "the company" in
+    # the second clause, which fails on its own.
+    report = evaluate_unit(_unit("The results show company growth improved."))
+    assert report.verdict is Verdict.PASS
+    report = evaluate_unit(_unit("The report said the company grew."))
+    assert report.verdict is Verdict.FAIL
+
+
+def test_sentence_initial_demonstrative_that_fails() -> None:
+    report = evaluate_unit(_unit("That was a turning point."))
+    assert report.verdict is Verdict.FAIL
+    assert report.violations[0].kind is ViolationKind.DANGLING_PRONOUN
+    # Relative and complementizer "that" stay unflagged.
+    assert (
+        evaluate_unit(_unit("Microsoft reported that revenue grew.")).verdict
+        is Verdict.PASS
+    )
+    assert (
+        evaluate_unit(
+            _unit("That Microsoft grew surprised analysts.")
+        ).verdict
+        is Verdict.PASS
+    )
+
+
+def test_declared_adjective_cannot_launder_bare_noun() -> None:
+    with pytest.raises(SelfContainmentError):
+        _unit(
+            "The big company grew and it hired.",
+            declared=("big company",),
+        )
+    # A name-like token beside the bare noun identifies it.
+    _unit("The Microsoft company grew.", declared=("Microsoft company",))
+    _unit("The NASA board met.", declared=("NASA board",))

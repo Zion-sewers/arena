@@ -16,8 +16,10 @@ sentence and applies the strict rule from the issue acceptance test:
 * a pronoun needs a named antecedent earlier in the same sentence;
   an antecedent in a previous sentence does not rescue it;
 * a bare definite description ("the" plus a role/organization/event
-  noun, allowing up to two intervening lowercase modifiers) needs a
-  named entity somewhere in the same sentence;
+  noun, allowing up to six intervening modifiers of any case, stopped
+  by clause-boundary words) needs a named entity somewhere in the
+  same sentence; sentence-initial demonstrative "that" before a
+  copula counts as a pronoun;
 * a named entity is a capitalized name token that is not
   sentence-initial, a sentence-initial name corroborated by a
   capitalized non-initial use elsewhere in the unit or by a following
@@ -33,8 +35,8 @@ UNKNOWN never admits a unit into a corpus.
 
 Stated limits, rendered with every summary: English only; all-caps
 acronyms (NASA, IBM) are not treated as named entities unless the
-caller declares them; relative pronouns (which, who, that) are not
-flagged; a capitalized common noun mid-sentence can be mistaken for
+caller declares them; relative pronouns (which, who, and
+non-initial that) are not flagged; a capitalized common noun mid-sentence can be mistaken for
 a name; title-case-everything text makes capitalization
 uninformative, so name detection from case is switched off there and
 only declared entities count. The gate checks referential
@@ -106,14 +108,36 @@ _BARE_NOUNS = frozenset(
 
 # Words that cannot intervene between "the" and a bare noun: without
 # this, "the report said the company ..." style scans would glue a
-# determiner to a noun across a clause boundary.
+# determiner to a noun across a clause boundary. Common reporting and
+# change verbs are here for the same reason: in "the results show
+# company growth" the bare noun is a modifier after a verb, not the
+# head of the definite description.
 _NON_MODIFIERS = frozenset(
     {
-        "and", "are", "as", "at", "by", "for", "from", "in", "into",
-        "is", "of", "on", "or", "said", "says", "that", "to", "was",
-        "were", "which", "who", "with",
+        "and", "announced", "announces", "are", "as", "at", "by",
+        "fell", "for", "from", "grew", "grows", "in", "into", "is",
+        "of", "on", "or", "reported", "reports", "rose", "said",
+        "says", "show", "showed", "shows", "that", "the", "to",
+        "was", "were", "which", "who", "with",
     }
 )
+
+# Copulas after sentence-initial "that" mark the demonstrative
+# pronoun ("That was a turning point."), as opposed to relative or
+# complementizer "that", which is not flagged.
+_COPULAS = frozenset(
+    {
+        "is", "was", "are", "were", "seems", "seemed", "remains",
+        "remained", "became", "becomes",
+    }
+)
+
+# Intervening modifiers allowed between "the" and a bare noun. The
+# bound exists so a determiner cannot glue to a noun across a whole
+# clause; six covers stacked adjectives ("the very large legacy
+# software company") without reaching across a verb phrase, which
+# _NON_MODIFIERS stops earlier.
+_MAX_BARE_MODIFIERS = 6
 
 _ABBREVIATIONS = frozenset(
     {
@@ -248,6 +272,32 @@ class RetrievalUnit:
                     "declared entity cannot be only a pronoun or bare "
                     f"description: {entity[:MAX_SURFACE_CHARS]!r}"
                 )
+            if any(t in _BARE_NOUNS for t in lowered):
+                # A bare noun inside a declaration is only identified
+                # by a name-like token beside it ("Microsoft company",
+                # "NASA board"). A plain adjective ("big company")
+                # identifies nothing, so the declaration would launder
+                # the bare description it claims to name.
+                def _name_like(surface: str) -> bool:
+                    return (
+                        _is_titlecase(surface)
+                        or _is_mixed_case_name(surface)
+                        or (len(surface) >= 2 and surface.isupper())
+                    )
+
+                others = [
+                    surface
+                    for surface, low in zip(tokens, lowered, strict=True)
+                    if low not in _BARE_NOUNS
+                ]
+                if not others or not all(
+                    _name_like(surface) for surface in others
+                ):
+                    raise SelfContainmentError(
+                        "declared entity containing a bare-description "
+                        "noun needs a name-like token beside it: "
+                        f"{entity[:MAX_SURFACE_CHARS]!r}"
+                    )
             key = " ".join(lowered)
             if key in seen:
                 raise SelfContainmentError(
@@ -484,7 +534,14 @@ def _assess(unit: RetrievalUnit) -> _Assessment:
     for pos, token in enumerate(tokens):
         if not token.is_alpha:
             continue
-        if token.lowered in _PRONOUNS:
+        demonstrative_that = (
+            token.lowered == "that"
+            and token.index_in_sentence == 0
+            and pos + 1 < len(tokens)
+            and tokens[pos + 1].sentence_index == token.sentence_index
+            and tokens[pos + 1].lowered in _COPULAS
+        )
+        if token.lowered in _PRONOUNS or demonstrative_that:
             antecedent = any(
                 p < pos
                 and tokens[p].sentence_index == token.sentence_index
@@ -500,7 +557,7 @@ def _assess(unit: RetrievalUnit) -> _Assessment:
                     )
                 )
         if token.lowered == "the":
-            for offset in (1, 2, 3):
+            for offset in range(1, _MAX_BARE_MODIFIERS + 2):
                 nxt = pos + offset
                 if nxt >= len(tokens):
                     break
@@ -508,10 +565,14 @@ def _assess(unit: RetrievalUnit) -> _Assessment:
                 if candidate.sentence_index != token.sentence_index:
                     break
                 if offset > 1:
+                    # Intervening modifiers may carry any case: an
+                    # acronym ("the U.S. CEO") or title-case text
+                    # ("The Large Company ...") must not make the
+                    # bare noun unreachable. Only clause-boundary
+                    # words stop the scan.
                     between = tokens[nxt - 1]
                     if (
                         not between.is_alpha
-                        or between.surface != between.surface.lower()
                         or between.lowered in _NON_MODIFIERS
                         or between.lowered in _PRONOUNS
                     ):
