@@ -112,7 +112,7 @@ def _validate_ceiling_fields(
     Deliberately not a method dispatch: validation that a subclass
     can override is validation the checked object controls.
     """
-    if isinstance(ceiling, bool) or not isinstance(ceiling, int):
+    if type(ceiling) is not int:
         raise FanOutError(
             f"fan-out ceiling {ceiling!r} is not an integer worker count"
         )
@@ -121,7 +121,7 @@ def _validate_ceiling_fields(
             f"fan-out ceiling {ceiling} must be >= 1: a ceiling of "
             "zero is not a bound, it is a deadlock declared in config"
         )
-    if not isinstance(rationale, str) or not rationale.strip():
+    if type(rationale) is not str or not rationale.strip():
         raise FanOutError(
             "fan-out declaration carries no rationale: every ceiling "
             "must state which resource it protects and why this number"
@@ -177,7 +177,7 @@ def validate_fanout_config(config: FanOutConfig) -> None:
     so a subclass overriding ``validate`` (or a declaration subclass
     doing the same) cannot waive the gate.
     """
-    if not isinstance(config, FanOutConfig):
+    if type(config) is not FanOutConfig:
         raise FanOutError(
             f"fan_out {config!r} is not a FanOutConfig declaring "
             "judge_calls and case_dispatch ceilings"
@@ -186,7 +186,7 @@ def validate_fanout_config(config: FanOutConfig) -> None:
         (FanOutPoint.JUDGE_CALLS, config.judge_calls),
         (FanOutPoint.CASE_DISPATCH, config.case_dispatch),
     ):
-        if not isinstance(declaration, FanOutCeiling):
+        if type(declaration) is not FanOutCeiling:
             raise FanOutError(
                 f"fan_out.{point.value} is missing or not a "
                 "FanOutCeiling declaration: every fan-out point must "
@@ -269,7 +269,7 @@ def _parse_ceiling(point: FanOutPoint, raw: object) -> FanOutCeiling:
             f"fan_out.{point.value}.bound_axis {bound_axis_raw!r} is not "
             f"one of {[axis.value for axis in BoundAxis]}"
         ) from None
-    if isinstance(ceiling, bool) or not isinstance(ceiling, int):
+    if type(ceiling) is not int:
         raise FanOutError(
             f"fan_out.{point.value}.ceiling {ceiling!r} is not an "
             "integer worker count"
@@ -315,8 +315,25 @@ def parse_fanout_config(raw: object) -> FanOutConfig:
     )
 
 
+def _require_declaration(declaration: object) -> None:
+    """Exact-type gate for a declaration about to be read.
+
+    Field reads on a subclass are polymorphic (a property can
+    answer one value to validation and another to dispatch), so the
+    gate accepts only the exact declaration type. Subclassing a
+    ceiling declaration is not an extension point.
+    """
+    if type(declaration) is not FanOutCeiling:
+        raise FanOutError(
+            f"fan-out declaration {declaration!r} is not exactly a "
+            "FanOutCeiling: subclassed declarations are refused "
+            "because their field reads cannot be trusted"
+        )
+
+
 def worker_count(declaration: FanOutCeiling, item_count: int) -> int:
     """Live workers a dispatch will use: the ceiling, never the input."""
+    _require_declaration(declaration)
     _validate_ceiling_fields(
         declaration.ceiling, declaration.rationale, declaration.bound_axis
     )
@@ -340,6 +357,7 @@ def bounded_map(
     after later items may already have run; that trade is part of
     the rationale a raised ceiling must record.
     """
+    _require_declaration(declaration)
     _validate_ceiling_fields(
         declaration.ceiling, declaration.rationale, declaration.bound_axis
     )
