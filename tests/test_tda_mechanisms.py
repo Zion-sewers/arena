@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import pathlib
 
 import pytest
 
@@ -272,19 +273,187 @@ class TestBoundaryDiscipline:
             dataclasses.replace(report, verdict=Verdict.PASS)
 
     def test_report_unknown_must_be_empty_side(self) -> None:
-        with pytest.raises(LensError, match="UNKNOWN is only"):
+        config = LensConfig()
+        report = compare_graphs(
+            build_graph(_healthy("ref"), config),
+            build_graph(_healthy("cand"), config),
+        )
+        assert report.verdict is Verdict.PASS
+        with pytest.raises(LensError, match="does not match"):
+            dataclasses.replace(report, verdict=Verdict.UNKNOWN)
+
+    def test_minted_pass_without_earning_graphs_refused(self) -> None:
+        # The laundering path: PASS verdict, arbitrary counts and pass
+        # rates, no novel structure claimed. The report is bound to
+        # its graphs, so every field is re-derived and refused.
+        config = LensConfig()
+        reference = build_graph(_healthy("ref"), config)
+        candidate = build_graph(_healthy("cand") + _poisoned("poison"), config)
+        with pytest.raises(LensError, match="set difference"):
             LensReport(
-                verdict=Verdict.UNKNOWN,
-                config=LensConfig(),
+                verdict=Verdict.PASS,
+                config=config,
+                reference=reference,
+                candidate=candidate,
                 reference_trace_count=18,
-                candidate_trace_count=18,
+                candidate_trace_count=22,
                 novel_nodes=(),
                 novel_edges=(),
                 missing_nodes=(),
                 missing_edges=(),
-                reference_pass_rate=0.5,
-                candidate_pass_rate=0.5,
+                reference_pass_rate=12 / 18,
+                candidate_pass_rate=12 / 22,
             )
+
+    def test_report_counts_must_match_bound_graphs(self) -> None:
+        config = LensConfig()
+        report = compare_graphs(
+            build_graph(_healthy("ref"), config),
+            build_graph(_healthy("cand"), config),
+        )
+        with pytest.raises(LensError, match="trace counts must match"):
+            dataclasses.replace(report, candidate_trace_count=999)
+        with pytest.raises(LensError, match="pass rate"):
+            dataclasses.replace(report, candidate_pass_rate=0.01)
+        assert report.to_dict()["reference_graph"]["trace_count"] == 18  # type: ignore[index]
+
+    def test_dropped_nerve_edge_refused(self) -> None:
+        config = LensConfig()
+        nodes = (LensNode(0, 0, ("a", "b")), LensNode(1, 0, ("a", "b")))
+        with pytest.raises(LensError, match="complete nerve"):
+            NerveGraph(config, nodes, (), trace_count=2, passed_count=2)
+
+    def test_subset_shared_ids_refused(self) -> None:
+        config = LensConfig()
+        nodes = (LensNode(0, 0, ("a", "b")), LensNode(1, 0, ("a", "b")))
+        edge = LensEdge((0, 0), (1, 0), ("a",))
+        with pytest.raises(LensError, match="complete nerve"):
+            NerveGraph(config, nodes, (edge,), trace_count=2, passed_count=2)
+
+    def test_empty_nodes_with_traces_refused_at_min_support_1(self) -> None:
+        with pytest.raises(LensError, match="min_support 1"):
+            NerveGraph(
+                LensConfig(), (), (), trace_count=5, passed_count=5
+            )
+
+    def test_structureless_side_is_unknown_not_pass(self) -> None:
+        # min_support above every cluster: both graphs observe no
+        # structure. That is no baseline, never a vacuous PASS.
+        config = LensConfig(min_support=100)
+        report = compare_graphs(
+            build_graph(_healthy("ref"), config),
+            build_graph(_healthy("cand"), config),
+        )
+        assert report.reference.nodes == ()
+        assert report.candidate.nodes == ()
+        assert report.verdict is Verdict.UNKNOWN
+        assert not report.release_allowed
+
+    def test_trace_in_two_turns_bands_refused(self) -> None:
+        config = LensConfig()
+        nodes = (LensNode(0, 0, ("a",)), LensNode(0, 1, ("a",)))
+        edge = LensEdge((0, 0), (0, 1), ("a",))
+        with pytest.raises(LensError, match="one turns band"):
+            NerveGraph(config, nodes, (edge,), trace_count=1, passed_count=1)
+
+    def test_trace_spanning_too_many_intervals_refused(self) -> None:
+        config = LensConfig(overlap=0.0)
+        nodes = (LensNode(0, 0, ("a",)), LensNode(2, 0, ("a",)))
+        edge = LensEdge((0, 0), (2, 0), ("a",))
+        with pytest.raises(LensError, match="wider than"):
+            NerveGraph(config, nodes, (edge,), trace_count=1, passed_count=1)
+
+    def test_lens_max_covered_for_every_declared_config(self) -> None:
+        # Regression: float cover arithmetic made the last interval
+        # end differ from lens_max for many valid configs and crashed
+        # build_graph on a trace exactly at lens_max (for example
+        # resolution=6, overlap=0.3, range [0, 12]).
+        for resolution in range(1, 11):
+            for overlap in (0.0, 0.1, 0.3, 0.5, 0.7, 0.75):
+                for lens_min, lens_max in (
+                    (0.0, 12.0),
+                    (-3.0, 7.0),
+                    (0.0, 1.0),
+                    (0.1, 0.3),
+                    (2.0, 14.0),
+                ):
+                    config = LensConfig(
+                        retry_weight=lens_max,
+                        error_weight=0.0,
+                        lens_min=lens_min,
+                        lens_max=lens_max,
+                        resolution=resolution,
+                        overlap=overlap,
+                    )
+                    at_max = (
+                        TraceRecord(
+                            "edge-0", retries=1, tool_errors=0, turns=3,
+                            passed=True,
+                        ),
+                    )
+                    graph = build_graph(at_max, config)
+                    assert graph.node_keys == frozenset(
+                        {(resolution - 1, 0)}
+                    ), (resolution, overlap, lens_min, lens_max)
+
+    def test_lens_min_covered_for_every_declared_config(self) -> None:
+        for resolution in range(1, 11):
+            for overlap in (0.0, 0.3, 0.5, 0.75):
+                config = LensConfig(
+                    retry_weight=2.0,
+                    error_weight=0.0,
+                    lens_min=2.0,
+                    lens_max=14.0,
+                    resolution=resolution,
+                    overlap=overlap,
+                )
+                at_min = (
+                    TraceRecord(
+                        "edge-0", retries=1, tool_errors=0, turns=3,
+                        passed=True,
+                    ),
+                )
+                graph = build_graph(at_min, config)
+                assert graph.node_keys == frozenset({(0, 0)})
+
+    def test_top_level_exports_are_namespaced(self) -> None:
+        import agenteval_bench as package
+
+        for generic in (
+            "build_graph",
+            "compare_graphs",
+            "lens_value",
+            "naive_pass_rate",
+            "TraceRecord",
+            "NodeKey",
+            "NerveGraph",
+        ):
+            assert not hasattr(package, generic), generic
+        for namespaced in (
+            "build_failure_mode_lens_graph",
+            "compare_failure_mode_lens_graphs",
+            "failure_mode_lens_value",
+            "failure_mode_lens_naive_pass_rate",
+            "FailureModeLensTraceRecord",
+            "FailureModeLensNodeKey",
+            "FailureModeLensNerveGraph",
+            "audit_failure_mode_lens_case",
+            "failure_mode_lens_case_from_json",
+            "render_failure_mode_lens_summary",
+        ):
+            assert hasattr(package, namespaced), namespaced
+
+    def test_shipped_example_case_is_exercised(self) -> None:
+        example = (
+            pathlib.Path(__file__).resolve().parent.parent
+            / "examples"
+            / "failure-mode-lens-case.json"
+        )
+        report = audit_case(case_from_json(example.read_text()))
+        assert report.verdict is Verdict.FAIL
+        assert report.novel_nodes != ()
+        assert report.novel_edges != ()
+        assert not report.release_allowed
 
 
 class TestJsonAuthoring:

@@ -36,15 +36,34 @@ Mapper protocol (Singh et al. 2007) as a release gate:
    verdict FAIL, human review required before release. Structure
    present in the reference but missing from the candidate is
    reported, not gated: a regime disappearing is not a regression.
-   An empty candidate, or an empty reference with no baseline, is
-   UNKNOWN, never a vacuous PASS.
+   An empty candidate, an empty reference with no baseline, or a
+   side whose traces all fall below the declared ``min_support``
+   so no structure was observed, is UNKNOWN, never a vacuous PASS.
+
+The estimand, stated exactly: the set difference of node keys and
+edge keys between the candidate nerve graph and the reference nerve
+graph, both built from the recorded trace batches under one declared
+config. It is a deterministic structural comparison of two recorded
+batches. It estimates no population failure rate, carries no sampling
+uncertainty, and claims nothing about batches that were not recorded.
+The naive pass rates in the report are descriptive context only.
 
 Boundary discipline: identity-bearing values are exact-type checked
 (subclasses of the record, config, node, edge, graph, and report
 types are refused), counts reject bools, and every graph/report
 invariant is re-validated in the constructor, so a hand-assembled
 or ``dataclasses.replace``-mutated object must still be internally
-consistent to exist at all. There is no minting token to launder.
+consistent to exist at all. A graph must be a complete nerve: an
+edge exists exactly where two nodes share a trace, with shared ids
+equal to the full member intersection, and each trace sits in one
+turns band across a bounded run of cover intervals. A report is
+bound to the two graphs it summarises and re-derives its verdict,
+counts, novel/missing structure, and pass rates from them in the
+constructor; a PASS cannot be minted without graphs that earn it.
+Cover membership is computed in exact rational arithmetic, so a
+lens value exactly on ``lens_max`` or any interval boundary lands
+deterministically for every declared config, with no float
+precision edge.
 
 Honesty limits: this validates structure, not provenance. A
 producer that fabricates a self-consistent graph, or records traces
@@ -63,6 +82,7 @@ from __future__ import annotations
 
 import json
 import math
+from fractions import Fraction
 from dataclasses import dataclass
 from enum import Enum
 
@@ -288,7 +308,7 @@ class LensEdge:
         b = _node_key("b", self.b)
         if not a < b:
             raise LensError(
-                f"edge endpoints must satisfy a < b with no self loops, "
+                "edge endpoints must satisfy a < b with no self loops, "
                 f"got a={a} b={b}"
             )
         _sorted_unique_ids("shared_ids", self.shared_ids)
@@ -368,6 +388,15 @@ class NerveGraph:
                 f"node members name {len(union)} traces but trace_count "
                 f"is {trace_count}"
             )
+        if self.config.min_support == 1 and len(union) != trace_count:
+            # With min_support 1 every cluster is retained, so every
+            # recorded trace sits in a node. An empty-node graph with
+            # a non-zero trace_count is impossible under this config.
+            raise LensError(
+                "with min_support 1 every trace sits in a retained node; "
+                f"node members name {len(union)} traces but trace_count "
+                f"is {trace_count}"
+            )
         if trace_count == 0 and (self.nodes or self.edges):
             raise LensError("an empty batch has an empty graph")
         edge_keys = [edge.key for edge in self.edges]
@@ -385,6 +414,62 @@ class NerveGraph:
                     f"edge {edge.key} shared_ids must be members of both "
                     "endpoint nodes; an edge exists only where a trace "
                     "actually sits in both clusters"
+                )
+        # Complete nerve: an edge exists exactly where two nodes share
+        # a trace, and its shared_ids are the full intersection. A
+        # dropped edge or a subset shared_ids list is not a nerve
+        # summary of these nodes and is refused.
+        expected_edges: dict[tuple[NodeKey, NodeKey], tuple[str, ...]] = {}
+        ordered_keys = sorted(members)
+        for left_index, a in enumerate(ordered_keys):
+            for b in ordered_keys[left_index + 1 :]:
+                intersection = members[a] & members[b]
+                if intersection:
+                    expected_edges[(a, b)] = tuple(sorted(intersection))
+        actual_edges = {edge.key: edge.shared_ids for edge in self.edges}
+        if actual_edges != expected_edges:
+            raise LensError(
+                "edges must be the complete nerve of the nodes: one edge "
+                "per node pair sharing a trace, shared_ids equal to the "
+                f"full member intersection; expected {expected_edges} "
+                f"got {actual_edges}"
+            )
+        # Possible-graph discipline per trace: one turns band, and its
+        # interval indices are a subset of one bounded cover run
+        # (min_support may drop nodes, so gaps are allowed, spread is
+        # not). Underflow/overflow membership excludes every real
+        # interval. The run bound is ceil(1 / (1 - overlap)) cover
+        # intervals, exact for half-open intervals.
+        ratio = Fraction(1, 1) / (1 - Fraction(self.config.overlap))
+        if ratio.denominator == 1:
+            max_run = int(ratio)
+        else:
+            max_run = ratio.numerator // ratio.denominator + 1
+        placements: dict[str, list[NodeKey]] = {}
+        for node in self.nodes:
+            for member_id in node.member_ids:
+                placements.setdefault(member_id, []).append(node.key)
+        for trace_id, keys_for_trace in placements.items():
+            bands = {key[1] for key in keys_for_trace}
+            if len(bands) != 1:
+                raise LensError(
+                    f"trace {trace_id!r} sits in turns bands {sorted(bands)}; "
+                    "one trace has one turns band"
+                )
+            intervals = sorted(key[0] for key in keys_for_trace)
+            if (-1 in intervals or self.config.resolution in intervals) and (
+                len(intervals) != 1
+            ):
+                raise LensError(
+                    f"trace {trace_id!r} sits in underflow/overflow and a "
+                    "real cover interval; out-of-range membership is "
+                    "exclusive"
+                )
+            if intervals[-1] - intervals[0] > max_run - 1:
+                raise LensError(
+                    f"trace {trace_id!r} spans cover intervals {intervals}, "
+                    f"wider than the {max_run} intervals one lens value can "
+                    "occupy under the declared overlap"
                 )
 
     @property
@@ -419,14 +504,24 @@ def _interval_memberships(value: float, config: LensConfig) -> tuple[int, ...]:
         return (-1,)
     if value > config.lens_max:
         return (config.resolution,)
-    span = config.lens_max - config.lens_min
-    length = span / (1.0 + (config.resolution - 1) * (1.0 - config.overlap))
-    step = length * (1.0 - config.overlap)
+    # Exact rational arithmetic: config floats and the lens value are
+    # binary rationals, so Fraction comparisons are exact. Float
+    # arithmetic made lo + length differ from lens_max for many valid
+    # configs and crashed build_graph on a trace exactly at lens_max.
+    exact_value = Fraction(value)
+    lens_min = Fraction(config.lens_min)
+    lens_max = Fraction(config.lens_max)
+    overlap = Fraction(config.overlap)
+    span = lens_max - lens_min
+    length = span / (1 + (config.resolution - 1) * (1 - overlap))
+    step = length * (1 - overlap)
     memberships: list[int] = []
     for index in range(config.resolution):
-        lo = config.lens_min + index * step
+        lo = lens_min + index * step
         hi = lo + length
-        if lo <= value < hi or (index == config.resolution - 1 and value == hi):
+        if lo <= exact_value < hi or (
+            index == config.resolution - 1 and exact_value == hi
+        ):
             memberships.append(index)
     if not memberships:
         # Floating-point edge: a value inside the declared range must
@@ -504,10 +599,20 @@ def naive_pass_rate(graph: NerveGraph) -> float:
 
 @dataclass(frozen=True)
 class LensReport:
-    """Novel-structure verdict for one candidate batch vs a reference."""
+    """Novel-structure verdict for one candidate batch vs a reference.
+
+    Bound to the two graphs it summarises: the constructor re-derives
+    config, counts, novel/missing structure, pass rates, and verdict
+    from ``reference`` and ``candidate`` and refuses any field that
+    disagrees. A PASS with arbitrary counts cannot be minted; it
+    requires graphs whose candidate structure is a subset of the
+    reference structure, both with observed nodes.
+    """
 
     verdict: Verdict
     config: LensConfig
+    reference: NerveGraph
+    candidate: NerveGraph
     reference_trace_count: int
     candidate_trace_count: int
     novel_nodes: tuple[NodeKey, ...]
@@ -557,24 +662,96 @@ class LensReport:
                     raise LensError(f"{name} must be None for an empty batch")
             elif rate is None or not 0.0 <= _exact_number(name, rate) <= 1.0:
                 raise LensError(f"{name} must be a rate in [0, 1]")
-        novel = bool(self.novel_nodes or self.novel_edges)
-        empty_side = (
-            self.reference_trace_count == 0 or self.candidate_trace_count == 0
+        if type(self.reference) is not NerveGraph or type(
+            self.candidate
+        ) is not NerveGraph:
+            raise LensError(
+                "reference and candidate must be exact NerveGraph values; "
+                "a report is bound to the graphs it summarises"
+            )
+        if self.reference.config != self.candidate.config:
+            raise LensError(
+                "reference and candidate were built under different "
+                "declared configs; graphs from different instruments are "
+                "not comparable"
+            )
+        if self.config != self.candidate.config:
+            raise LensError(
+                "config must be the declared config both graphs were "
+                "built under"
+            )
+        expected_counts = (
+            self.reference.trace_count,
+            self.candidate.trace_count,
         )
-        if self.verdict is Verdict.PASS and (novel or empty_side):
+        if (
+            self.reference_trace_count,
+            self.candidate_trace_count,
+        ) != expected_counts:
             raise LensError(
-                "PASS requires a non-empty reference and candidate with "
-                "zero novel structure"
+                "trace counts must match the bound graphs, expected "
+                f"reference={expected_counts[0]} "
+                f"candidate={expected_counts[1]}"
             )
-        if self.verdict is Verdict.FAIL and (not novel or empty_side):
+        expected_structure = (
+            tuple(sorted(self.candidate.node_keys - self.reference.node_keys)),
+            tuple(sorted(self.candidate.edge_keys - self.reference.edge_keys)),
+            tuple(sorted(self.reference.node_keys - self.candidate.node_keys)),
+            tuple(sorted(self.reference.edge_keys - self.candidate.edge_keys)),
+        )
+        actual_structure = (
+            self.novel_nodes,
+            self.novel_edges,
+            self.missing_nodes,
+            self.missing_edges,
+        )
+        if actual_structure != expected_structure:
             raise LensError(
-                "FAIL requires novel structure against a non-empty "
-                "reference and candidate"
+                "novel/missing structure must be the set difference of "
+                "the bound graphs, expected novel_nodes="
+                f"{expected_structure[0]} novel_edges="
+                f"{expected_structure[1]} missing_nodes="
+                f"{expected_structure[2]} missing_edges="
+                f"{expected_structure[3]}"
             )
-        if self.verdict is Verdict.UNKNOWN and not empty_side:
+        for name, graph in (
+            ("reference_pass_rate", self.reference),
+            ("candidate_pass_rate", self.candidate),
+        ):
+            expected_rate = (
+                graph.passed_count / graph.trace_count
+                if graph.trace_count
+                else None
+            )
+            rate = getattr(self, name)
+            if rate is not None:
+                rate = _exact_number(name, rate)
+                object.__setattr__(self, name, rate)
+            if rate != expected_rate:
+                raise LensError(
+                    f"{name} must be the bound graph pass rate "
+                    f"{expected_rate}, got {rate}"
+                )
+        if (
+            self.reference.trace_count == 0
+            or self.candidate.trace_count == 0
+            or not self.reference.nodes
+            or not self.candidate.nodes
+        ):
+            expected_verdict = Verdict.UNKNOWN
+        elif self.novel_nodes or self.novel_edges:
+            expected_verdict = Verdict.FAIL
+        else:
+            expected_verdict = Verdict.PASS
+        if self.verdict is not expected_verdict:
             raise LensError(
-                "UNKNOWN is only for an empty reference or candidate; "
-                "a decided comparison must say PASS or FAIL"
+                f"verdict {self.verdict.value} does not match the verdict "
+                f"recomputed from the bound graphs "
+                f"({expected_verdict.value}); PASS requires zero novel "
+                "structure against non-empty reference and candidate "
+                "graphs with observed nodes, FAIL requires novel "
+                "structure, UNKNOWN is only for an empty or "
+                "structureless side"
             )
 
     @property
@@ -599,6 +776,8 @@ class LensReport:
             ],
             "reference_pass_rate": self.reference_pass_rate,
             "candidate_pass_rate": self.candidate_pass_rate,
+            "reference_graph": self.reference.to_dict(),
+            "candidate_graph": self.candidate.to_dict(),
         }
 
 
@@ -622,7 +801,12 @@ def compare_graphs(reference: NerveGraph, candidate: NerveGraph) -> LensReport:
     novel_edges = tuple(sorted(candidate.edge_keys - reference.edge_keys))
     missing_nodes = tuple(sorted(reference.node_keys - candidate.node_keys))
     missing_edges = tuple(sorted(reference.edge_keys - candidate.edge_keys))
-    if reference.trace_count == 0 or candidate.trace_count == 0:
+    if (
+        reference.trace_count == 0
+        or candidate.trace_count == 0
+        or not reference.nodes
+        or not candidate.nodes
+    ):
         verdict = Verdict.UNKNOWN
     elif novel_nodes or novel_edges:
         verdict = Verdict.FAIL
@@ -631,6 +815,8 @@ def compare_graphs(reference: NerveGraph, candidate: NerveGraph) -> LensReport:
     return LensReport(
         verdict=verdict,
         config=candidate.config,
+        reference=reference,
+        candidate=candidate,
         reference_trace_count=reference.trace_count,
         candidate_trace_count=candidate.trace_count,
         novel_nodes=novel_nodes,
@@ -717,7 +903,8 @@ def render_summary(report: LensReport) -> str:
         )
     elif report.verdict is Verdict.UNKNOWN:
         lines.append(
-            "  empty reference or candidate: no baseline, no release"
+            "  empty or structureless reference or candidate: "
+            "no baseline, no release"
         )
     return "\n".join(lines)
 

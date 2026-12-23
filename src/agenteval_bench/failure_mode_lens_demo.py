@@ -10,17 +10,26 @@ Scenarios, each asserted by name:
 - an empty candidate batch is UNKNOWN, never a vacuous pass;
 - an out-of-range regime lands in the overflow node and is flagged,
   not clamped into a healthy interval;
-- graphs built under different declared configs refuse to compare.
+- graphs built under different declared configs refuse to compare;
+- with ``--case examples/failure-mode-lens-case.json``, the recorded
+  case file is parsed strictly and audited: the poisoned candidate
+  must FAIL with novel structure, so the shipped example is exercised
+  in CI instead of sitting dead.
 """
 
 from __future__ import annotations
+
+import argparse
+import pathlib
 
 from agenteval_bench.failure_mode_lens import (
     LensConfig,
     LensError,
     TraceRecord,
     Verdict,
+    audit_case,
     build_graph,
+    case_from_json,
     compare_graphs,
     naive_pass_rate,
     render_summary,
@@ -62,6 +71,16 @@ def _poisoned(prefix: str) -> tuple[TraceRecord, ...]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Failure-mode lens battery demo (arena#100)."
+    )
+    parser.add_argument(
+        "--case",
+        type=pathlib.Path,
+        default=None,
+        help="recorded case JSON to audit; must FAIL on novel structure",
+    )
+    args = parser.parse_args()
     config = LensConfig()
     reference = build_graph(_healthy("ref"), config)
 
@@ -120,6 +139,19 @@ def main() -> None:
         _check("different declared configs refuse to compare", True)
     else:
         _check("different declared configs refuse to compare", False)
+
+    if args.case is not None:
+        recorded = audit_case(
+            case_from_json(args.case.read_text(encoding="utf-8"))
+        )
+        print(render_summary(recorded))
+        _check(
+            "recorded case file fails on novel structure",
+            recorded.verdict is Verdict.FAIL
+            and bool(recorded.novel_nodes)
+            and bool(recorded.novel_edges)
+            and not recorded.release_allowed,
+        )
 
     print("failure-mode-lens demo: all scenarios hold")
 

@@ -484,20 +484,34 @@ from agenteval_bench.failure_mode_lens import (
     LensError,
     LensNode,
     LensReport,
-    NerveGraph,
-    NodeKey,
-    TraceRecord,
-    build_graph,
-    compare_graphs,
-    lens_value,
-    naive_pass_rate,
+)
+from agenteval_bench.failure_mode_lens import (
+    NerveGraph as FailureModeLensNerveGraph,
+)
+from agenteval_bench.failure_mode_lens import (
+    NodeKey as FailureModeLensNodeKey,
+)
+from agenteval_bench.failure_mode_lens import (
+    TraceRecord as FailureModeLensTraceRecord,
 )
 from agenteval_bench.failure_mode_lens import Verdict as LensVerdict
 from agenteval_bench.failure_mode_lens import (
     audit_case as audit_failure_mode_lens_case,
 )
 from agenteval_bench.failure_mode_lens import (
+    build_graph as build_failure_mode_lens_graph,
+)
+from agenteval_bench.failure_mode_lens import (
     case_from_json as failure_mode_lens_case_from_json,
+)
+from agenteval_bench.failure_mode_lens import (
+    compare_graphs as compare_failure_mode_lens_graphs,
+)
+from agenteval_bench.failure_mode_lens import (
+    lens_value as failure_mode_lens_value,
+)
+from agenteval_bench.failure_mode_lens import (
+    naive_pass_rate as failure_mode_lens_naive_pass_rate,
 )
 from agenteval_bench.failure_mode_lens import (
     render_summary as render_failure_mode_lens_summary,
@@ -969,8 +983,6 @@ __all__ = [
     "LensVerdict",
     "METRIC_LEDGER",
     "MUST_KEEP_KINDS",
-    "NerveGraph",
-    "NodeKey",
     "PERSONA_CONTRACTS",
     "REGIMES",
     "RUBRIC_TEXT",
@@ -979,7 +991,6 @@ __all__ = [
     "SIGNAL_MAPPING",
     "STRATA",
     "SYNTHETIC_SECRET",
-    "TraceRecord",
     "UNKNOWN_FAMILY",
     "AcceptancePolicy",
     "ActionDecision",
@@ -1203,6 +1214,9 @@ __all__ = [
     "Fact",
     "Failure",
     "FailureMode",
+    "FailureModeLensNerveGraph",
+    "FailureModeLensNodeKey",
+    "FailureModeLensTraceRecord",
     "FanOutCeiling",
     "FanOutConfig",
     "FanOutError",
@@ -1524,7 +1538,7 @@ __all__ = [
     "boundary_case_from_json",
     "bounded_map",
     "build_diverge_set",
-    "build_graph",
+    "build_failure_mode_lens_graph",
     "build_persona_call",
     "calibrate",
     "calibrate_threshold",
@@ -1552,7 +1566,7 @@ __all__ = [
     "classify_drift",
     "classify_run",
     "collapse_relation",
-    "compare_graphs",
+    "compare_failure_mode_lens_graphs",
     "compare_ladders",
     "compare_reports",
     "compare_to_fixture",
@@ -1620,6 +1634,8 @@ __all__ = [
     "extract_features",
     "extract_signals",
     "failure_mode_lens_case_from_json",
+    "failure_mode_lens_naive_pass_rate",
+    "failure_mode_lens_value",
     "field_f1",
     "final_state_case_from_json",
     "final_state_match",
@@ -1638,7 +1654,6 @@ __all__ = [
     "ladder_case_from_json",
     "ladder_from_json",
     "ledger_from_dicts",
-    "lens_value",
     "load_evaluator_matrix",
     "load_registry",
     "matrix_from_mapping",
@@ -1649,7 +1664,6 @@ __all__ = [
     "memory_case_from_dict",
     "memory_case_from_json",
     "metric_claim_case_from_json",
-    "naive_pass_rate",
     "normalize_tokens",
     "normalize_trace",
     "normalized_similarity",

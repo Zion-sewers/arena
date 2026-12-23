@@ -28,9 +28,27 @@ release on novel structure instead of aggregate movement.
 5. Gate: any candidate node or edge absent from the reference graph
    is a novel failure regime. Verdict FAIL, human review required
    before release. Missing structure is reported, not gated. An
-   empty candidate or an empty reference is UNKNOWN, never a
-   vacuous PASS. Graphs built under different declared configs
-   refuse to compare.
+   empty candidate, an empty reference, or a side whose traces all
+   fall below the declared `min_support` (no structure observed) is
+   UNKNOWN, never a vacuous PASS. Graphs built under different
+   declared configs refuse to compare.
+
+The estimand, stated exactly: the set difference of node keys and
+edge keys between the candidate nerve graph and the reference nerve
+graph, both built from the recorded trace batches under one declared
+config. It is a deterministic structural comparison of two recorded
+batches. It estimates no population failure rate, carries no sampling
+uncertainty, and claims nothing about batches that were not recorded.
+Pass rates in the report are descriptive context only.
+
+A report is bound to the two graphs it summarises and re-derives its
+verdict, counts, novel/missing structure, and pass rates from them;
+a PASS cannot be minted without graphs that earn it. A graph must be
+a complete nerve: an edge exists exactly where two nodes share a
+trace, with shared ids equal to the full member intersection. Cover
+membership uses exact rational arithmetic, so a lens value exactly
+on `lens_max` or any interval boundary is deterministic for every
+declared config.
 
 ## Acceptance (tests/test_tda_mechanisms.py::TestFailureModeLens)
 
@@ -44,7 +62,7 @@ release on novel structure instead of aggregate movement.
 ## Run
 
 ```bash
-PYTHONPATH=src python -m agenteval_bench.failure_mode_lens_demo
+PYTHONPATH=src python -m agenteval_bench.failure_mode_lens_demo --case examples/failure-mode-lens-case.json
 ```
 
 ## Honesty limits
