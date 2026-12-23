@@ -5488,10 +5488,11 @@ def cmd_dedup_gate(args: list[str]) -> int:
 def cmd_comparison_ledger(args: list[str]) -> int:
     """Comparison ledger + multiplicity control (arena#94).
 
-    Sealed campaign ledger, best-config claim gated on Bonferroni or
-    Benjamini-Hochberg adjusted p over K registered comparisons, K
-    printed beside the headline delta. Exit 0 PASS, 1 FAIL or
-    UNKNOWN, 2 bad input.
+    Sealed campaign ledger: planned comparisons committed before
+    results, best-config claim gated on Bonferroni adjusted p over
+    the planned K, K printed beside the headline delta. An optional
+    --expect-digest pins the campaign-start plan digest. Exit 0
+    PASS, 1 FAIL or UNKNOWN, 2 bad input.
     """
     from agenteval_bench.comparison_ledger import (
         ComparisonLedgerError,
@@ -5503,18 +5504,23 @@ def cmd_comparison_ledger(args: list[str]) -> int:
 
     args, case_path = _flag(args, "--case")
     args, out = _flag(args, "--out")
+    args, expect_digest = _flag(args, "--expect-digest")
     args, as_json = _has(args, "--json")
     if args or not case_path:
         print(
             "Error: comparison-ledger takes --case <file.json> "
-            "[--json] [--out report.json]",
+            "[--expect-digest <sha256>] [--json] [--out report.json]",
             file=sys.stderr,
         )
         return 2
     try:
         with open(case_path, encoding="utf-8") as f:
             case = case_from_json(f.read())
-        report = evaluate_claim(case.ledger, case.claimed_entry_id)
+        report = evaluate_claim(
+            case.ledger,
+            case.claimed_entry_id,
+            expected_digest=expect_digest or case.expected_digest,
+        )
     except (OSError, ComparisonLedgerError) as e:
         print(f"Error: cannot run comparison-ledger case: {e}", file=sys.stderr)
         return 2

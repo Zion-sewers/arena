@@ -6,50 +6,76 @@ pure noise the best crosses P<0.05 by chance alone: a winner declared
 from nothing. Spiegelhalter, *The Art of Statistics* ch.10: 8,064
 fMRI tests at P<0.001 produced 16 "significant" voxels in a dead
 salmon, and ASA principle 4 says the number of tests done is part of
-the result. This module records the search budget and refuses to
-crown a winner that multiplicity control cannot support.
+the result. This module records the search budget before results
+exist and refuses to crown a winner that multiplicity control cannot
+support.
+
+Two phases, enforced by type
+-----------------------------
+Planning and results are separate types with a seal between them.
+``PlannedComparison`` carries identity only (entry, config, kind,
+variant): it can be registered before anything is evaluated because
+it has no delta to record. ``ComparisonLedger.seal`` freezes the
+planned set, K, and alpha; the sealed plan digest is the commitment
+a campaign pins at start (in a commit, an issue, a run manifest).
+Only then does ``record`` accept results, by planned entry_id.
+Registering after the seal, recording before it, recording an
+unplanned entry, and recording twice are all refused. A planned
+comparison with no recorded result still counts in K: quietly not
+reporting losers does not shrink the budget.
+
+Why Bonferroni and not FDR
+--------------------------
+The claim gated here is a single crowned winner, so the error rate
+that matters is family-wise: the chance that any of the K noise
+draws looks like a winner. Benjamini-Hochberg controls the expected
+false-discovery proportion among rejections, a different estimand,
+and for a best-by-delta claim under heterogeneous standard errors
+its adjusted value can pass where Bonferroni refuses; it is also
+inflated by padding the ledger with near-duplicate comparisons and
+needs independence or PRDS dependence structure that configs sharing
+a baseline and dataset do not promise. Bonferroni needs no
+dependence assumption and padding only makes it stricter. The issue
+allows Bonferroni or FDR; this gate chooses Bonferroni and says why.
 
 Rules enforced here:
 
-1. Every comparison is registered before any claim. A ledger entry is
-   one evaluated comparison: configuration, kind (config / subset /
-   metric / seed re-roll), the headline delta against the baseline,
-   and its standard error. The one-sided p-value is derived from
-   delta / standard_error inside this module, never supplied by the
-   caller, so a large delta with a huge standard error cannot arrive
-   wearing a small hand-written p-value.
-2. The comparison count K is immutable once the campaign starts. The
-   ledger is a frozen value; ``register`` returns a new ledger and
-   only before ``seal``. A sealed ledger refuses new entries, there
-   is no removal operation, and a claim is evaluated only against a
-   sealed ledger. The report carries a SHA-256 digest of the sealed
-   entries, alpha, and method, so a rebuilt ledger with a shrunken K
-   is a different ledger with a different digest, not a quiet edit.
-3. A best-config claim passes only after multiplicity control over
-   the ledger count: Bonferroni (family-wise) or Benjamini-Hochberg
-   (false discovery rate at the declared alpha), chosen when the
-   ledger is created, not after seeing which one crowns a winner.
-   For the single smallest p-value the two adjusted values coincide
-   at K * p; BH differs only for claims beyond the best, which this
-   gate does not crown.
-4. An unregistered claim is a gate failure, not a softer violation:
-   claiming an entry_id that is not in the sealed ledger FAILs by
-   name. So does claiming a registered entry that is not the best
-   delta, and a tie for best delta crowns nobody.
-5. The report prints K next to the headline delta, always: the
-   number of comparisons done is part of the result, including when
-   the verdict refuses the winner. A refused report still names the
-   uncorrected best, its raw p-value, and its corrected verdict.
+1. Every comparison is planned before any claim: configuration,
+   subset, metric, and seed re-roll entries are distinct planned
+   identities, unique by entry_id and by (config_id, kind, variant).
+2. K is immutable once the campaign starts. The ledger is a frozen
+   value; ``register`` returns a new ledger and only before
+   ``seal``; there is no removal operation. The plan digest is
+   order-insensitive SHA-256 over campaign, alpha, and planned
+   identities. ``evaluate_claim`` accepts an ``expected_digest``
+   pin: a rebuilt ledger with shrunken K, different alpha, or
+   swapped identities fails as ``digest_mismatch`` instead of
+   crowning. Without a pin the report still prints the full digest
+   so a reviewer can compare it against the campaign-start record.
+3. The one-sided p-value is derived from delta / standard_error
+   inside this module, never supplied by the caller, so a large
+   delta with a huge standard error cannot arrive wearing a small
+   hand-written p-value. Direction is one-sided by design: the
+   claim is "better than baseline", declared before results.
+4. An unregistered claim is a gate failure, not a softer violation.
+   So are claiming a planned entry with no recorded result, claiming
+   an entry that is not the best recorded delta, and a tie for best.
+5. The report prints K next to the headline delta, always, crowned
+   or refused, names the uncorrected best with raw and adjusted
+   p-values, states the delta that would have been required to
+   pass, and carries its assumptions in the artifact itself.
 
 Honesty limits: the ledger records the comparisons it is told about.
-A campaign that evaluates configurations off-ledger and registers
-only the winner defeats any ledger; this gate makes the declared
-search budget binding and auditable (sealed digest in every report),
-it cannot observe undeclared runs. The p-value derivation assumes
-the delta estimator is approximately normal with the recorded
-standard error; a caller whose estimator is not must still record an
-honest standard error, and the normal approximation is named in the
-report assumptions rather than hidden.
+A campaign that evaluates configurations off-ledger defeats any
+ledger; the sealed digest pin makes the declared budget checkable
+against a campaign-start commitment, it cannot observe undeclared
+runs. The p-value derivation assumes the delta estimator is
+approximately normal with the recorded standard error, and the
+standard error itself is caller-recorded: a shrunken standard error
+manufactures significance, which is why results attach to planned
+identities a reviewer can audit. The crowned delta is the selected
+maximum and is biased upward as an effect estimate; the gate
+controls the crowning decision, not the estimate.
 """
 
 from __future__ import annotations
@@ -59,28 +85,42 @@ import json
 import math
 from dataclasses import dataclass
 from enum import Enum
+from statistics import NormalDist
 
 __all__ = [
     "CampaignCase",
     "ClaimReport",
-    "ComparisonEntry",
     "ComparisonKind",
     "ComparisonLedger",
     "ComparisonLedgerError",
-    "CorrectionMethod",
     "Finding",
     "FindingKind",
+    "PlannedComparison",
+    "RecordedResult",
     "Verdict",
-    "adjusted_p_values",
+    "adjusted_p",
     "case_from_json",
     "evaluate_claim",
     "one_sided_p",
     "render_summary",
+    "required_delta",
 ]
+
+ASSUMPTIONS: tuple[str, ...] = (
+    "one-sided claim declared before results: better than baseline",
+    "delta estimator approximately normal with the recorded "
+    "standard error; the standard error is caller-recorded",
+    "Bonferroni control over the planned K; valid under arbitrary "
+    "dependence between comparisons",
+    "off-ledger evaluations are invisible; the sealed plan digest "
+    "pin is the check against retroactive K shrinking",
+    "the crowned delta is the selected maximum, biased upward as "
+    "an effect estimate",
+)
 
 
 class ComparisonLedgerError(ValueError):
-    """Raised when a ledger, entry, or case is malformed."""
+    """Raised when a ledger, plan, result, or case is malformed."""
 
 
 class Verdict(Enum):
@@ -96,32 +136,17 @@ class ComparisonKind(Enum):
     SEED_REROLL = "seed_reroll"
 
 
-class CorrectionMethod(Enum):
-    BONFERRONI = "bonferroni"
-    BENJAMINI_HOCHBERG = "benjamini_hochberg"
-
-
 class FindingKind(Enum):
     WINNER_CROWNED = "winner_crowned"
     MULTIPLICITY_REFUSED = "multiplicity_refused"
     NOT_SIGNIFICANT = "not_significant"
     UNREGISTERED_CLAIM = "unregistered_claim"
+    MISSING_RESULT = "missing_result"
     NOT_BEST = "not_best"
     TIE_FOR_BEST = "tie_for_best"
     LEDGER_NOT_SEALED = "ledger_not_sealed"
+    DIGEST_MISMATCH = "digest_mismatch"
     EMPTY_LEDGER = "empty_ledger"
-
-
-_FAIL_KINDS = frozenset(
-    {
-        FindingKind.MULTIPLICITY_REFUSED,
-        FindingKind.NOT_SIGNIFICANT,
-        FindingKind.UNREGISTERED_CLAIM,
-        FindingKind.NOT_BEST,
-        FindingKind.TIE_FOR_BEST,
-        FindingKind.LEDGER_NOT_SEALED,
-    }
-)
 
 
 def _check_id(name: str, value: object) -> str:
@@ -130,16 +155,34 @@ def _check_id(name: str, value: object) -> str:
             f"{name} must be a non-empty string without surrounding "
             f"whitespace, got {value!r}"
         )
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+        raise ComparisonLedgerError(
+            f"{name} must not contain control characters, got {value!r}"
+        )
     return value
 
 
 def _check_finite(name: str, value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ComparisonLedgerError(f"{name} must be a number, got {value!r}")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ComparisonLedgerError(
+            f"{name} must be finite, got an integer too large to represent"
+        ) from None
     if not math.isfinite(number):
         raise ComparisonLedgerError(f"{name} must be finite, got {value!r}")
     return number
+
+
+def _check_standard_error(value: object) -> float:
+    standard_error = _check_finite("standard_error", value)
+    if standard_error <= 0.0:
+        raise ComparisonLedgerError(
+            f"standard_error must be positive, got {standard_error!r}"
+        )
+    return standard_error
 
 
 def one_sided_p(delta: float, standard_error: float) -> float:
@@ -149,24 +192,53 @@ def one_sided_p(delta: float, standard_error: float) -> float:
     of collapsing to exactly 0.0 through 1 - Phi(z) cancellation.
     """
     delta = _check_finite("delta", delta)
-    standard_error = _check_finite("standard_error", standard_error)
-    if standard_error <= 0.0:
-        raise ComparisonLedgerError(
-            f"standard_error must be positive, got {standard_error!r}"
-        )
+    standard_error = _check_standard_error(standard_error)
     z = delta / standard_error
     return 0.5 * math.erfc(z / math.sqrt(2.0))
 
 
+def adjusted_p(raw_p: float, comparison_count: int) -> float:
+    """Bonferroni adjusted p over the planned K."""
+    if isinstance(comparison_count, bool) or comparison_count < 1:
+        raise ComparisonLedgerError(
+            f"comparison_count must be at least 1, got {comparison_count!r}"
+        )
+    raw_p = _check_finite("raw_p", raw_p)
+    if not 0.0 <= raw_p <= 1.0:
+        raise ComparisonLedgerError(f"raw_p must be in [0, 1], got {raw_p!r}")
+    return min(1.0, comparison_count * raw_p)
+
+
+def required_delta(
+    standard_error: float, alpha: float, comparison_count: int
+) -> float:
+    """Smallest delta that would pass Bonferroni at this SE and K."""
+    standard_error = _check_standard_error(standard_error)
+    alpha = _check_finite("alpha", alpha)
+    if not 0.0 < alpha < 1.0:
+        raise ComparisonLedgerError(f"alpha must be in (0, 1), got {alpha!r}")
+    if isinstance(comparison_count, bool) or comparison_count < 1:
+        raise ComparisonLedgerError(
+            f"comparison_count must be at least 1, got {comparison_count!r}"
+        )
+    z_required = NormalDist().inv_cdf(1.0 - alpha / comparison_count)
+    return z_required * standard_error
+
+
 @dataclass(frozen=True)
-class ComparisonEntry:
-    """One registered comparison: a configuration actually evaluated."""
+class PlannedComparison:
+    """One comparison declared before evaluation: identity only.
+
+    No delta, no standard error: a plan that cannot carry results
+    can be sealed before results exist, which is the whole point.
+    ``variant`` names what distinguishes repeats of one config: the
+    seed for a seed re-roll, the subset, the metric name.
+    """
 
     entry_id: str
     config_id: str
     kind: ComparisonKind
-    delta: float
-    standard_error: float
+    variant: str
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "entry_id", _check_id("entry_id", self.entry_id))
@@ -175,13 +247,35 @@ class ComparisonEntry:
             raise ComparisonLedgerError(
                 f"kind must be a ComparisonKind, got {self.kind!r}"
             )
+        object.__setattr__(self, "variant", _check_id("variant", self.variant))
+
+    @property
+    def identity(self) -> tuple[str, ComparisonKind, str]:
+        return (self.config_id, self.kind, self.variant)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "entry_id": self.entry_id,
+            "config_id": self.config_id,
+            "kind": self.kind.value,
+            "variant": self.variant,
+        }
+
+
+@dataclass(frozen=True)
+class RecordedResult:
+    """A result attached to a planned entry after the seal."""
+
+    entry_id: str
+    delta: float
+    standard_error: float
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "entry_id", _check_id("entry_id", self.entry_id))
         object.__setattr__(self, "delta", _check_finite("delta", self.delta))
-        standard_error = _check_finite("standard_error", self.standard_error)
-        if standard_error <= 0.0:
-            raise ComparisonLedgerError(
-                f"standard_error must be positive, got {standard_error!r}"
-            )
-        object.__setattr__(self, "standard_error", standard_error)
+        object.__setattr__(
+            self, "standard_error", _check_standard_error(self.standard_error)
+        )
 
     @property
     def z(self) -> float:
@@ -194,8 +288,6 @@ class ComparisonEntry:
     def to_dict(self) -> dict[str, object]:
         return {
             "entry_id": self.entry_id,
-            "config_id": self.config_id,
-            "kind": self.kind.value,
             "delta": self.delta,
             "standard_error": self.standard_error,
             "z": self.z,
@@ -205,18 +297,19 @@ class ComparisonEntry:
 
 @dataclass(frozen=True)
 class ComparisonLedger:
-    """The campaign search budget: every comparison, then sealed.
+    """The campaign search budget: plan, seal, then record results.
 
-    Frozen value object. ``register`` and ``seal`` return new ledgers;
-    a sealed ledger refuses registration, so K cannot grow or shrink
-    after the campaign starts. There is deliberately no removal or
-    replacement operation.
+    Frozen value object. ``register``, ``seal``, and ``record`` each
+    return a new ledger. Registration closes at the seal; recording
+    opens at the seal and accepts only planned entry_ids, once each.
+    There is deliberately no removal or replacement operation, and
+    planned entries without results still count in K.
     """
 
     campaign_id: str
     alpha: float = 0.05
-    method: CorrectionMethod = CorrectionMethod.BONFERRONI
-    entries: tuple[ComparisonEntry, ...] = ()
+    planned: tuple[PlannedComparison, ...] = ()
+    results: tuple[RecordedResult, ...] = ()
     sealed: bool = False
 
     def __post_init__(self) -> None:
@@ -229,36 +322,66 @@ class ComparisonLedger:
                 f"alpha must be in (0, 1), got {alpha!r}"
             )
         object.__setattr__(self, "alpha", alpha)
-        if not isinstance(self.method, CorrectionMethod):
-            raise ComparisonLedgerError(
-                f"method must be a CorrectionMethod, got {self.method!r}"
-            )
         if not isinstance(self.sealed, bool):
             raise ComparisonLedgerError(
                 f"sealed must be a bool, got {self.sealed!r}"
             )
-        entries = tuple(self.entries)
-        seen: set[str] = set()
-        for entry in entries:
-            if not isinstance(entry, ComparisonEntry):
+        planned = tuple(self.planned)
+        seen_ids: set[str] = set()
+        seen_identities: set[tuple[str, ComparisonKind, str]] = set()
+        for entry in planned:
+            if not isinstance(entry, PlannedComparison):
                 raise ComparisonLedgerError(
-                    f"entries must be ComparisonEntry values, got {entry!r}"
+                    f"planned must hold PlannedComparison values, got {entry!r}"
                 )
-            if entry.entry_id in seen:
+            if entry.entry_id in seen_ids:
                 raise ComparisonLedgerError(
-                    f"duplicate entry_id {entry.entry_id!r}: each evaluated "
-                    "comparison registers once; a seed re-roll is its own "
-                    "entry with its own entry_id"
+                    f"duplicate entry_id {entry.entry_id!r}: each planned "
+                    "comparison registers once"
                 )
-            seen.add(entry.entry_id)
-        object.__setattr__(self, "entries", entries)
+            if entry.identity in seen_identities:
+                raise ComparisonLedgerError(
+                    f"duplicate planned identity {entry.identity!r}: the "
+                    "same config, kind, and variant planned twice is one "
+                    "comparison wearing two ids"
+                )
+            seen_ids.add(entry.entry_id)
+            seen_identities.add(entry.identity)
+        object.__setattr__(self, "planned", planned)
+        results = tuple(self.results)
+        if results and not self.sealed:
+            raise ComparisonLedgerError(
+                "results cannot exist before the seal: plan first, seal, "
+                "then record"
+            )
+        seen_results: set[str] = set()
+        for result in results:
+            if not isinstance(result, RecordedResult):
+                raise ComparisonLedgerError(
+                    f"results must hold RecordedResult values, got {result!r}"
+                )
+            if result.entry_id not in seen_ids:
+                raise ComparisonLedgerError(
+                    f"result for unplanned entry {result.entry_id!r}: "
+                    "unregistered comparisons cannot enter the ledger"
+                )
+            if result.entry_id in seen_results:
+                raise ComparisonLedgerError(
+                    f"duplicate result for entry {result.entry_id!r}"
+                )
+            seen_results.add(result.entry_id)
+        object.__setattr__(self, "results", results)
 
     @property
     def comparison_count(self) -> int:
-        """K: the number of comparisons done. Part of every result."""
-        return len(self.entries)
+        """K: planned comparisons, recorded or not. Part of the result."""
+        return len(self.planned)
 
-    def register(self, entry: ComparisonEntry) -> ComparisonLedger:
+    @property
+    def unrecorded_count(self) -> int:
+        return len(self.planned) - len(self.results)
+
+    def register(self, entry: PlannedComparison) -> ComparisonLedger:
         if self.sealed:
             raise ComparisonLedgerError(
                 "ledger is sealed: K is immutable once the campaign "
@@ -267,8 +390,8 @@ class ComparisonLedger:
         return ComparisonLedger(
             campaign_id=self.campaign_id,
             alpha=self.alpha,
-            method=self.method,
-            entries=self.entries + (entry,),
+            planned=self.planned + (entry,),
+            results=self.results,
             sealed=False,
         )
 
@@ -276,33 +399,47 @@ class ComparisonLedger:
         return ComparisonLedger(
             campaign_id=self.campaign_id,
             alpha=self.alpha,
-            method=self.method,
-            entries=self.entries,
+            planned=self.planned,
+            results=self.results,
+            sealed=True,
+        )
+
+    def record(
+        self, entry_id: str, delta: float, standard_error: float
+    ) -> ComparisonLedger:
+        if not self.sealed:
+            raise ComparisonLedgerError(
+                "ledger is not sealed: seal the plan before recording "
+                "results, so K and alpha are committed first"
+            )
+        result = RecordedResult(
+            entry_id=entry_id, delta=delta, standard_error=standard_error
+        )
+        return ComparisonLedger(
+            campaign_id=self.campaign_id,
+            alpha=self.alpha,
+            planned=self.planned,
+            results=self.results + (result,),
             sealed=True,
         )
 
     @property
     def digest(self) -> str:
-        """SHA-256 over the canonical sealed content.
+        """SHA-256 commitment to the plan: campaign, alpha, identities.
 
-        Any change to entries, alpha, or method changes the digest, so
-        a report can be checked against the exact ledger it came from
-        and a shrunken-K rebuild cannot pass as the original.
+        Order-insensitive (planned entries sorted by entry_id) and
+        result-free, so the digest computed at campaign start equals
+        the digest at claim time for the same plan, and any shrunken
+        K, changed alpha, or swapped identity digests differently.
+        Pin it at campaign start; pass it back as ``expected_digest``.
         """
         canonical = json.dumps(
             {
                 "campaign_id": self.campaign_id,
                 "alpha": self.alpha,
-                "method": self.method.value,
-                "entries": [
-                    {
-                        "entry_id": e.entry_id,
-                        "config_id": e.config_id,
-                        "kind": e.kind.value,
-                        "delta": e.delta,
-                        "standard_error": e.standard_error,
-                    }
-                    for e in self.entries
+                "planned": [
+                    entry.to_dict()
+                    for entry in sorted(self.planned, key=lambda e: e.entry_id)
                 ],
             },
             sort_keys=True,
@@ -310,39 +447,17 @@ class ComparisonLedger:
         )
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
-    def entry(self, entry_id: str) -> ComparisonEntry | None:
-        for entry in self.entries:
+    def planned_entry(self, entry_id: str) -> PlannedComparison | None:
+        for entry in self.planned:
             if entry.entry_id == entry_id:
                 return entry
         return None
 
-
-def adjusted_p_values(
-    ledger: ComparisonLedger,
-) -> tuple[tuple[str, float], ...]:
-    """Multiplicity-adjusted p per entry, in ledger order.
-
-    Bonferroni: min(1, K * p). Benjamini-Hochberg: step-up q-values,
-    monotone non-decreasing in raw-p rank, capped at 1.
-    """
-    entries = ledger.entries
-    k = len(entries)
-    if k == 0:
-        return ()
-    if ledger.method is CorrectionMethod.BONFERRONI:
-        return tuple(
-            (entry.entry_id, min(1.0, k * entry.raw_p)) for entry in entries
-        )
-    ranked = sorted(entries, key=lambda e: e.raw_p)
-    adjusted: dict[str, float] = {}
-    running = 1.0
-    for rank in range(k, 0, -1):
-        entry = ranked[rank - 1]
-        running = min(running, entry.raw_p * k / rank)
-        # max with raw_p: p * k / k can round one ulp below p, and an
-        # adjusted p below the raw p is a broken invariant, not noise.
-        adjusted[entry.entry_id] = max(entry.raw_p, min(1.0, running))
-    return tuple((entry.entry_id, adjusted[entry.entry_id]) for entry in entries)
+    def result(self, entry_id: str) -> RecordedResult | None:
+        for result in self.results:
+            if result.entry_id == entry_id:
+                return result
+        return None
 
 
 @dataclass(frozen=True)
@@ -359,8 +474,8 @@ class ClaimReport:
     campaign_id: str
     verdict: Verdict
     comparison_count: int
+    unrecorded_count: int
     alpha: float
-    method: CorrectionMethod
     ledger_digest: str
     claimed_entry_id: str
     uncorrected_best_entry_id: str | None
@@ -368,20 +483,22 @@ class ClaimReport:
     uncorrected_best_raw_p: float | None
     claimed_raw_p: float | None
     claimed_adjusted_p: float | None
+    required_delta_to_pass: float | None
     findings: tuple[Finding, ...]
+    assumptions: tuple[str, ...] = ASSUMPTIONS
 
     @property
     def headline(self) -> str:
         """Headline delta with K beside it, crowned or refused."""
         if self.uncorrected_best_entry_id is None:
             return (
-                f"no comparisons registered (K={self.comparison_count}); "
-                "no headline delta exists"
+                f"no recorded results over K={self.comparison_count} "
+                "planned comparisons; no headline delta exists"
             )
         return (
             f"best delta {self.uncorrected_best_delta:+.4f} "
             f"({self.uncorrected_best_entry_id}) over "
-            f"K={self.comparison_count} comparisons"
+            f"K={self.comparison_count} planned comparisons"
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -389,8 +506,9 @@ class ClaimReport:
             "campaign_id": self.campaign_id,
             "verdict": self.verdict.value,
             "comparison_count": self.comparison_count,
+            "unrecorded_count": self.unrecorded_count,
             "alpha": self.alpha,
-            "method": self.method.value,
+            "method": "bonferroni",
             "ledger_digest": self.ledger_digest,
             "claimed_entry_id": self.claimed_entry_id,
             "uncorrected_best_entry_id": self.uncorrected_best_entry_id,
@@ -398,51 +516,71 @@ class ClaimReport:
             "uncorrected_best_raw_p": self.uncorrected_best_raw_p,
             "claimed_raw_p": self.claimed_raw_p,
             "claimed_adjusted_p": self.claimed_adjusted_p,
+            "required_delta_to_pass": self.required_delta_to_pass,
             "headline": self.headline,
             "findings": [f.to_dict() for f in self.findings],
+            "assumptions": list(self.assumptions),
         }
 
 
-def evaluate_claim(ledger: ComparisonLedger, claimed_entry_id: str) -> ClaimReport:
+def evaluate_claim(
+    ledger: ComparisonLedger,
+    claimed_entry_id: str,
+    expected_digest: str | None = None,
+) -> ClaimReport:
     """Gate one best-config claim against the sealed ledger.
 
-    PASS only when the ledger is sealed, the claim names a registered
-    entry, that entry is the unique best delta, and its adjusted
-    p-value survives multiplicity control at the declared alpha.
+    PASS only when the ledger is sealed, the optional digest pin
+    matches the plan, the claim names a planned entry with a recorded
+    result, that entry is the unique best recorded delta, and its
+    Bonferroni adjusted p-value over the planned K survives alpha.
     Every refusal still reports the uncorrected best and K.
     """
+    if not isinstance(ledger, ComparisonLedger):
+        raise ComparisonLedgerError(
+            f"ledger must be a ComparisonLedger, got {ledger!r}"
+        )
     claimed_entry_id = _check_id("claimed_entry_id", claimed_entry_id)
-    entries = ledger.entries
-    best: ComparisonEntry | None = None
-    if entries:
-        best = max(entries, key=lambda e: e.delta)
-    adjusted = dict(adjusted_p_values(ledger))
-    claimed = ledger.entry(claimed_entry_id)
+    if expected_digest is not None:
+        expected_digest = _check_id("expected_digest", expected_digest)
+    best: RecordedResult | None = None
+    if ledger.results:
+        best = max(ledger.results, key=lambda r: r.delta)
+    claimed_plan = ledger.planned_entry(claimed_entry_id)
+    claimed = ledger.result(claimed_entry_id)
+    k = ledger.comparison_count
 
     def report(verdict: Verdict, findings: tuple[Finding, ...]) -> ClaimReport:
         return ClaimReport(
             campaign_id=ledger.campaign_id,
             verdict=verdict,
-            comparison_count=ledger.comparison_count,
+            comparison_count=k,
+            unrecorded_count=ledger.unrecorded_count,
             alpha=ledger.alpha,
-            method=ledger.method,
             ledger_digest=ledger.digest,
             claimed_entry_id=claimed_entry_id,
             uncorrected_best_entry_id=best.entry_id if best else None,
             uncorrected_best_delta=best.delta if best else None,
             uncorrected_best_raw_p=best.raw_p if best else None,
             claimed_raw_p=claimed.raw_p if claimed else None,
-            claimed_adjusted_p=adjusted.get(claimed_entry_id),
+            claimed_adjusted_p=(
+                adjusted_p(claimed.raw_p, k) if claimed and k else None
+            ),
+            required_delta_to_pass=(
+                required_delta(claimed.standard_error, ledger.alpha, k)
+                if claimed and k
+                else None
+            ),
             findings=findings,
         )
 
-    if not entries:
+    if k == 0:
         return report(
             Verdict.UNKNOWN,
             (
                 Finding(
                     FindingKind.EMPTY_LEDGER,
-                    "no comparisons registered; a best-config claim over "
+                    "no comparisons planned; a best-config claim over "
                     "K=0 is unmeasured, never a vacuous pass",
                 ),
             ),
@@ -453,9 +591,35 @@ def evaluate_claim(ledger: ComparisonLedger, claimed_entry_id: str) -> ClaimRepo
             (
                 Finding(
                     FindingKind.LEDGER_NOT_SEALED,
-                    f"K={ledger.comparison_count} is not sealed; seal the "
-                    "ledger before claiming so K cannot change under "
-                    "the claim",
+                    f"K={k} is not sealed; seal the plan before "
+                    "recording results or claiming, so K and alpha "
+                    "are committed before outcomes exist",
+                ),
+            ),
+        )
+    if expected_digest is not None and expected_digest != ledger.digest:
+        return report(
+            Verdict.FAIL,
+            (
+                Finding(
+                    FindingKind.DIGEST_MISMATCH,
+                    f"plan digest {ledger.digest} does not match the "
+                    f"pinned campaign-start digest {expected_digest}; "
+                    f"the planned set (K={k}), alpha, or identities "
+                    "changed after the commitment, so no winner is "
+                    "crowned from this ledger",
+                ),
+            ),
+        )
+    if claimed_plan is None:
+        return report(
+            Verdict.FAIL,
+            (
+                Finding(
+                    FindingKind.UNREGISTERED_CLAIM,
+                    f"claimed entry {claimed_entry_id!r} was not planned "
+                    f"in the sealed ledger (K={k}); unregistered "
+                    "comparisons are a gate failure",
                 ),
             ),
         )
@@ -464,24 +628,23 @@ def evaluate_claim(ledger: ComparisonLedger, claimed_entry_id: str) -> ClaimRepo
             Verdict.FAIL,
             (
                 Finding(
-                    FindingKind.UNREGISTERED_CLAIM,
-                    f"claimed entry {claimed_entry_id!r} is not in the "
-                    f"sealed ledger (K={ledger.comparison_count}); "
-                    "unregistered comparisons are a gate failure",
+                    FindingKind.MISSING_RESULT,
+                    f"claimed entry {claimed_entry_id!r} is planned "
+                    f"(K={k}) but has no recorded result; a claim "
+                    "without a result crowns nothing",
                 ),
             ),
         )
-    tied = [e for e in entries if e.delta == best.delta]
+    tied = [r for r in ledger.results if r.delta == best.delta]
     if len(tied) > 1:
-        names = ", ".join(sorted(e.entry_id for e in tied))
+        names = ", ".join(sorted(r.entry_id for r in tied))
         return report(
             Verdict.FAIL,
             (
                 Finding(
                     FindingKind.TIE_FOR_BEST,
                     f"tie for best delta {best.delta:+.4f} among {names} "
-                    f"over K={ledger.comparison_count} comparisons; a "
-                    "tie crowns nobody",
+                    f"over K={k} planned comparisons; a tie crowns nobody",
                 ),
             ),
         )
@@ -492,13 +655,14 @@ def evaluate_claim(ledger: ComparisonLedger, claimed_entry_id: str) -> ClaimRepo
                 Finding(
                     FindingKind.NOT_BEST,
                     f"claimed {claimed.entry_id!r} delta "
-                    f"{claimed.delta:+.4f} is not the best delta "
-                    f"{best.delta:+.4f} ({best.entry_id}) over "
-                    f"K={ledger.comparison_count} comparisons",
+                    f"{claimed.delta:+.4f} is not the best recorded "
+                    f"delta {best.delta:+.4f} ({best.entry_id}) over "
+                    f"K={k} planned comparisons",
                 ),
             ),
         )
-    claimed_adjusted = adjusted[claimed.entry_id]
+    claimed_adjusted = adjusted_p(claimed.raw_p, k)
+    needed = required_delta(claimed.standard_error, ledger.alpha, k)
     if claimed_adjusted <= ledger.alpha:
         return report(
             Verdict.PASS,
@@ -506,10 +670,9 @@ def evaluate_claim(ledger: ComparisonLedger, claimed_entry_id: str) -> ClaimRepo
                 Finding(
                     FindingKind.WINNER_CROWNED,
                     f"{claimed.entry_id} delta {claimed.delta:+.4f} over "
-                    f"K={ledger.comparison_count} comparisons: raw "
-                    f"p={claimed.raw_p:.4g}, {ledger.method.value} "
-                    f"adjusted p={claimed_adjusted:.4g} <= "
-                    f"alpha={ledger.alpha:g}",
+                    f"K={k} planned comparisons: raw "
+                    f"p={claimed.raw_p:.4g}, Bonferroni adjusted "
+                    f"p={claimed_adjusted:.4g} <= alpha={ledger.alpha:g}",
                 ),
             ),
         )
@@ -520,13 +683,18 @@ def evaluate_claim(ledger: ComparisonLedger, claimed_entry_id: str) -> ClaimRepo
                 Finding(
                     FindingKind.MULTIPLICITY_REFUSED,
                     f"uncorrected best {claimed.entry_id} delta "
-                    f"{claimed.delta:+.4f} over "
-                    f"K={ledger.comparison_count} comparisons looks "
-                    f"significant raw (p={claimed.raw_p:.4g} <= "
-                    f"alpha={ledger.alpha:g}) but "
-                    f"{ledger.method.value} adjusted "
-                    f"p={claimed_adjusted:.4g} > alpha; no winner is "
-                    "crowned from a best-of-K search",
+                    f"{claimed.delta:+.4f} over K={k} planned "
+                    f"comparisons looks significant raw "
+                    f"(p={claimed.raw_p:.4g} <= alpha={ledger.alpha:g}) "
+                    f"but Bonferroni adjusted p={claimed_adjusted:.4g} "
+                    f"> alpha; at this standard error a delta of at "
+                    f"least {needed:+.4f} was required to crown a "
+                    "winner from a best-of-K search. Legitimate next "
+                    "moves: a fresh pre-registered confirmation run, "
+                    "more data per config, or a smaller planned K "
+                    "next campaign. Re-rolling seeds, splitting the "
+                    "campaign, or raising alpha after seeing results "
+                    "manufactures the winner this gate exists to refuse",
                 ),
             ),
         )
@@ -536,10 +704,11 @@ def evaluate_claim(ledger: ComparisonLedger, claimed_entry_id: str) -> ClaimRepo
             Finding(
                 FindingKind.NOT_SIGNIFICANT,
                 f"best {claimed.entry_id} delta {claimed.delta:+.4f} "
-                f"over K={ledger.comparison_count} comparisons is not "
-                f"significant even uncorrected (raw "
-                f"p={claimed.raw_p:.4g} > alpha={ledger.alpha:g}); "
-                f"adjusted p={claimed_adjusted:.4g}",
+                f"over K={k} planned comparisons is not significant "
+                f"even uncorrected (raw p={claimed.raw_p:.4g} > "
+                f"alpha={ledger.alpha:g}); adjusted "
+                f"p={claimed_adjusted:.4g}; a delta of at least "
+                f"{needed:+.4f} was required at this standard error",
             ),
         ),
     )
@@ -553,8 +722,9 @@ def render_summary(report: ClaimReport) -> str:
         ),
         f"  {report.headline}",
         (
-            f"  method={report.method.value} alpha={report.alpha:g} "
-            f"ledger_digest={report.ledger_digest[:16]}"
+            f"  method=bonferroni alpha={report.alpha:g} "
+            f"unrecorded={report.unrecorded_count} "
+            f"plan_digest={report.ledger_digest}"
         ),
     ]
     if report.uncorrected_best_raw_p is not None:
@@ -568,15 +738,18 @@ def render_summary(report: ClaimReport) -> str:
         )
     for finding in report.findings:
         lines.append(f"  [{finding.kind.value}] {finding.detail}")
+    for assumption in report.assumptions:
+        lines.append(f"  assumption: {assumption}")
     return "\n".join(lines)
 
 
 @dataclass(frozen=True)
 class CampaignCase:
-    """A recorded campaign: sealed ledger plus the claim to gate."""
+    """A recorded campaign: sealed plan, results, claim, digest pin."""
 
     ledger: ComparisonLedger
     claimed_entry_id: str
+    expected_digest: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.ledger, ComparisonLedger):
@@ -588,6 +761,12 @@ class CampaignCase:
             "claimed_entry_id",
             _check_id("claimed_entry_id", self.claimed_entry_id),
         )
+        if self.expected_digest is not None:
+            object.__setattr__(
+                self,
+                "expected_digest",
+                _check_id("expected_digest", self.expected_digest),
+            )
 
 
 def _as_object(value: object, label: str) -> dict[str, object]:
@@ -617,79 +796,105 @@ def _required(obj: dict[str, object], key: str, label: str) -> object:
     return obj[key]
 
 
+def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    obj: dict[str, object] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ComparisonLedgerError(
+                f"duplicate JSON key {key!r}: a case file that says two "
+                "things about one field is refused, never last-wins"
+            )
+        obj[key] = value
+    return obj
+
+
 _KIND_BY_VALUE: dict[str, ComparisonKind] = {k.value: k for k in ComparisonKind}
-_METHOD_BY_VALUE: dict[str, CorrectionMethod] = {
-    m.value: m for m in CorrectionMethod
-}
 
 
 def case_from_json(text: str) -> CampaignCase:
-    """Parse a recorded campaign case. Strict: unknown keys refused.
+    """Parse a recorded campaign case. Strict, no silent defaults.
 
-    A case file is a sealed campaign by construction: entries are
-    registered, then the ledger is sealed, then the claim is gated.
-    There is no JSON spelling for an unsealed or shrunken ledger.
+    The file spells the two phases separately: ``planned`` identities
+    are registered and sealed, then ``results`` attach by entry_id.
+    ``alpha`` and per-entry ``kind`` and ``variant`` are required, so
+    pre-specification is declared, never defaulted. Duplicate JSON
+    keys are refused. ``expected_digest`` pins the campaign-start
+    plan commitment when the caller has one.
     """
     try:
-        parsed: object = json.loads(text)
+        parsed: object = json.loads(text, object_pairs_hook=_no_duplicate_keys)
     except json.JSONDecodeError as exc:
         raise ComparisonLedgerError(f"case is not valid JSON: {exc}") from exc
     root = _as_object(parsed, "case")
     _reject_unknown(
         root,
         frozenset(
-            {"campaign_id", "alpha", "method", "entries", "claimed_entry_id"}
+            {
+                "campaign_id",
+                "alpha",
+                "planned",
+                "results",
+                "claimed_entry_id",
+                "expected_digest",
+            }
         ),
         "case",
     )
     campaign_id = _check_id("campaign_id", _required(root, "campaign_id", "case"))
-    alpha = _check_finite("alpha", root.get("alpha", 0.05))
-    method_value = root.get("method", CorrectionMethod.BONFERRONI.value)
-    if not isinstance(method_value, str) or method_value not in _METHOD_BY_VALUE:
-        raise ComparisonLedgerError(
-            f"method must be one of {sorted(_METHOD_BY_VALUE)}, "
-            f"got {method_value!r}"
-        )
-    raw_entries = _required(root, "entries", "case")
-    if not isinstance(raw_entries, list):
-        raise ComparisonLedgerError("entries must be a JSON array")
-    ledger = ComparisonLedger(
-        campaign_id=campaign_id,
-        alpha=alpha,
-        method=_METHOD_BY_VALUE[method_value],
-    )
-    for index, raw_entry in enumerate(raw_entries):
-        label = f"entries[{index}]"
+    alpha = _check_finite("alpha", _required(root, "alpha", "case"))
+    raw_planned = _required(root, "planned", "case")
+    if not isinstance(raw_planned, list):
+        raise ComparisonLedgerError("planned must be a JSON array")
+    ledger = ComparisonLedger(campaign_id=campaign_id, alpha=alpha)
+    for index, raw_entry in enumerate(raw_planned):
+        label = f"planned[{index}]"
         obj = _as_object(raw_entry, label)
         _reject_unknown(
             obj,
-            frozenset(
-                {"entry_id", "config_id", "kind", "delta", "standard_error"}
-            ),
+            frozenset({"entry_id", "config_id", "kind", "variant"}),
             label,
         )
-        kind_value = obj.get("kind", ComparisonKind.CONFIG.value)
+        kind_value = _required(obj, "kind", label)
         if not isinstance(kind_value, str) or kind_value not in _KIND_BY_VALUE:
             raise ComparisonLedgerError(
                 f"{label}.kind must be one of {sorted(_KIND_BY_VALUE)}, "
                 f"got {kind_value!r}"
             )
         ledger = ledger.register(
-            ComparisonEntry(
-                entry_id=_check_id(
-                    "entry_id", _required(obj, "entry_id", label)
-                ),
+            PlannedComparison(
+                entry_id=_check_id("entry_id", _required(obj, "entry_id", label)),
                 config_id=_check_id(
                     "config_id", _required(obj, "config_id", label)
                 ),
                 kind=_KIND_BY_VALUE[kind_value],
-                delta=_check_finite("delta", _required(obj, "delta", label)),
-                standard_error=_check_finite(
-                    "standard_error", _required(obj, "standard_error", label)
-                ),
+                variant=_check_id("variant", _required(obj, "variant", label)),
             )
+        )
+    ledger = ledger.seal()
+    raw_results = _required(root, "results", "case")
+    if not isinstance(raw_results, list):
+        raise ComparisonLedgerError("results must be a JSON array")
+    for index, raw_result in enumerate(raw_results):
+        label = f"results[{index}]"
+        obj = _as_object(raw_result, label)
+        _reject_unknown(
+            obj, frozenset({"entry_id", "delta", "standard_error"}), label
+        )
+        ledger = ledger.record(
+            entry_id=_check_id("entry_id", _required(obj, "entry_id", label)),
+            delta=_check_finite("delta", _required(obj, "delta", label)),
+            standard_error=_check_finite(
+                "standard_error", _required(obj, "standard_error", label)
+            ),
         )
     claimed = _check_id(
         "claimed_entry_id", _required(root, "claimed_entry_id", "case")
     )
-    return CampaignCase(ledger=ledger.seal(), claimed_entry_id=claimed)
+    expected = root.get("expected_digest")
+    return CampaignCase(
+        ledger=ledger,
+        claimed_entry_id=claimed,
+        expected_digest=(
+            _check_id("expected_digest", expected) if expected is not None else None
+        ),
+    )

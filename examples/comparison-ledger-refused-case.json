@@ -1,0 +1,229 @@
+{
+  "campaign_id": "recorded-noise-best-of-20",
+  "alpha": 0.05,
+  "planned": [
+    {
+      "entry_id": "cfg-00",
+      "config_id": "cfg-00",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-01",
+      "config_id": "cfg-01",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-02",
+      "config_id": "cfg-02",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-03",
+      "config_id": "cfg-03",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-04",
+      "config_id": "cfg-04",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-05",
+      "config_id": "cfg-05",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-06",
+      "config_id": "cfg-06",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-07",
+      "config_id": "cfg-07",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-08",
+      "config_id": "cfg-08",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-09",
+      "config_id": "cfg-09",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-10",
+      "config_id": "cfg-10",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-11",
+      "config_id": "cfg-11",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-12",
+      "config_id": "cfg-12",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-13",
+      "config_id": "cfg-13",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-14",
+      "config_id": "cfg-14",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-15",
+      "config_id": "cfg-15",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-16",
+      "config_id": "cfg-16",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-17",
+      "config_id": "cfg-17",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-18",
+      "config_id": "cfg-18",
+      "kind": "config",
+      "variant": "primary"
+    },
+    {
+      "entry_id": "cfg-19",
+      "config_id": "cfg-19",
+      "kind": "config",
+      "variant": "primary"
+    }
+  ],
+  "results": [
+    {
+      "entry_id": "cfg-00",
+      "delta": 0.094172,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-01",
+      "delta": -0.139658,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-02",
+      "delta": -0.067971,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-03",
+      "delta": 0.03705,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-04",
+      "delta": -0.101635,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-05",
+      "delta": -0.007212,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-06",
+      "delta": 0.01792,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-07",
+      "delta": -0.08311,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-08",
+      "delta": -0.130904,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-09",
+      "delta": 0.019389,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-10",
+      "delta": 0.099325,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-11",
+      "delta": -0.064698,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-12",
+      "delta": -0.033367,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-13",
+      "delta": 0.164567,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-14",
+      "delta": -0.055889,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-15",
+      "delta": -0.051416,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-16",
+      "delta": 0.240412,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-17",
+      "delta": -0.153108,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-18",
+      "delta": 0.079647,
+      "standard_error": 0.1
+    },
+    {
+      "entry_id": "cfg-19",
+      "delta": -0.200365,
+      "standard_error": 0.1
+    }
+  ],
+  "claimed_entry_id": "cfg-16"
+}

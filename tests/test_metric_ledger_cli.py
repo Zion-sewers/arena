@@ -3346,14 +3346,15 @@ def test_comparison_ledger_scans_comparison_count(monkeypatch, capsys):
         "comparison-ledger",
         [
             (
-                r"^  best delta [+-]\d+\.\d+ \(\S+\) over K=\d+ comparisons$",
+                r"^  best delta [+-]\d+\.\d+ \(\S+\) over K=\d+ planned comparisons$",
                 "comparison_count",
                 "headline delta with K beside it",
             ),
             (
-                r"^  method=\S+ alpha=[\d.]+ ledger_digest=[0-9a-f]+$",
+                r"^  method=bonferroni alpha=[\d.]+ unrecorded=\d+ plan_digest=[0-9a-f]+$",
                 None,
-                "method, alpha, and sealed digest row (declared component)",
+                "method, alpha, unrecorded count, plan digest row "
+                "(declared component)",
             ),
             (
                 r"^  uncorrected best raw p=[\d.eE+-]+$",

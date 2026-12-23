@@ -171,6 +171,11 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.comparison_ledger_demo
       - name: Comparison-ledger CLI (recorded best-of-20 campaign, real effect crowned)
         run: agenteval-bench comparison-ledger --case examples/comparison-ledger-case.json
+      - name: Comparison-ledger CLI (recorded noise campaign, winner refused)
+        run: |
+          set +e
+          agenteval-bench comparison-ledger --case examples/comparison-ledger-refused-case.json
+          test $? -eq 1 || { echo "comparison-ledger on the noise case must exit 1 (winner refused)" >&2; exit 1; }
       - name: Expansion-attribution demo (ranking by introduced precision; distractor-heavy, displacement, idle-strategy cases)
         run: PYTHONPATH=src python -m agenteval_bench.expansion_attribution_demo
       - name: Expansion-attribution CLI (recorded 50-case suite, three strategies ranked)
