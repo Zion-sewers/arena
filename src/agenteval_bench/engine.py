@@ -180,43 +180,15 @@ class EvalRunner:
         # One draw per case, taken in suite order before dispatch, so
         # the recorded stream does not depend on the declared ceiling.
         rng_draws = [rng.random() for _case in suite.cases]
-        active = [case for case in suite.cases if not case.skip]
 
         def call_agent(case: EvalCase) -> str:
             if seeded_agent_fn is not None:
                 return seeded_agent_fn(case.input, seed)
             return agent_fn(case.input)
 
-        # Bounded fan-out (arena#90): case dispatch runs under the
-        # suite's declared case_dispatch ceiling. The shipped default
-        # ceiling of one dispatches inline, sequentially, exactly as
-        # before; a raised ceiling is the suite author's recorded
-        # decision, with its rationale in the config.
-        agent_outputs = bounded_map(active, call_agent, fan_out.case_dispatch)
-        output_by_case = {
-            id(case): output for case, output in zip(active, agent_outputs, strict=True)
-        }
-
-        results: list[EvalResult] = []
-        outputs: dict[str, str] = {}
-        for case, rng_draw in zip(suite.cases, rng_draws, strict=True):
-            if case.skip:
-                results.append(
-                    EvalResult(
-                        case_id=case.id,
-                        passed=False,
-                        score=0.0,
-                        details={
-                            "skipped": True,
-                            "rng_draw": rng_draw,
-                            "fan_out": fan_out.as_dict(),
-                        },
-                    )
-                )
-                continue
-
-            agent_output = output_by_case[id(case)]
-            outputs[case.id] = agent_output
+        def score_case(
+            case: EvalCase, agent_output: str, rng_draw: float
+        ) -> EvalResult:
             result = self.scorer.score(case, agent_output)
             result.details["rng_draw"] = rng_draw
             result.details["fan_out"] = fan_out.as_dict()
@@ -226,7 +198,63 @@ class EvalRunner:
                 matrix,
                 signals_by_case.get(case.id, EscalationSignals()),
             )
-            results.append(result)
+            return result
+
+        def skipped_result(case: EvalCase, rng_draw: float) -> EvalResult:
+            return EvalResult(
+                case_id=case.id,
+                passed=False,
+                score=0.0,
+                details={
+                    "skipped": True,
+                    "rng_draw": rng_draw,
+                    "fan_out": fan_out.as_dict(),
+                },
+            )
+
+        results: list[EvalResult] = []
+        outputs: dict[str, str] = {}
+        if fan_out.case_dispatch.ceiling == 1:
+            # The shipped default: dispatch and scoring stay
+            # interleaved case by case, exactly the pre-fan-out
+            # semantics. A scoring failure stops the run before later
+            # agent calls are paid for.
+            for case, rng_draw in zip(suite.cases, rng_draws, strict=True):
+                if case.skip:
+                    results.append(skipped_result(case, rng_draw))
+                    continue
+                agent_output = call_agent(case)
+                outputs[case.id] = agent_output
+                results.append(score_case(case, agent_output, rng_draw))
+            return results, outputs
+
+        # Bounded fan-out (arena#90): a raised ceiling is the suite
+        # author's recorded decision. Outputs are keyed by suite
+        # position, never by case identity: a suite may repeat the
+        # same case object to probe a stateful agent, and each
+        # position keeps its own output.
+        active_positions = [
+            position
+            for position, case in enumerate(suite.cases)
+            if not case.skip
+        ]
+        agent_outputs = bounded_map(
+            [suite.cases[position] for position in active_positions],
+            call_agent,
+            fan_out.case_dispatch,
+        )
+        output_by_position = dict(
+            zip(active_positions, agent_outputs, strict=True)
+        )
+        for position, (case, rng_draw) in enumerate(
+            zip(suite.cases, rng_draws, strict=True)
+        ):
+            if case.skip:
+                results.append(skipped_result(case, rng_draw))
+                continue
+            agent_output = output_by_position[position]
+            outputs[case.id] = agent_output
+            results.append(score_case(case, agent_output, rng_draw))
 
         return results, outputs
 
