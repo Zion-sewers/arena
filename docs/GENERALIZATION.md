@@ -64,7 +64,7 @@ Loss in [0, 1], confidence `1 - delta`:
 
 - VC dimension `d` [established]:
   `epsilon = sqrt(8/n * (d * ln(2en/d) + ln(4/delta)))`, the
-  two-sided uniform-convergence bound for [0, 1] loss, Shalev-Shwartz
+  two-sided uniform-convergence bound for 0-1 loss over a binary-valued class (graded scorers need pseudo-dimension, not VC dimension), Shalev-Shwartz
   and Ben-David, Understanding Machine Learning, Theorem 6.11 with
   the Sauer growth bound. With probability at least `1 - delta`,
   the sup over the class of |risk - empirical risk| is at most

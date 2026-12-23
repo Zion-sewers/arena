@@ -5740,7 +5740,7 @@ def cmd_generalization(args: list[str]) -> int:
         return 1
     try:
         text = Path(registry_path).read_text(encoding="utf-8")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         print(f"Error: cannot read registry: {e}", file=sys.stderr)
         return 1
     try:
@@ -5766,9 +5766,13 @@ def cmd_generalization(args: list[str]) -> int:
         print(report.summary())
         print(ledger_audit.summary("generalization"))
     if out:
-        Path(out).write_text(
-            json.dumps(payload, indent=2) + "\n", encoding="utf-8"
-        )
+        try:
+            Path(out).write_text(
+                json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+            )
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 1
     return 0 if report.all_verified else 2
 
 

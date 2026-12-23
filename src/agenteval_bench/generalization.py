@@ -231,6 +231,8 @@ class LearnedComponent:
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("component name must be a non-empty string")
         object.__setattr__(self, "name", str(self.name))
+        if "\n" in self.name or "\r" in self.name:
+            raise ValueError("name must not contain newlines")
         try:
             object.__setattr__(self, "kind", ComponentKind(self.kind))
         except ValueError:
@@ -411,6 +413,8 @@ class GeneralizationRecord:
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("record name must be a non-empty string")
         object.__setattr__(self, "name", str(self.name))
+        if "\n" in self.name or "\r" in self.name:
+            raise ValueError("name must not contain newlines")
         try:
             object.__setattr__(self, "kind", ComponentKind(self.kind))
             object.__setattr__(self, "status", GeneralizationStatus(self.status))
@@ -464,7 +468,10 @@ class GeneralizationRecord:
                 raise ValueError("record margin_radius disagrees with the margin bound")
         if not isinstance(self.reasons, tuple):
             raise TypeError("reasons must be a tuple of non-empty strings")
-        plain_reasons = tuple(str(r) for r in tuple.__iter__(self.reasons))
+        raw_reasons = [r for r in tuple.__iter__(self.reasons)]
+        if not all(type(r) is str for r in raw_reasons):
+            raise TypeError("reasons must be plain strings")
+        plain_reasons = tuple(raw_reasons)
         if not all(plain_reasons):
             raise ValueError("reasons must be a tuple of non-empty strings")
         object.__setattr__(self, "reasons", plain_reasons)
@@ -700,6 +707,8 @@ def required_n(
         _require_exact("policy", policy, GeneralizationPolicy)
     active = policy if policy is not None else default_generalization_policy()
     kind = ComponentKind(component_kind) if component_kind is not None else None
+    if kind is ComponentKind.JUDGE and bound.kind is not BoundKind.MARGIN:
+        return None  # judge margin lives outside this bound; no n alone passes
     if bound.kind is BoundKind.MARGIN and not active.allow_margin_shape_only:
         return None  # no n verifies a shape-only bound the policy refuses
     if bound.kind is BoundKind.MARGIN and kind is ComponentKind.JUDGE:
@@ -808,22 +817,29 @@ class RegistryReport:
         if len(set(names)) != len(names):
             raise ValueError("registry report records must have unique names")
 
+    def _require_exact_self(self) -> None:
+        _require_exact("report", self, RegistryReport)
+
     @property
     def assessing_policy(self) -> GeneralizationPolicy:
+        self._require_exact_self()
         return self.policy if self.policy is not None else default_generalization_policy()
 
     @property
     def all_verified(self) -> bool:
+        self._require_exact_self()
         return all(may_gate(record, self.assessing_policy) for record in self.records)
 
     @property
     def unverified(self) -> tuple[GeneralizationRecord, ...]:
+        self._require_exact_self()
         return tuple(
             record for record in self.records if not may_gate(record, self.assessing_policy)
         )
 
     @property
     def family_confidence(self) -> float | None:
+        self._require_exact_self()
         counted = [
             record
             for record in self.records
@@ -835,6 +851,7 @@ class RegistryReport:
 
     @property
     def family_excluded(self) -> int:
+        self._require_exact_self()
         return sum(
             1
             for record in self.records
@@ -842,6 +859,7 @@ class RegistryReport:
         )
 
     def summary(self) -> str:
+        self._require_exact_self()
         lines: list[str] = []
         for record in self.records:
             line = f"{record.name} ({record.kind.value}): {record.status.value.upper()}"
@@ -877,6 +895,7 @@ class RegistryReport:
         return "\n".join(lines)
 
     def to_dict(self) -> dict[str, object]:
+        self._require_exact_self()
         policy = self.assessing_policy
         return {
             "all_verified": self.all_verified,
@@ -902,9 +921,12 @@ def assess_registry(
     An empty registry verifies nothing, so it cannot pass a gate by
     having no unverified members.
     """
-    if isinstance(components, (str, bytes, Mapping)) or not isinstance(components, Sequence):
-        raise TypeError(f"components must be a sequence, got {type(components).__name__}")
-    components = tuple(components)
+    if isinstance(components, tuple):
+        components = tuple([c for c in tuple.__iter__(components)])
+    elif isinstance(components, list):
+        components = tuple([c for c in list.__iter__(components)])
+    else:
+        raise TypeError(f"components must be a list or tuple, got {type(components).__name__}")
     if not components:
         raise ValueError("registry requires at least one component")
     for component in components:

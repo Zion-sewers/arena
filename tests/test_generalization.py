@@ -610,7 +610,7 @@ def test_registry_records_must_be_a_tuple() -> None:
     record = assess(_vc_router())
     with pytest.raises(TypeError, match="must be a tuple"):
         RegistryReport(records=[record])  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="must be a sequence"):
+    with pytest.raises(TypeError, match="must be a list or tuple"):
         assess_registry("router-a")  # type: ignore[arg-type]
 
 
@@ -883,3 +883,45 @@ def test_required_n_honest_under_shape_only_and_margin_floor() -> None:
     record = assess(thin_judge)
     assert record.status == "unverified"
     assert not any("required_n=" in reason for reason in record.reasons)
+
+
+def test_assess_registry_container_cannot_hide_members() -> None:
+    verified = _vc_router()
+    unverified = LearnedComponent(name="scorer-c", kind="scorer", n_train=10, empirical_risk=0.1)
+
+    class HidingList(list):  # type: ignore[type-arg]
+        def __iter__(self):  # type: ignore[no-untyped-def]
+            return iter((verified,))
+
+    report = assess_registry(HidingList((verified, unverified)))
+    assert len(report.records) == 2
+    assert report.all_verified is False
+    with pytest.raises(TypeError):
+        assess_registry(c for c in [verified])  # type: ignore[arg-type]
+
+
+def test_required_n_judge_without_margin_bound_is_none() -> None:
+    assert (
+        required_n(
+            BoundSpec(kind="vc_dimension", dimension=50),
+            empirical_risk=0.05,
+            component_kind="judge",
+        )
+        is None
+    )
+
+
+def test_registry_report_subclass_cannot_mint_all_verified() -> None:
+    class EvilReport(RegistryReport):
+        @property
+        def all_verified(self) -> bool:  # type: ignore[override]
+            return True
+
+    unverified = assess(
+        LearnedComponent(name="scorer-c", kind="scorer", n_train=10, empirical_risk=0.1)
+    )
+    report = EvilReport(records=(unverified,))
+    with pytest.raises(TypeError):
+        _ = report.summary()
+    with pytest.raises(TypeError):
+        report.to_dict()
