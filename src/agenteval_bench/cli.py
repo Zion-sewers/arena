@@ -3665,6 +3665,75 @@ def cmd_error_gates(args: list[str]) -> int:
     return 2
 
 
+def cmd_scale_separation(args: list[str]) -> int:
+    """Scale-separated eval reporting gate over a recorded case.
+
+    Reads a trace, declared per-stratum floors, and a benign
+    deformation battery (arena#101). Exit 0 = PASS (every stratum
+    green, stability inside its bound), 1 = FAIL (a red stratum
+    or an out-of-bound deformation), 2 = UNKNOWN or bad input.
+    The positional end-to-end score is printed as context only;
+    it never decides the exit.
+    """
+    from agenteval_bench.scale_separation import (
+        ScaleSeparationError,
+        ScaleVerdict,
+        case_from_json,
+        render_gate_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: scale-separation takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            result = case_from_json(f.read()).run()
+    except (OSError, ScaleSeparationError) as e:
+        print(f"Error: cannot run scale-separation case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured(
+        {"scale_max_stratum_diff": result.max_stratum_diff is not None}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "scale-separation",
+        "scale_max_stratum_diff": result.max_stratum_diff,
+        **result.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_gate_summary(result))
+        if result.max_stratum_diff is not None:
+            print(f"scale_max_stratum_diff: {result.max_stratum_diff:.4f}")
+        print(ledger_audit.summary("scale-separation"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if result.verdict is ScaleVerdict.PASS:
+        return 0
+    if result.verdict is ScaleVerdict.FAIL:
+        return 1
+    return 2
+
+
 def cmd_dream(args: list[str]) -> int:
     """Dream-state replay over sampled historical answers (arena#71).
 
@@ -5905,6 +5974,12 @@ def main() -> None:
         print("                                 2 UNKNOWN or bad input)")
         print("                                (gates at error classes;")
         print("                                 aggregate never decides)")
+        print("       agenteval-bench scale-separation --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 UNKNOWN or bad input)")
+        print("                                (step/subtask/trajectory strata;")
+        print("                                 end-to-end never gates)")
         print("       agenteval-bench dream --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                [--strict-ledger]")
@@ -6065,6 +6140,8 @@ def main() -> None:
         sys.exit(cmd_contamination(rest))
     elif cmd == "error-gates":
         sys.exit(cmd_error_gates(rest))
+    elif cmd == "scale-separation":
+        sys.exit(cmd_scale_separation(rest))
     elif cmd == "dream":
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":

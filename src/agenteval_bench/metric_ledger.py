@@ -1563,6 +1563,35 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "scale_max_stratum_diff": MetricSpec(
+            name="scale_max_stratum_diff",
+            kind=MetricKind.HARD,
+            phenomenon="largest per-stratum score movement (step, "
+            "subtask, trajectory) across the declared benign "
+            "deformation battery in the scale-separated gate "
+            "(arena#101)",
+            assumptions=(
+                _a(
+                    "The diff is computed only over deformations "
+                    "verified benign (same steps, scores, "
+                    "dependencies, and outcome; order and output "
+                    "whitespace may differ), so a small diff is "
+                    "stability under presentation change, not "
+                    "evidence the underlying scores are right",
+                    "the diff is quoted as an accuracy or quality "
+                    "guarantee",
+                ),
+                _a(
+                    "Strata aggregate in canonical step-id order, "
+                    "so a diff of exactly 0.0 is the constructed "
+                    "invariance of the aggregation, and the gate "
+                    "still requires every stratum at or above its "
+                    "declared floor",
+                    "a zero diff is quoted without the stratum "
+                    "scores and floors beside it",
+                ),
+            ),
+        ),
         "dispatch_top_ceiling_share": MetricSpec(
             name="dispatch_top_ceiling_share",
             kind=MetricKind.HARD,
