@@ -117,7 +117,7 @@ class SourceDoc:
 
     doc_id: str
     slice_id: str
-    update_frequency: UpdateFrequency = UpdateFrequency.SLOW
+    update_frequency: UpdateFrequency
 
     def __post_init__(self) -> None:
         _require_text(self.doc_id, "source doc id")
@@ -272,8 +272,19 @@ class GroundednessPolicy:
 class AxisResult:
     axis: GroundednessAxis
     verdict: AxisVerdict
-    value: float | None  # None when UNMEASURED: absent is not zero.
+    value: float | None  # None when absent: absent is not zero.
     detail: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.axis, GroundednessAxis):
+            raise TypeError("axis must be a GroundednessAxis")
+        if not isinstance(self.verdict, AxisVerdict):
+            raise TypeError("verdict must be an AxisVerdict")
+        if self.value is not None:
+            _require_unit(self.value, "axis value")
+        if self.verdict in (AxisVerdict.PASS, AxisVerdict.FAIL) and self.value is None:
+            raise ValueError("a PASS/FAIL axis result must carry its measured value")
+        _require_text(self.detail, "axis detail")
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -295,6 +306,20 @@ class CaseResult:
     missing_required: tuple[str, ...]
     unsupported_claims: tuple[str, ...]
     citation_failures: tuple[tuple[str, str], ...]  # (claim_id, reason)
+
+    def __post_init__(self) -> None:
+        _require_text(self.case_id, "case id")
+        _require_text(self.slice_id, "slice id")
+        if not isinstance(self.axes, tuple) or {a.axis for a in self.axes} != set(
+            GroundednessAxis
+        ) or len(self.axes) != len(GroundednessAxis):
+            raise ValueError("case result must carry exactly one result per axis")
+        if not isinstance(self.attribution, StageAttribution):
+            raise TypeError("attribution must be a StageAttribution")
+        if not isinstance(self.route, Route):
+            raise TypeError("route must be a Route")
+        if self.rank_instability is not None:
+            _require_unit(self.rank_instability, "rank_instability")
 
     @property
     def verdict(self) -> AxisVerdict:
@@ -337,6 +362,18 @@ class SliceResult:
     baseline_mean_coverage: float | None
     coverage_regression: bool
     route: Route
+    matched_cases: int = 0
+
+    def __post_init__(self) -> None:
+        _require_text(self.slice_id, "slice id")
+        for name in ("mean_coverage", "baseline_mean_coverage"):
+            value = getattr(self, name)
+            if value is not None:
+                _require_unit(value, name)
+        if isinstance(self.matched_cases, bool) or not isinstance(self.matched_cases, int):
+            raise TypeError("matched_cases must be an int")
+        if self.matched_cases < 0:
+            raise ValueError("matched_cases must not be negative")
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -348,6 +385,7 @@ class SliceResult:
             "baseline_mean_coverage": self.baseline_mean_coverage,
             "coverage_regression": self.coverage_regression,
             "route": self.route.value,
+            "matched_cases": self.matched_cases,
         }
 
 
@@ -363,6 +401,22 @@ class GroundednessReport:
     attribution_accuracy: float | None
     labeled_cases: int
     attribution_gate_verdict: AxisVerdict = AxisVerdict.UNMEASURED
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "report name")
+        if self.attribution_accuracy is not None:
+            _require_unit(self.attribution_accuracy, "attribution_accuracy")
+            if self.attribution_gate_verdict is AxisVerdict.UNMEASURED:
+                raise ValueError(
+                    "a measured attribution accuracy must carry a PASS/FAIL gate"
+                )
+            if self.labeled_cases <= 0:
+                raise ValueError("measured attribution accuracy needs labeled cases")
+        elif self.attribution_gate_verdict is not AxisVerdict.UNMEASURED:
+            raise ValueError(
+                "no attribution accuracy means the gate is UNMEASURED, "
+                "never PASS or FAIL"
+            )
 
     @property
     def verdict(self) -> AxisVerdict:
@@ -383,6 +437,14 @@ class GroundednessReport:
             for slice_result in self.slices
         ):
             return AxisVerdict.FAIL
+        if any(
+            slice_result.coverage_regression
+            and slice_result.update_frequency is None
+            for slice_result in self.slices
+        ):
+            # Unknown freshness must not downgrade a possibly
+            # fast-slice regression to a green result.
+            return AxisVerdict.UNMEASURED
         if AxisVerdict.UNMEASURED in verdicts:
             return AxisVerdict.UNMEASURED
         return AxisVerdict.PASS
@@ -414,6 +476,7 @@ class GroundednessReport:
         values = [
             c.axis(axis).value for c in self.cases
             if c.axis(axis).value is not None
+            and c.axis(axis).verdict in (AxisVerdict.PASS, AxisVerdict.FAIL)
         ]
         return sum(values) / len(values) if values else None
 
@@ -428,7 +491,8 @@ class GroundednessReport:
             mean = self.axis_mean(axis)
             rendered = f"{mean:.4f}" if mean is not None else "unmeasured"
             measured = sum(
-                1 for c in self.cases if c.axis(axis).value is not None
+                1 for c in self.cases
+                if c.axis(axis).verdict in (AxisVerdict.PASS, AxisVerdict.FAIL)
             )
             lines.append(
                 f"  {axis.value}: {self.axis_verdict(axis).value} "
@@ -545,7 +609,8 @@ class GroundednessSuite:
 
 
 def _rank_instability(case: GroundednessCase) -> float | None:
-    """1 - mean Jaccard of retrieved sets across repeated runs.
+    """Mean instability across repeated runs: max of set churn
+    (1 - Jaccard) and Kendall tau rank distance on common items.
 
     The baseline ranking counts as one run. Fewer than two rankings in
     total means the signal is absent: None, never a stable-looking 0.
@@ -553,15 +618,29 @@ def _rank_instability(case: GroundednessCase) -> float | None:
     rankings = (case.retrieved_doc_ids, *case.repeated_retrievals)
     if len(rankings) < 2:
         return None
-    sets = [set(r) for r in rankings]
     total = 0.0
     pairs = 0
-    for i in range(len(sets)):
-        for j in range(i + 1, len(sets)):
-            union = sets[i] | sets[j]
-            total += 1.0 if not union else len(sets[i] & sets[j]) / len(union)
+    for i in range(len(rankings)):
+        for j in range(i + 1, len(rankings)):
+            left, right = rankings[i], rankings[j]
+            union = set(left) | set(right)
+            jaccard = 1.0 if not union else len(set(left) & set(right)) / len(union)
+            # Rank order matters, not only membership: Kendall tau
+            # distance over the common items, so a reversed ranking
+            # is maximally unstable even with identical sets.
+            common = [doc for doc in left if doc in set(right)]
+            discordant = 0
+            comparable = 0
+            right_pos = {doc: idx for idx, doc in enumerate(right)}
+            for a in range(len(common)):
+                for b in range(a + 1, len(common)):
+                    comparable += 1
+                    if right_pos[common[a]] > right_pos[common[b]]:
+                        discordant += 1
+            tau = discordant / comparable if comparable else 0.0
+            total += max(1.0 - jaccard, tau)
             pairs += 1
-    return 1.0 - total / pairs
+    return total / pairs
 
 
 def _evaluate_case_axes(
@@ -659,14 +738,22 @@ def _attribute(pair: HoldFixedPair, policy: GroundednessPolicy) -> StageAttribut
     if not failing:
         return StageAttribution.NEITHER
 
-    def repairs(varied: GroundednessCase) -> bool:
+    def repairs(varied: GroundednessCase) -> bool | None:
+        # A repair must leave every axis PASS: trading one axis
+        # failure for another is not a repair. An arm with an
+        # UNMEASURED axis and no failure is unknown, not a repair
+        # and not a measured non-repair.
         axes, *_ = _evaluate_case_axes(varied, policy)
-        return all(
-            a.verdict is AxisVerdict.PASS for a in axes if a.axis in failing
-        )
+        if any(a.verdict is AxisVerdict.FAIL for a in axes):
+            return False
+        if any(a.verdict is AxisVerdict.UNMEASURED for a in axes):
+            return None
+        return True
 
     generation_repairs = repairs(pair.prompt_varied)
     retrieval_repairs = repairs(pair.context_varied)
+    if generation_repairs is None or retrieval_repairs is None:
+        return StageAttribution.UNMEASURED
     if generation_repairs and retrieval_repairs:
         return StageAttribution.BOTH
     if retrieval_repairs:
@@ -724,7 +811,11 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
         )
         failing = any(a.verdict is AxisVerdict.FAIL for a in axes)
         if not failing:
-            attribution = StageAttribution.NEITHER
+            attribution = (
+                StageAttribution.NEITHER
+                if all(a.verdict is AxisVerdict.PASS for a in axes)
+                else StageAttribution.UNMEASURED
+            )
             route = Route.NONE
         elif case.case_id in pairs:
             attribution = _attribute(pairs[case.case_id], policy)
@@ -806,7 +897,7 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
         frequency = slice_frequency.get(slice_id)
         if regression and frequency is UpdateFrequency.FAST:
             slice_route = Route.RETRIEVAL_DEBUG
-        elif regression:
+        elif regression and frequency is None:
             slice_route = Route.INVESTIGATE
         else:
             slice_route = Route.NONE
@@ -818,12 +909,29 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
                 baseline_mean_coverage=baseline_mean,
                 coverage_regression=regression,
                 route=slice_route,
+                matched_cases=len(matched),
             )
         )
 
     expected = dict(suite.expected_attribution)
     if expected:
         by_id = {c.case_id: c for c in results}
+        for case_id, want in expected.items():
+            if want is StageAttribution.UNMEASURED:
+                raise ValueError(
+                    "expected_attribution labels must be injected faults, "
+                    "never 'unmeasured'"
+                )
+            if by_id[case_id].verdict is not AxisVerdict.FAIL:
+                raise ValueError(
+                    f"expected_attribution label on non-failing case {case_id!r}: "
+                    "attribution credit requires a failing case"
+                )
+            if case_id not in pairs:
+                raise ValueError(
+                    f"expected_attribution label on unpaired case {case_id!r}: "
+                    "attribution credit requires a hold-fixed pair"
+                )
         matches = sum(
             1 for case_id, want in expected.items()
             if by_id[case_id].attribution is want
@@ -847,15 +955,6 @@ def evaluate_groundedness(suite: GroundednessSuite) -> GroundednessReport:
         attribution_gate_verdict=gate_verdict,
     )
 
-
-def attribution_gate(report: GroundednessReport, policy: GroundednessPolicy) -> AxisVerdict:
-    """Labeled-battery gate: attribution must match the injected fault.
-    No labels means UNMEASURED, never a free PASS."""
-    if report.attribution_accuracy is None:
-        return AxisVerdict.UNMEASURED
-    if report.attribution_accuracy >= policy.min_attribution_accuracy:
-        return AxisVerdict.PASS
-    return AxisVerdict.FAIL
 
 
 # --- strict JSON loading -------------------------------------------------
@@ -891,9 +990,11 @@ def _str_tuple(value: object, what: str) -> tuple[str, ...]:
 def _claim_from_json(value: object) -> Claim:
     obj = _obj(value, "claim")
     _check_keys(obj, {"claim_id", "supporting_doc_ids", "cited_doc_ids"}, "claim")
+    if "supporting_doc_ids" not in obj:
+        raise ValueError("claim supporting_doc_ids is required ground truth")
     return Claim(
         claim_id=_require_text(obj.get("claim_id"), "claim_id"),
-        supporting_doc_ids=_str_tuple(obj.get("supporting_doc_ids", []), "supporting_doc_ids"),
+        supporting_doc_ids=_str_tuple(obj.get("supporting_doc_ids"), "supporting_doc_ids"),
         cited_doc_ids=_str_tuple(obj.get("cited_doc_ids", []), "cited_doc_ids"),
     )
 
@@ -922,8 +1023,16 @@ def _case_from_json(value: object) -> GroundednessCase:
 
 
 def groundedness_suite_from_json(text: str) -> GroundednessSuite:
+    def no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        obj: dict[str, object] = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON key: {key!r}")
+            obj[key] = value
+        return obj
+
     try:
-        raw: object = json.loads(text)
+        raw: object = json.loads(text, object_pairs_hook=no_duplicates)
     except json.JSONDecodeError as e:
         raise ValueError(f"invalid JSON: {e}") from None
     obj = _obj(raw, "suite")
@@ -937,7 +1046,9 @@ def groundedness_suite_from_json(text: str) -> GroundednessSuite:
     for entry in _arr(obj.get("sources", []), "sources"):
         source = _obj(entry, "source")
         _check_keys(source, {"doc_id", "slice_id", "update_frequency"}, "source")
-        frequency_raw = source.get("update_frequency", "slow")
+        if "update_frequency" not in source:
+            raise ValueError("source update_frequency is required (no permissive default)")
+        frequency_raw = source.get("update_frequency")
         try:
             frequency = UpdateFrequency(frequency_raw)
         except ValueError:

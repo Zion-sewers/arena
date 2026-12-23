@@ -33,7 +33,6 @@ from agenteval_bench.groundedness import (
     SourceDoc,
     StageAttribution,
     UpdateFrequency,
-    attribution_gate,
     evaluate_groundedness,
 )
 
@@ -209,7 +208,7 @@ def main() -> int:
     assert fast.attribution is StageAttribution.UNMEASURED
 
     assert report.attribution_accuracy == 1.0, report.attribution_accuracy
-    assert attribution_gate(report, suite.policy) is AxisVerdict.PASS
+    assert report.attribution_gate_verdict is AxisVerdict.PASS
 
     empty = evaluate_groundedness(
         GroundednessSuite(
@@ -218,7 +217,7 @@ def main() -> int:
         )
     )
     assert empty.verdict is AxisVerdict.UNMEASURED
-    assert attribution_gate(empty, GroundednessPolicy()) is AxisVerdict.UNMEASURED
+    assert empty.attribution_gate_verdict is AxisVerdict.UNMEASURED
 
     print(report.summary())
     print("groundedness demo: all expectations hold")

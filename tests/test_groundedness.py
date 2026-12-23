@@ -26,7 +26,6 @@ from agenteval_bench.groundedness import (
     SourceDoc,
     StageAttribution,
     UpdateFrequency,
-    attribution_gate,
     evaluate_groundedness,
     groundedness_suite_from_json,
     route_failure,
@@ -125,7 +124,7 @@ def test_absent_signals_are_unmeasured_never_pass() -> None:
         assert report.cases[0].axis(axis).verdict is AxisVerdict.UNMEASURED
         assert report.cases[0].axis(axis).value is None
     assert report.cases[0].rank_instability is None
-    assert attribution_gate(report, GroundednessPolicy()) is AxisVerdict.UNMEASURED
+    assert report.attribution_gate_verdict is AxisVerdict.UNMEASURED
 
 
 def test_critical_slice_tolerates_no_missing_coverage() -> None:
@@ -246,7 +245,7 @@ def test_labeled_battery_attribution_matches_injected_faults() -> None:
     report = evaluate_groundedness(demo_suite)
     assert report.labeled_cases == 4
     assert report.attribution_accuracy == 1.0
-    assert attribution_gate(report, demo_suite.policy) is AxisVerdict.PASS
+    assert report.attribution_gate_verdict is AxisVerdict.PASS
 
 
 def test_wrong_label_fails_attribution_gate() -> None:
@@ -259,7 +258,7 @@ def test_wrong_label_fails_attribution_gate() -> None:
         )
     )
     assert report.attribution_accuracy == 0.0
-    assert attribution_gate(report, GroundednessPolicy()) is AxisVerdict.FAIL
+    assert report.attribution_gate_verdict is AxisVerdict.FAIL
 
 
 def test_json_round_trip_and_strictness() -> None:
@@ -359,11 +358,98 @@ def test_no_repeated_runs_is_unmeasured_coverage() -> None:
 
 
 def test_wrong_attribution_label_fails_report_verdict() -> None:
+    baseline = _pair().baseline
     report = evaluate_groundedness(
-        suite(case(), expected_attribution=(("c1", StageAttribution.RETRIEVAL),))
+        suite(
+            baseline,
+            pairs=(_pair(),),
+            expected_attribution=(("c1", StageAttribution.GENERATION),),
+        )
     )
     assert report.attribution_accuracy == 0.0
     assert report.verdict is AxisVerdict.FAIL
+
+
+def test_attribution_credit_requires_failing_paired_case() -> None:
+    with pytest.raises(ValueError, match="non-failing"):
+        evaluate_groundedness(
+            suite(case(), expected_attribution=(("c1", StageAttribution.NEITHER),))
+        )
+    failing_unpaired = case(retrieved_doc_ids=("doc-b",), repeated_retrievals=(("doc-b",),))
+    with pytest.raises(ValueError, match="unpaired"):
+        evaluate_groundedness(
+            suite(
+                failing_unpaired,
+                expected_attribution=(("c1", StageAttribution.RETRIEVAL),),
+            )
+        )
+    with pytest.raises(ValueError, match="never 'unmeasured'"):
+        evaluate_groundedness(
+            suite(
+                _pair().baseline,
+                pairs=(_pair(),),
+                expected_attribution=(("c1", StageAttribution.UNMEASURED),),
+            )
+        )
+
+
+def test_repair_that_breaks_another_axis_is_not_a_repair() -> None:
+    baseline = case(
+        required_doc_ids=("doc-a", "doc-b"),
+        retrieved_doc_ids=("doc-a", "doc-b", "doc-c"),
+        repeated_retrievals=(("doc-a", "doc-b", "doc-c"),),
+        claims=(Claim("claim-1", ("doc-a",), ("doc-c",)),),
+    )
+    pair = HoldFixedPair(
+        baseline=baseline,
+        prompt_varied=case(
+            prompt_id="p2",
+            required_doc_ids=("doc-a", "doc-b"),
+            retrieved_doc_ids=("doc-a", "doc-b", "doc-c"),
+            repeated_retrievals=(("doc-a", "doc-b", "doc-c"),),
+            claims=(Claim("claim-1", ("doc-a",), ("doc-c",)),),
+        ),
+        context_varied=case(
+            required_doc_ids=("doc-a", "doc-b"),
+            retrieved_doc_ids=("doc-a",),
+            repeated_retrievals=(("doc-a",),),
+            claims=(Claim("claim-1", ("doc-a",), ("doc-a",)),),
+        ),
+    )
+    report = evaluate_groundedness(suite(baseline, pairs=(pair,)))
+    assert report.cases[0].attribution is StageAttribution.NEITHER
+
+
+def test_reversed_ranking_is_unstable() -> None:
+    report = evaluate_groundedness(
+        suite(
+            case(
+                retrieved_doc_ids=("doc-a", "doc-b"),
+                repeated_retrievals=(("doc-b", "doc-a"),),
+            )
+        )
+    )
+    assert report.cases[0].rank_instability == 1.0
+    assert report.cases[0].axis(GroundednessAxis.COVERAGE).verdict is AxisVerdict.FAIL
+
+
+def test_unknown_freshness_regression_never_passes() -> None:
+    policy = GroundednessPolicy(min_coverage=0.5)
+    current = case(
+        required_doc_ids=("doc-a", "doc-b"),
+        retrieved_doc_ids=("doc-a",),
+        repeated_retrievals=(("doc-a",),),
+    )
+    baseline = case(
+        required_doc_ids=("doc-a", "doc-b"),
+        retrieved_doc_ids=("doc-a", "doc-b"),
+        repeated_retrievals=(("doc-a", "doc-b"),),
+    )
+    report = evaluate_groundedness(
+        suite(current, baseline_cases=(baseline,), policy=policy)
+    )
+    assert report.slices[0].coverage_regression is True
+    assert report.verdict is AxisVerdict.UNMEASURED
 
 
 def test_baseline_join_validated_and_matched() -> None:

@@ -1490,7 +1490,7 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
         "evidence_coverage_rate": MetricSpec(
             name="evidence_coverage_rate",
             kind=MetricKind.HARD,
-            phenomenon="mean share of declared required doc ids present "
+            phenomenon="per-case mean share of declared required doc ids present "
             "in the recorded retrieved ranking, per groundedness case "
             "(arena#66)",
             assumptions=(
@@ -1512,7 +1512,7 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
         "claim_faithfulness_rate": MetricSpec(
             name="claim_faithfulness_rate",
             kind=MetricKind.HARD,
-            phenomenon="mean share of recorded claims with at least one "
+            phenomenon="per-case mean share of recorded claims with at least one "
             "declared supporting doc inside the retrieved set "
             "(arena#66)",
             assumptions=(
@@ -1533,7 +1533,7 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
         "citation_correctness_rate": MetricSpec(
             name="citation_correctness_rate",
             kind=MetricKind.HARD,
-            phenomenon="mean share of recorded claims whose citations "
+            phenomenon="per-case mean share of recorded claims whose citations "
             "all point at retrieved supporting docs (arena#66)",
             assumptions=(
                 _a(

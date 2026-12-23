@@ -82,3 +82,14 @@ must agree on `update_frequency`. A labeled attribution that
 disagrees with the computed attribution fails the report verdict and
 the CLI exit code, as does a fast-slice coverage regression. Coverage
 without recorded repeated runs is UNMEASURED, not stable.
+
+Attribution credit is restricted to labeled cases that are failing
+and paired; labels on healthy or unpaired cases, and `unmeasured` as
+a label, are refused. A repair arm must leave every axis PASS:
+trading one axis failure for another is not a repair, and an arm with
+an UNMEASURED axis makes attribution UNMEASURED. Rank instability
+combines set churn with Kendall tau rank distance, so a reversed
+ranking is unstable. Note the asymmetry: with retrieved context held
+fixed, the prompt arm can move citation only; coverage and
+faithfulness are functions of the retrieved set, so a faithfulness
+failure attributes to retrieval or neither, never to generation.
