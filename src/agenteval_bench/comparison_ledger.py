@@ -85,7 +85,7 @@ import hashlib
 import json
 import math
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 __all__ = [
@@ -492,10 +492,29 @@ class ComparisonLedger:
         return None
 
 
+# Mint token: only evaluate_claim holds it, so a ClaimReport cannot
+# be constructed directly by a caller who wants a crowned winner
+# without the gate. Consistency invariants in ClaimReport.__post_init__
+# additionally refuse contradictory reports built by any other path
+# (for example dataclasses.replace on a genuine refusal).
+_REPORT_MINT: object = object()
+
+
 @dataclass(frozen=True)
 class Finding:
     kind: FindingKind
     detail: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, FindingKind):
+            raise ComparisonLedgerError(
+                f"finding kind must be a FindingKind, got {self.kind!r}"
+            )
+        if not isinstance(self.detail, str) or not self.detail.strip():
+            raise ComparisonLedgerError(
+                f"finding detail must be non-empty text, "
+                f"got {self.detail!r}"
+            )
 
     def to_dict(self) -> dict[str, object]:
         return {"kind": self.kind.value, "detail": self.detail}
@@ -503,6 +522,15 @@ class Finding:
 
 @dataclass(frozen=True)
 class ClaimReport:
+    """The gate artifact. Minted only by evaluate_claim.
+
+    Invariants live in the type, like every sibling type in this
+    module: a PASS report with an adjusted p above alpha, no digest
+    pin, unrecorded planned comparisons, a claimed entry that is not
+    the uncorrected best, or findings other than WINNER_CROWNED is
+    not a legal value and cannot be constructed.
+    """
+
     campaign_id: str
     verdict: Verdict
     comparison_count: int
@@ -519,6 +547,166 @@ class ClaimReport:
     digest_pinned: bool
     findings: tuple[Finding, ...]
     assumptions: tuple[str, ...] = ASSUMPTIONS
+    _mint: object = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._mint is not _REPORT_MINT:
+            raise ComparisonLedgerError(
+                "ClaimReport is minted by evaluate_claim only; a "
+                "report constructed directly crowns nobody"
+            )
+        object.__setattr__(
+            self, "campaign_id", _check_id("campaign_id", self.campaign_id)
+        )
+        object.__setattr__(
+            self,
+            "claimed_entry_id",
+            _check_id("claimed_entry_id", self.claimed_entry_id),
+        )
+        if self.uncorrected_best_entry_id is not None:
+            object.__setattr__(
+                self,
+                "uncorrected_best_entry_id",
+                _check_id(
+                    "uncorrected_best_entry_id",
+                    self.uncorrected_best_entry_id,
+                ),
+            )
+        if not isinstance(self.verdict, Verdict):
+            raise ComparisonLedgerError(
+                f"verdict must be a Verdict, got {self.verdict!r}"
+            )
+        object.__setattr__(self, "alpha", _check_alpha(self.alpha))
+        for name in ("comparison_count", "unrecorded_count"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ComparisonLedgerError(
+                    f"{name} must be an integer, got {value!r}"
+                )
+        if self.comparison_count < 0:
+            raise ComparisonLedgerError(
+                f"comparison_count must be >= 0, "
+                f"got {self.comparison_count!r}"
+            )
+        if not 0 <= self.unrecorded_count <= self.comparison_count:
+            raise ComparisonLedgerError(
+                f"unrecorded_count {self.unrecorded_count!r} is outside "
+                f"[0, K={self.comparison_count}]"
+            )
+        if not isinstance(self.digest_pinned, bool):
+            raise ComparisonLedgerError(
+                f"digest_pinned must be a bool, got {self.digest_pinned!r}"
+            )
+        if (
+            not isinstance(self.ledger_digest, str)
+            or len(self.ledger_digest) != 64
+            or any(c not in "0123456789abcdef" for c in self.ledger_digest)
+        ):
+            raise ComparisonLedgerError(
+                f"ledger_digest must be a sha256 hex digest, "
+                f"got {self.ledger_digest!r}"
+            )
+        if self.assumptions != ASSUMPTIONS:
+            raise ComparisonLedgerError(
+                "assumptions are part of the artifact and cannot be "
+                "stripped or rewritten"
+            )
+        if (
+            not isinstance(self.findings, tuple)
+            or not self.findings
+            or not all(isinstance(f, Finding) for f in self.findings)
+        ):
+            raise ComparisonLedgerError(
+                f"findings must be a non-empty tuple of Finding, "
+                f"got {self.findings!r}"
+            )
+        for name in (
+            "uncorrected_best_raw_p",
+            "claimed_raw_p",
+            "claimed_adjusted_p",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                checked = _check_finite(name, value)
+                if not 0.0 <= checked <= 1.0:
+                    raise ComparisonLedgerError(
+                        f"{name} must be in [0, 1], got {checked!r}"
+                    )
+                object.__setattr__(self, name, checked)
+        if self.uncorrected_best_delta is not None:
+            object.__setattr__(
+                self,
+                "uncorrected_best_delta",
+                _check_finite(
+                    "uncorrected_best_delta", self.uncorrected_best_delta
+                ),
+            )
+        if self.required_delta_to_pass is not None and not (
+            isinstance(self.required_delta_to_pass, (int, float))
+            and not isinstance(self.required_delta_to_pass, bool)
+            and self.required_delta_to_pass > 0
+        ):
+            raise ComparisonLedgerError(
+                f"required_delta_to_pass must be positive, "
+                f"got {self.required_delta_to_pass!r}"
+            )
+        if (
+            self.claimed_raw_p is not None
+            and self.claimed_adjusted_p is not None
+            and self.comparison_count >= 1
+            and not math.isclose(
+                self.claimed_adjusted_p,
+                min(1.0, self.comparison_count * self.claimed_raw_p),
+                rel_tol=1e-12,
+                abs_tol=1e-15,
+            )
+        ):
+            raise ComparisonLedgerError(
+                "claimed_adjusted_p is not the Bonferroni adjustment "
+                "of claimed_raw_p over K"
+            )
+        kinds = tuple(f.kind for f in self.findings)
+        if self.verdict is Verdict.PASS:
+            if kinds != (FindingKind.WINNER_CROWNED,):
+                raise ComparisonLedgerError(
+                    "a PASS report carries exactly the WINNER_CROWNED "
+                    "finding"
+                )
+            if not self.digest_pinned:
+                raise ComparisonLedgerError(
+                    "a PASS report requires the digest pin"
+                )
+            if self.comparison_count < 1 or self.unrecorded_count != 0:
+                raise ComparisonLedgerError(
+                    "a PASS report requires K >= 1 with every planned "
+                    "comparison recorded"
+                )
+            if self.claimed_entry_id != self.uncorrected_best_entry_id:
+                raise ComparisonLedgerError(
+                    "a PASS report crowns the uncorrected best entry"
+                )
+            if (
+                self.claimed_adjusted_p is None
+                or self.claimed_adjusted_p > self.alpha
+            ):
+                raise ComparisonLedgerError(
+                    "a PASS report requires adjusted p <= alpha"
+                )
+        elif FindingKind.WINNER_CROWNED in kinds:
+            raise ComparisonLedgerError(
+                "WINNER_CROWNED belongs to a PASS report only"
+            )
+        if self.verdict is Verdict.UNKNOWN and (
+            self.comparison_count != 0
+            or kinds != (FindingKind.EMPTY_LEDGER,)
+        ):
+            raise ComparisonLedgerError(
+                "UNKNOWN is the empty-ledger verdict only"
+            )
+        if self.verdict is Verdict.FAIL and self.comparison_count < 1:
+            raise ComparisonLedgerError(
+                "a FAIL report requires K >= 1; K=0 is UNKNOWN"
+            )
 
     @property
     def headline(self) -> str:
@@ -566,8 +754,8 @@ def evaluate_claim(
 ) -> ClaimReport:
     """Gate one best-config claim against the sealed ledger.
 
-    PASS only when the ledger is sealed, the optional digest pin
-    matches the plan, the claim names a planned entry with a recorded
+    PASS only when the ledger is sealed, the required out-of-band
+    digest pin matches the plan, the claim names a planned entry with a recorded
     result, that entry is the unique best recorded delta, and its
     Bonferroni adjusted p-value over the planned K survives alpha.
     Every refusal still reports the uncorrected best and K.
@@ -609,6 +797,7 @@ def evaluate_claim(
             ),
             digest_pinned=expected_digest is not None,
             findings=findings,
+            _mint=_REPORT_MINT,
         )
 
     if k == 0:
@@ -796,12 +985,13 @@ def render_summary(report: ClaimReport) -> str:
     ]
     if report.uncorrected_best_raw_p is not None:
         lines.append(
-            f"  uncorrected best raw p={report.uncorrected_best_raw_p:.4g}"
+            f"  uncorrected best raw one-sided "
+            f"p={report.uncorrected_best_raw_p:.4g}"
         )
     if report.claimed_adjusted_p is not None:
         lines.append(
-            f"  claimed {report.claimed_entry_id} adjusted "
-            f"p={report.claimed_adjusted_p:.4g}"
+            f"  claimed {report.claimed_entry_id} Bonferroni adjusted "
+            f"one-sided p={report.claimed_adjusted_p:.4g}"
         )
     if report.required_delta_to_pass is not None:
         lines.append(
@@ -810,10 +1000,9 @@ def render_summary(report: ClaimReport) -> str:
         )
     for finding in report.findings:
         lines.append(f"  [{finding.kind.value}] {finding.detail}")
-    lines.append(
-        f"  assumptions: {len(report.assumptions)} recorded in the "
-        "JSON report"
-    )
+    lines.append("  assumptions:")
+    for assumption in report.assumptions:
+        lines.append(f"    - {assumption}")
     return "\n".join(lines)
 
 
