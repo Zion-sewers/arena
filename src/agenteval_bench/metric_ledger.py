@@ -2281,6 +2281,32 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "self_containment_pass_rate": MetricSpec(
+            name="self_containment_pass_rate",
+            kind=MetricKind.HARD,
+            phenomenon="fraction of retrieval units passing the self-containment pre-gate: no pronoun without a named antecedent earlier in its sentence and no bare definite description without a named entity in its sentence (arena#97)",
+            assumptions=(
+                _a(
+                    "The gate is English-only and token-based; all-caps acronyms count as named entities only when the caller declares them, and a capitalized common noun can be mistaken for a name",
+                    "the rate is quoted for a non-English corpus or as proof that units are true, relevant, or complete",
+                ),
+                _a(
+                    "UNKNOWN units (unassessable text) count in the denominator and are not admitted, so the rate cannot be raised by feeding the gate text it cannot read",
+                    "the rate is quoted without the unknown rate beside it",
+                ),
+            ),
+        ),
+        "self_containment_unknown_rate": MetricSpec(
+            name="self_containment_unknown_rate",
+            kind=MetricKind.HARD,
+            phenomenon="fraction of retrieval units the self-containment pre-gate could not assess: no alphabetic text or mostly non-Latin script (arena#97)",
+            assumptions=(
+                _a(
+                    "UNKNOWN is a statement about the gate's English lexicons, not about the unit; an unknown unit may be perfectly self-contained in its own language",
+                    "unknown units are quoted as failing units, or admitted as if they had passed",
+                ),
+            ),
+        ),
     }
 )
 

@@ -187,3 +187,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.decision_hygiene_demo
       - name: Decision-hygiene CLI (recorded battery at its declared process floor)
         run: agenteval-bench decision-hygiene --case examples/decision-hygiene-case.json
+      - name: Self-containment demo (fully-named passes; bare CEO, dangling and cross-sentence pronouns fail; declared acronym passes)
+        run: PYTHONPATH=src python -m agenteval_bench.self_containment_demo
+      - name: Self-containment CLI (recorded corpus, every unit admitted)
+        run: agenteval-bench self-containment --case examples/self-containment-case.json

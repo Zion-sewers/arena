@@ -5219,6 +5219,79 @@ def cmd_decision_hygiene(args: list[str]) -> int:
     return 1
 
 
+def cmd_self_containment(args: list[str]) -> int:
+    """Retrieval-unit self-containment pre-gate (arena#97).
+
+    Units must be interpretable in isolation: a pronoun needs a
+    named antecedent earlier in the same sentence, and a bare
+    definite description ("the CEO") needs a named entity in the
+    same sentence. Exit 0 every unit PASS, 1 any FAIL or UNKNOWN,
+    2 bad input. Only PASS units are admitted to the corpus.
+    """
+    from agenteval_bench.self_containment import (
+        SelfContainmentError,
+        Verdict,
+        case_from_json,
+        evaluate_corpus,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: self-containment takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+        report = evaluate_corpus(case.units)
+    except (OSError, SelfContainmentError) as e:
+        print(f"Error: cannot run self-containment case: {e}", file=sys.stderr)
+        return 2
+    measured = {
+        "self_containment_pass_rate": True,
+        "self_containment_unknown_rate": True,
+    }
+    ledger_audit = audit_measured(measured)
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "self-containment",
+        "self_containment_pass_rate": report.pass_rate,
+        "self_containment_unknown_rate": report.unknown_rate,
+        "admitted_ids": [
+            r.unit_id for r in report.reports if r.verdict is Verdict.PASS
+        ],
+        "rejected_ids": [
+            r.unit_id for r in report.reports if r.verdict is not Verdict.PASS
+        ],
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(ledger_audit.summary("self-containment"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    return 0 if report.verdict is Verdict.PASS else 1
+
+
 def cmd_boundary_errors(args: list[str]) -> int:
     """Boundary-error taxonomy + robustness budgets (arena#81).
 
@@ -5980,6 +6053,12 @@ def main() -> None:
         print("                                 the declared floor, 1 below,")
         print("                                 2 bad input; outcome and")
         print("                                 process columns never blended)")
+        print("       agenteval-bench self-containment --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 every unit PASS,")
+        print("                                 1 any FAIL or UNKNOWN,")
+        print("                                 2 bad input; units must be")
+        print("                                 interpretable in isolation)")
         print("       agenteval-bench snapshot publish --suite <file> --store <dir>")
         print("                                --version <id> --owner <name> --why <text>")
         print("                                [--release-evidence report.json]")
@@ -6077,6 +6156,8 @@ def main() -> None:
         sys.exit(cmd_final_state(rest))
     elif cmd == "decision-hygiene":
         sys.exit(cmd_decision_hygiene(rest))
+    elif cmd == "self-containment":
+        sys.exit(cmd_self_containment(rest))
     elif cmd == "boundary-errors":
         sys.exit(cmd_boundary_errors(rest))
     elif cmd == "label-schema":

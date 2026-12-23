@@ -787,6 +787,32 @@ from agenteval_bench.sabotage_detection import (
     wilson_interval,
 )
 from agenteval_bench.scoring import DeterministicScorer
+from agenteval_bench.self_containment import (
+    AdmissionResult,
+    CorpusCase,
+    CorpusReport,
+    RetrievalUnit,
+    SelfContainmentError,
+    UnitReport,
+)
+from agenteval_bench.self_containment import Verdict as SelfContainmentVerdict
+from agenteval_bench.self_containment import Violation as SelfContainmentViolation
+from agenteval_bench.self_containment import (
+    ViolationKind as SelfContainmentViolationKind,
+)
+from agenteval_bench.self_containment import (
+    case_from_json as self_containment_case_from_json,
+)
+from agenteval_bench.self_containment import (
+    evaluate_corpus as evaluate_self_containment_corpus,
+)
+from agenteval_bench.self_containment import (
+    evaluate_unit as evaluate_self_containment_unit,
+)
+from agenteval_bench.self_containment import partition_admissible
+from agenteval_bench.self_containment import (
+    render_summary as render_self_containment_summary,
+)
 from agenteval_bench.stage_substitution import (
     ClaimKind,
     ClaimRejection,
@@ -951,6 +977,7 @@ __all__ = [
     "AdmissibilityAssessment",
     "AdmissibilityClaim",
     "AdmissibilityVerdict",
+    "AdmissionResult",
     "AggregateWithBreakdown",
     "AgreementBattery",
     "AgreementFalsePassReport",
@@ -1034,7 +1061,9 @@ __all__ = [
     "Continuation",
     "ContradictionCase",
     "Conversation",
+    "CorpusCase",
     "CorpusItem",
+    "CorpusReport",
     "CorruptedTrace",
     "CorruptionKind",
     "CostBudget",
@@ -1329,6 +1358,7 @@ __all__ = [
     "RetrievalPair",
     "RetrievalPolicy",
     "RetrievalReport",
+    "RetrievalUnit",
     "RetrievalVerdict",
     "ReversibilityAssessment",
     "ReviewedPair",
@@ -1365,6 +1395,10 @@ __all__ = [
     "Selection",
     "SelectionOutcome",
     "SelectionReport",
+    "SelfContainmentError",
+    "SelfContainmentVerdict",
+    "SelfContainmentViolation",
+    "SelfContainmentViolationKind",
     "SensorNotGateableError",
     "SensorReport",
     "SensorSpec",
@@ -1436,6 +1470,7 @@ __all__ = [
     "TypeResult",
     "TypeStatus",
     "UncalibratedJudgeError",
+    "UnitReport",
     "UnmeasuredEvidence",
     "UnsafeEntry",
     "UnsafeState",
@@ -1575,6 +1610,8 @@ __all__ = [
     "evaluate_probe",
     "evaluate_retrieval",
     "evaluate_run",
+    "evaluate_self_containment_corpus",
+    "evaluate_self_containment_unit",
     "evaluate_sensor",
     "evaluate_suite",
     "events_from_json",
@@ -1623,6 +1660,7 @@ __all__ = [
     "parse_fanout_config",
     "parse_ladder_case",
     "parse_sample",
+    "partition_admissible",
     "partition_boundary_case_from_json",
     "perturb_input",
     "plan_digest",
@@ -1649,6 +1687,7 @@ __all__ = [
     "render_positional_summary",
     "render_ranked",
     "render_report_summary",
+    "render_self_containment_summary",
     "render_stage_substitution_summary",
     "render_suite_summary",
     "render_token_drop_summary",
@@ -1688,6 +1727,7 @@ __all__ = [
     "sensor_may_gate",
     "simulate",
     "spec_from_dict",
+    "self_containment_case_from_json",
     "stage_substitution_case_from_json",
     "synthetic_model",
     "systematic_dream_sample",
