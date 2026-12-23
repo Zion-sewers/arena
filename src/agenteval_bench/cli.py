@@ -5507,7 +5507,7 @@ def cmd_fused_channel_ablation(args: list[str]) -> int:
         with open(case_path, encoding="utf-8") as f:
             suite = case_from_json(f.read())
         report = audit_suite(suite)
-    except (OSError, FusedChannelError) as e:
+    except (OSError, UnicodeDecodeError, FusedChannelError) as e:
         print(
             f"Error: cannot run fused-channel-ablation case: {e}",
             file=sys.stderr,
@@ -5543,7 +5543,8 @@ def cmd_fused_channel_ablation(args: list[str]) -> int:
         except OSError as e:
             print(f"Error: cannot write report: {e}", file=sys.stderr)
             return 2
-        print(f"Report: {out}")
+        if not as_json:
+            print(f"Report: {out}")
     if report.verdict is Verdict.PASS:
         return 0
     return 1

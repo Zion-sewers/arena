@@ -3323,6 +3323,50 @@ def test_expansion_attribution_scans_min_precision(monkeypatch, capsys):
         ],
     )
 
+def test_fused_channel_ablation_scans_min_marginal(monkeypatch, capsys):
+    # arena#89: the lowest per-channel marginal contribution to
+    # fused nDCG is a HARD recomputed proportion-scale difference;
+    # suite, per-channel, finding, and note rows are its declared
+    # components. The shipped example is a synthetic 24-query suite
+    # that passes, so the command exits 0.
+    code, out, _ = _run(
+        [
+            "fused-channel-ablation",
+            "--case",
+            _examples("fused-channel-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "fused-channel-ablation verdict: pass" in out
+    assert "Metric ledger (fused-channel-ablation): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "fused-channel-ablation",
+        [
+            (
+                r"^fused_channel_min_marginal: -?\d+\.\d+",
+                "fused_channel_min_marginal",
+                "fused_channel_min_marginal line",
+            ),
+            (
+                r"^  SUITE suite=\S+ queries=\d+ distinct=\d+ fused_ndcg=",
+                None,
+                "suite row (declared component)",
+            ),
+            (
+                r"^  CHANNEL name=\S+ status=\S+ role=\S+ weight=",
+                None,
+                "per-channel row (declared component)",
+            ),
+            (
+                r"^  FINDING kind=\S+ ",
+                None,
+                "finding row (declared component)",
+            ),
+        ],
+    )
+
 def test_distractor_robustness_scans_influence_gap(monkeypatch, capsys):
     # arena#87: the irrelevance-influence gap is a HARD proportion
     # over recorded generations; suite, per-system, per-tier, and
@@ -3484,6 +3528,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("token-drop", None): "test_token_drop_scans_overall_rate",
     ("dedup-gate", None): "test_dedup_gate_scans_absorption_rate",
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
+    ("fused-channel-ablation", None): "test_fused_channel_ablation_scans_min_marginal",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",

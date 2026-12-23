@@ -3,9 +3,10 @@
 Exit 0 only if every expectation holds:
 - a healthy two-channel fusion (visual finds one relevant group,
   text finds the other) PASSes, each channel marginal above epsilon;
-- a dead text channel FAILs by name while the fused nDCG stays at
-  1.0, which is the blindness claim made executable: the aggregate
-  cannot see the dead channel, the ablation can;
+- the healthy suite with its text channel zeroed FAILs by name
+  while the fused nDCG stays deceptively high, which is the
+  blindness claim made executable: the aggregate dips slightly,
+  the ablation names the dead channel;
 - identical twin channels FAIL as redundant, not dead, because the
   solo score separates covering-for-each-other from contributing
   nothing;
@@ -91,10 +92,23 @@ def _fixed_suite(
     suite_id: str, visual: Sequence[float], text: Sequence[float]
 ) -> Suite:
     grades = [3, 2, 1, 0, 0, 0]
+    queries = []
+    for i in range(24):
+        # Small per-query jitter on non-zero scores keeps the 24
+        # queries distinct evidence without changing any ranking.
+        jittered_visual = [
+            score + (i * 0.001 * (j + 1) if score else 0.0)
+            for j, score in enumerate(visual)
+        ]
+        jittered_text = [
+            score + (i * 0.0013 * (j + 1) if score else 0.0)
+            for j, score in enumerate(text)
+        ]
+        queries.append(_query(i, grades, jittered_visual, jittered_text))
     return Suite(
         suite_id=suite_id,
         channels=(Channel("visual", 0.5), Channel("text", 0.5)),
-        queries=tuple(_query(i, grades, visual, text) for i in range(24)),
+        queries=tuple(queries),
     )
 
 
@@ -106,16 +120,41 @@ def main() -> int:
         channel.status is ChannelStatus.LIVE for channel in healthy.channels
     ), render_summary(healthy)
 
+    healthy_case = healthy_suite()
+    dead_queries = tuple(
+        Query(
+            query_id=query.query_id,
+            items=tuple(
+                Item(
+                    item_id=item.item_id,
+                    grade=item.grade,
+                    scores=tuple(
+                        (name, 0.0 if name == "text" else score)
+                        for name, score in item.scores
+                    ),
+                )
+                for item in query.items
+            ),
+        )
+        for query in healthy_case.queries
+    )
     dead = audit_suite(
-        _fixed_suite("synthetic-dead-text", [10, 9, 8, 0, 0, 0], [0, 0, 0, 0, 0, 0])
+        Suite(
+            suite_id="synthetic-dead-text",
+            channels=healthy_case.channels,
+            queries=dead_queries,
+        )
     )
     print(render_summary(dead))
     assert dead.verdict is Verdict.FAIL, render_summary(dead)
     assert dead.channel("text").status is ChannelStatus.DEAD, render_summary(dead)
     assert dead.channel("text").marginal == 0.0, render_summary(dead)
-    # The blindness claim: the aggregate is perfect while half the
-    # system is off.
-    assert dead.fused_ndcg == 1.0, render_summary(dead)
+    assert dead.channel("visual").status is ChannelStatus.LIVE, render_summary(dead)
+    # The blindness claim: same queries, same relevant items, text
+    # killed. The aggregate only dips from the healthy fused score
+    # and stays deceptively high, while half the system is off.
+    assert dead.fused_ndcg > 0.8, render_summary(dead)
+    assert dead.fused_ndcg < healthy.fused_ndcg, render_summary(dead)
 
     redundant = audit_suite(
         _fixed_suite(

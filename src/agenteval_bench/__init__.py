@@ -485,6 +485,9 @@ from agenteval_bench.fused_channel_ablation import (
     ChannelReport as FusedChannelReport,
 )
 from agenteval_bench.fused_channel_ablation import (
+    ChannelRole as FusedChannelRole,
+)
+from agenteval_bench.fused_channel_ablation import (
     ChannelStatus as FusedChannelStatus,
 )
 from agenteval_bench.fused_channel_ablation import (
@@ -1181,6 +1184,7 @@ __all__ = [
     "FusedChannelFinding",
     "FusedChannelFindingKind",
     "FusedChannelReport",
+    "FusedChannelRole",
     "FusedChannelStatus",
     "FusedChannelSuite",
     "FusedChannelThresholds",

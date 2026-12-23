@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from agenteval_bench.fused_channel_ablation import (
     MIN_QUERIES,
     Channel,
+    ChannelRole,
     ChannelStatus,
     FindingKind,
     FusedChannelError,
@@ -42,11 +43,29 @@ def _query(index, visual, text, grades=GRADES):
     )
 
 
-def _suite(visual, text, *, n=24, weights=(0.5, 0.5), thresholds=None):
+def _suite(visual, text, *, n=24, weights=(0.5, 0.5), thresholds=None, roles=None):
+    queries = []
+    for i in range(n):
+        # Per-query jitter on non-zero scores: distinct evidence,
+        # same rankings. All-zero and constant channels are built
+        # explicitly in their own tests.
+        jittered_visual = [
+            score + (i * 0.001 * (j + 1) if score else 0.0)
+            for j, score in enumerate(visual)
+        ]
+        jittered_text = [
+            score + (i * 0.0013 * (j + 1) if score else 0.0)
+            for j, score in enumerate(text)
+        ]
+        queries.append(_query(i, jittered_visual, jittered_text))
+    channels = (
+        Channel("visual", weights[0], role=roles[0] if roles else ChannelRole.PRIMARY),
+        Channel("text", weights[1], role=roles[1] if roles else ChannelRole.PRIMARY),
+    )
     return Suite(
         suite_id="s",
-        channels=(Channel("visual", weights[0]), Channel("text", weights[1])),
-        queries=tuple(_query(i, visual, text) for i in range(n)),
+        channels=channels,
+        queries=tuple(queries),
         thresholds=thresholds or Thresholds(),
     )
 
@@ -115,7 +134,19 @@ def test_zero_weight_channel_is_dead_by_construction():
 
 
 def test_constant_channel_cannot_move_any_ranking():
-    report = audit_suite(_suite([10, 9, 8, 0, 0, 0], [5, 5, 5, 5, 5, 5]))
+    suite = Suite(
+        suite_id="s",
+        channels=(Channel("visual", 0.5), Channel("text", 0.5)),
+        queries=tuple(
+            _query(
+                i,
+                [10 + i * 0.01, 9, 8, 0, 0, 0],
+                [5 + i * 0.01] * 6,
+            )
+            for i in range(24)
+        ),
+    )
+    report = audit_suite(suite)
     assert report.verdict is Verdict.FAIL
     text = report.channel("text")
     assert text.status is ChannelStatus.CONSTANT
@@ -365,3 +396,201 @@ def test_marginal_identity_and_bounds_hold_for_arbitrary_scores(visual, text):
         assert all(
             channel.status is ChannelStatus.LIVE for channel in report.channels
         )
+
+
+def test_overflow_magnitudes_are_refused_not_nan():
+    with pytest.raises(FusedChannelError, match="magnitude"):
+        Item("a", 1.0, (("visual", 1e308), ("text", -1e308)))
+    with pytest.raises(FusedChannelError, match="weight"):
+        Channel("visual", 1e308)
+    with pytest.raises(FusedChannelError, match="grade"):
+        Item("a", 1024.0, (("visual", 1.0), ("text", 0.0)))
+    with pytest.raises(FusedChannelError, match="weight"):
+        Channel("visual", 10**400)  # type: ignore[arg-type]
+    with pytest.raises(FusedChannelError):
+        case_from_json(
+            '{"suite_id": "s", "channels": [{"name": "v", "weight": '
+            + "1" * 401
+            + '}], "queries": []}'
+        )
+
+
+def test_collapsed_fusion_reads_dead_not_redundant():
+    suite = Suite(
+        suite_id="s",
+        channels=(Channel("visual", 0.5), Channel("text", 0.5)),
+        queries=tuple(
+            _query(i, [0, 0, 0, 10 + i * 0.001, 9, 8], [0, 0, 0, 10, 9 + i * 0.001, 8])
+            for i in range(24)
+        ),
+        thresholds=Thresholds(cutoff=1),
+    )
+    report = audit_suite(suite)
+    assert report.fused_ndcg == 0.0
+    assert report.verdict is Verdict.FAIL
+    assert all(
+        channel.status is ChannelStatus.DEAD for channel in report.channels
+    )
+    assert any(f.kind is FindingKind.LOW_FUSED_SCORE for f in report.findings)
+
+
+def test_empty_query_list_is_refused():
+    with pytest.raises(FusedChannelError, match="at least 1 query"):
+        Suite(
+            suite_id="s",
+            channels=(Channel("visual", 0.5), Channel("text", 0.5)),
+            queries=(),
+        )
+
+
+def test_duplicate_queries_do_not_manufacture_evidence():
+    suite = healthy_suite()
+    one = suite.queries[0]
+    copies = tuple(
+        Query(
+            query_id=f"copy-{i}",
+            items=tuple(
+                Item(f"copy-{i}-{item.item_id}", item.grade, item.scores)
+                for item in one.items
+            ),
+        )
+        for i in range(24)
+    )
+    report = audit_suite(
+        Suite(suite_id="s", channels=suite.channels, queries=copies)
+    )
+    assert report.distinct_query_count == 1
+    assert report.verdict is Verdict.UNKNOWN
+
+
+def test_declared_insurance_redundancy_is_retained_not_failed():
+    report = audit_suite(
+        _suite(
+            [10, 9, 8, 0, 0, 0],
+            [10, 9, 8, 0, 0, 0],
+            roles=(ChannelRole.PRIMARY, ChannelRole.INSURANCE),
+        )
+    )
+    # Declared insurance excuses redundancy on both sides of the
+    # duplication, so the identical-twin suite passes.
+    assert report.verdict is Verdict.PASS
+    both = audit_suite(
+        _suite(
+            [10, 9, 8, 0, 0, 0],
+            [9, 8, 7, 0, 0, 0],
+            roles=(ChannelRole.PRIMARY, ChannelRole.INSURANCE),
+        )
+    )
+    assert both.channel("text").status in (
+        ChannelStatus.REDUNDANT,
+        ChannelStatus.SHADOWED,
+    )
+    assert both.verdict is Verdict.PASS
+    assert any(
+        f.kind is FindingKind.CHANNEL_INSURANCE_RETAINED
+        for f in both.findings
+    )
+
+
+def test_dead_insurance_channel_still_fails():
+    report = audit_suite(
+        _suite(
+            [10, 9, 8, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0],
+            roles=(ChannelRole.PRIMARY, ChannelRole.INSURANCE),
+        )
+    )
+    assert report.verdict is Verdict.FAIL
+    assert report.channel("text").status is ChannelStatus.DEAD
+
+
+def test_control_characters_in_names_are_refused():
+    with pytest.raises(FusedChannelError, match="control"):
+        Channel("text\nverdict: pass", 0.5)
+
+
+def _slice_suite(help_query_visual, help_query_text):
+    queries = [_query(0, help_query_visual, help_query_text)]
+    for i in range(1, 24):
+        queries.append(
+            _query(
+                i,
+                [10 + i * 0.001, 9, 8, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0],
+            )
+        )
+    return Suite(
+        suite_id="s",
+        channels=(Channel("visual", 0.5), Channel("text", 0.5)),
+        queries=tuple(queries),
+    )
+
+
+def test_mean_carried_by_one_query_is_thin_marginal():
+    report = audit_suite(
+        _slice_suite([0, 0, 0, 10, 9, 8], [10, 9, 8, 0, 0, 0])
+    )
+    text = report.channel("text")
+    assert text.positive_count == 1
+    assert text.marginal > report.epsilon
+    assert text.status is ChannelStatus.THIN_MARGINAL
+    assert report.verdict is Verdict.FAIL
+
+
+def test_cli_exit_codes_json_and_bad_input(tmp_path, capsys):
+    from agenteval_bench.cli import cmd_fused_channel_ablation
+
+    healthy = tmp_path / "healthy.json"
+    healthy.write_text(_healthy_json(), encoding="utf-8")
+    assert cmd_fused_channel_ablation(["--case", str(healthy)]) == 0
+    capsys.readouterr()
+
+    out_path = tmp_path / "report.json"
+    assert (
+        cmd_fused_channel_ablation(
+            ["--case", str(healthy), "--json", "--out", str(out_path)]
+        )
+        == 0
+    )
+    stdout = capsys.readouterr().out
+    payload = json.loads(stdout)
+    assert payload["command"] == "fused-channel-ablation"
+    assert json.loads(out_path.read_text())["command"] == (
+        "fused-channel-ablation"
+    )
+
+    dead_payload = json.loads(_healthy_json())
+    for query in dead_payload["queries"]:
+        for item in query["items"]:
+            item["scores"]["text"] = 0.0
+    dead = tmp_path / "dead.json"
+    dead.write_text(json.dumps(dead_payload), encoding="utf-8")
+    assert cmd_fused_channel_ablation(["--case", str(dead)]) == 1
+    assert "text channel contributed 0.0000" in capsys.readouterr().out
+
+    assert cmd_fused_channel_ablation(["--case", str(tmp_path / "nope.json")]) == 2
+    bad = tmp_path / "bad.json"
+    bad.write_bytes(b"\xff\xfe{}")
+    assert cmd_fused_channel_ablation(["--case", str(bad)]) == 2
+    assert cmd_fused_channel_ablation([]) == 2
+    capsys.readouterr()
+
+
+def test_slice_vital_channel_is_not_called_dead():
+    queries = [_query(0, [0, 9, 8, 10, 0, 0], [10, 0, 0, 0, 0, 0])]
+    for i in range(1, 24):
+        queries.append(
+            _query(i, [10 + i * 0.001, 9, 8, 7.9, 0, 0], [0, 0, 0, 1, 0, 0])
+        )
+    report = audit_suite(
+        Suite(
+            suite_id="s",
+            channels=(Channel("visual", 0.5), Channel("text", 0.5)),
+            queries=tuple(queries),
+        )
+    )
+    text = report.channel("text")
+    assert text.marginal <= report.epsilon
+    assert text.marginal_max >= 0.1
+    assert text.status is ChannelStatus.SLICE_VITAL
+    assert report.verdict is Verdict.FAIL
