@@ -51,11 +51,14 @@ only fan-out primitive. Live workers are `min(ceiling, item_count)`:
 injecting 10x the cases cannot raise the worker count anywhere.
 Results keep suite order, and the per-case RNG draw is taken in suite
 order before dispatch, so a raised ceiling does not change recorded
-draws. A ceiling of 1 runs inline with no threads, preserving
-sequential semantics exactly, including failure behavior: with a
-ceiling above 1 the agent function must be thread-safe, and a
-failure surfaces at its suite position after later cases may already
-have run. That trade belongs in the rationale for raising the
+draws. A ceiling of 1 keeps dispatch and scoring interleaved case by
+case, exactly the pre-fan-out semantics: a scoring failure stops
+the run before later agent calls are paid for. With a ceiling
+above 1 the agent function must be thread-safe, every case is
+dispatched before any scoring, and a failure surfaces at its suite
+position only after all submitted work finishes, so later cases
+may already have run (and been paid for) and one hung case delays
+the error. That trade belongs in the rationale for raising the
 ceiling. Each result records the declared ceilings in its details as
 provenance.
 
@@ -66,7 +69,12 @@ provenance.
   judge provenance. The judge-call ceiling is therefore declared and
   validated before every run but not yet exercised by a dispatch.
   The transport, when it lands, must dispatch through `bounded_map`
-  with `config.judge_calls`.
+  with `config.judge_calls`, and it needs a run-scoped shared bound:
+  ceilings here are per dispatch invocation, so judge calls nested
+  inside parallel case dispatch would otherwise multiply the two
+  ceilings and exceed the provider quota the judge ceiling protects.
+  The recorded judge ceiling in result details is the declared
+  ceiling, not evidence that a judge dispatch was exercised.
 - `bounded_map` submits one future per item, so queued-future memory
   is O(item_count) even though live workers are capped. The ceiling
   bounds concurrency, not queue length.
