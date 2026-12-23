@@ -794,6 +794,7 @@ from agenteval_bench.self_containment import (
     RetrievalUnit,
     SelfContainmentError,
     UnitReport,
+    partition_admissible,
 )
 from agenteval_bench.self_containment import Verdict as SelfContainmentVerdict
 from agenteval_bench.self_containment import Violation as SelfContainmentViolation
@@ -809,7 +810,6 @@ from agenteval_bench.self_containment import (
 from agenteval_bench.self_containment import (
     evaluate_unit as evaluate_self_containment_unit,
 )
-from agenteval_bench.self_containment import partition_admissible
 from agenteval_bench.self_containment import (
     render_summary as render_self_containment_summary,
 )
@@ -1724,10 +1724,10 @@ __all__ = [
     "select_by_total_length",
     "select_categories",
     "select_version",
+    "self_containment_case_from_json",
     "sensor_may_gate",
     "simulate",
     "spec_from_dict",
-    "self_containment_case_from_json",
     "stage_substitution_case_from_json",
     "synthetic_model",
     "systematic_dream_sample",
