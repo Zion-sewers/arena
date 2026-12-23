@@ -108,14 +108,22 @@ __all__ = [
 
 ASSUMPTIONS: tuple[str, ...] = (
     "one-sided claim declared before results: better than baseline",
-    "delta estimator approximately normal with the recorded "
-    "standard error; the standard error is caller-recorded",
-    "Bonferroni control over the planned K; valid under arbitrary "
-    "dependence between comparisons",
-    "off-ledger evaluations are invisible; the sealed plan digest "
-    "pin is the check against retroactive K shrinking",
-    "the crowned delta is the selected maximum, biased upward as "
-    "an effect estimate",
+    (
+        "delta estimator approximately normal with the recorded "
+        "standard error; the standard error is caller-recorded"
+    ),
+    (
+        "Bonferroni control over the planned K; valid under arbitrary "
+        "dependence between comparisons"
+    ),
+    (
+        "off-ledger evaluations are invisible; the sealed plan digest "
+        "pin is the check against retroactive K shrinking"
+    ),
+    (
+        "the crowned delta is the selected maximum, biased upward as "
+        "an effect estimate"
+    ),
 )
 
 

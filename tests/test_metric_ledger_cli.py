@@ -3353,8 +3353,10 @@ def test_comparison_ledger_scans_comparison_count(monkeypatch, capsys):
             (
                 r"^  method=bonferroni alpha=[\d.]+ unrecorded=\d+ plan_digest=[0-9a-f]+$",
                 None,
-                "method, alpha, unrecorded count, plan digest row "
-                "(declared component)",
+                (
+                    "method, alpha, unrecorded count, plan digest row "
+                    "(declared component)"
+                ),
             ),
             (
                 r"^  uncorrected best raw p=[\d.eE+-]+$",
