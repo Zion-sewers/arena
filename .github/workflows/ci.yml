@@ -20,7 +20,7 @@ jobs:
       - name: Pytest
         run: python -m pytest -q
       - name: Lint
-        run: ruff check src/ tests/ --output-format=github
+        run: ruff check src/ tests/
       - name: Tiered pipeline (gate -> smoke -> expanded)
         run: agenteval-bench tiered --phase expanded --strict-ledger --out tiered-expanded-report.json
       - name: Upload expanded report

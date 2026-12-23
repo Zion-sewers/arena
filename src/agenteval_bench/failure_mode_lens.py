@@ -746,7 +746,7 @@ class LensReport:
         if self.verdict is not expected_verdict:
             raise LensError(
                 f"verdict {self.verdict.value} does not match the verdict "
-                f"recomputed from the bound graphs "
+                "recomputed from the bound graphs "
                 f"({expected_verdict.value}); PASS requires zero novel "
                 "structure against non-empty reference and candidate "
                 "graphs with observed nodes, FAIL requires novel "
