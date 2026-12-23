@@ -453,6 +453,8 @@ class TestShippedLedger:
         # seventeen in total. Arena#78 adds the
         # positional hallucination rate (verification labels carry
         # provenance but no independent hard backup): eighteen.
+        # Arena#54 adds generalization_gap (epsilon computed from
+        # owner-claimed declarations, no hard backup): nineteen.
         audit = audit_ledger()
         assert audit.flagged == [
             "aa_z",
@@ -465,6 +467,7 @@ class TestShippedLedger:
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
+            "generalization_gap",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
@@ -657,6 +660,7 @@ class TestShippedLedger:
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
+            "generalization_gap",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
@@ -885,6 +889,7 @@ class TestFailClosedParsing:
             "correction_rate",
             "depth_breakpoint",
             "distrust_query_rate",
+            "generalization_gap",
             "guardrail_lower_bound",
             "oec_z",
             "perturbation_stability",
