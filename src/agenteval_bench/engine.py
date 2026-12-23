@@ -25,6 +25,7 @@ from agenteval_bench.evaluator_matrix import (
     EvaluatorMatrixError,
     default_evaluator_matrix,
 )
+from agenteval_bench.fanout import FanOutConfig, FanOutError, bounded_map
 from agenteval_bench.models import EvalCase, EvalResult, EvalSuite, RunResult
 from agenteval_bench.scoring import DeterministicScorer
 
@@ -173,27 +174,52 @@ class EvalRunner:
         the agent instead of only the harness.
         """
         matrix = self._validate_evaluators(suite)
+        fan_out = self._validate_fan_out(suite)
         signals_by_case = escalation_signals or {}
         rng = random.Random(seed)
+        # One draw per case, taken in suite order before dispatch, so
+        # the recorded stream does not depend on the declared ceiling.
+        rng_draws = [rng.random() for _case in suite.cases]
+        active = [case for case in suite.cases if not case.skip]
+
+        def call_agent(case: EvalCase) -> str:
+            if seeded_agent_fn is not None:
+                return seeded_agent_fn(case.input, seed)
+            return agent_fn(case.input)
+
+        # Bounded fan-out (arena#90): case dispatch runs under the
+        # suite's declared case_dispatch ceiling. The shipped default
+        # ceiling of one dispatches inline, sequentially, exactly as
+        # before; a raised ceiling is the suite author's recorded
+        # decision, with its rationale in the config.
+        agent_outputs = bounded_map(active, call_agent, fan_out.case_dispatch)
+        output_by_case = {
+            id(case): output for case, output in zip(active, agent_outputs, strict=True)
+        }
+
         results: list[EvalResult] = []
         outputs: dict[str, str] = {}
-
-        for case in suite.cases:
-            rng_draw = rng.random()
+        for case, rng_draw in zip(suite.cases, rng_draws, strict=True):
             if case.skip:
                 results.append(
-                    EvalResult(case_id=case.id, passed=False, score=0.0,
-                               details={"skipped": True, "rng_draw": rng_draw})
+                    EvalResult(
+                        case_id=case.id,
+                        passed=False,
+                        score=0.0,
+                        details={
+                            "skipped": True,
+                            "rng_draw": rng_draw,
+                            "fan_out": fan_out.as_dict(),
+                        },
+                    )
                 )
                 continue
 
-            if seeded_agent_fn is not None:
-                agent_output = seeded_agent_fn(case.input, seed)
-            else:
-                agent_output = agent_fn(case.input)
+            agent_output = output_by_case[id(case)]
             outputs[case.id] = agent_output
             result = self.scorer.score(case, agent_output)
             result.details["rng_draw"] = rng_draw
+            result.details["fan_out"] = fan_out.as_dict()
             self._record_evaluator_provenance(
                 result,
                 case,
@@ -203,6 +229,26 @@ class EvalRunner:
             results.append(result)
 
         return results, outputs
+
+    def _validate_fan_out(self, suite: EvalSuite) -> FanOutConfig:
+        """Fan-out gate (arena#90), before any case is dispatched.
+
+        YAML suites are checked at load; programmatically built
+        suites, and declarations mutated past the frozen guard, are
+        re-checked here so no run fans out on an undeclared ceiling:
+        no agent call, no partial score. The judge-call ceiling is
+        validated here too even though no judge transport exists yet;
+        when it lands it dispatches under that declaration.
+        """
+        fan_out = suite.fan_out
+        if not isinstance(fan_out, FanOutConfig):
+            raise FanOutError(
+                f"Suite {suite.name!r} declares no fan_out config: "
+                "judge_calls and case_dispatch ceilings with rationales "
+                "are required before any case runs"
+            )
+        fan_out.validate()
+        return fan_out
 
     def run(
         self,
