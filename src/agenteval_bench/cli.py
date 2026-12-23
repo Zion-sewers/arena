@@ -3317,6 +3317,78 @@ def cmd_retrieval(args: list[str]) -> int:
     return 1 if report.verdict is RetrievalVerdict.FAIL else 2
 
 
+def cmd_groundedness(args: list[str]) -> int:
+    """Run the groundedness triangle eval (arena#66).
+
+    The case JSON records retrieval+generation cases with required and
+    retrieved doc ids, claims with supporting/cited docs, optional
+    hold-fixed pairs, source freshness metadata, and policy. Coverage,
+    faithfulness, and citation-correctness are reported as separate
+    axes; there is no collapsed groundedness score. Exit 0 = PASS,
+    1 = FAIL, 2 = UNMEASURED or unusable input.
+    """
+    from agenteval_bench.groundedness import (
+        AxisVerdict,
+        evaluate_groundedness,
+        groundedness_suite_from_json,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: groundedness needs --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            suite = groundedness_suite_from_json(f.read())
+    except (OSError, TypeError, ValueError, OverflowError) as e:
+        print(f"Error: cannot load groundedness case {case_path}: {e}", file=sys.stderr)
+        return 2
+    report = evaluate_groundedness(suite)
+    from agenteval_bench.groundedness import GroundednessAxis
+
+    reported = {
+        "evidence_coverage_rate": report.axis_mean(GroundednessAxis.COVERAGE) is not None,
+        "claim_faithfulness_rate": report.axis_mean(GroundednessAxis.FAITHFULNESS) is not None,
+        "citation_correctness_rate": report.axis_mean(GroundednessAxis.CITATION) is not None,
+    }
+    if report.attribution_accuracy is not None:
+        reported["stage_attribution_accuracy"] = True
+    ledger_audit = audit_measured(reported)
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "groundedness",
+        **report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(report.summary())
+        print(ledger_audit.summary("groundedness"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is AxisVerdict.PASS:
+        # A flagged ledger audit is a failed gate, not a footnote.
+        return 0 if ledger_audit.all_ok else 1
+    return 1 if report.verdict is AxisVerdict.FAIL else 2
+
+
 def cmd_signals(args: list[str]) -> int:
     """Mine conversational failure signals into eval gate inputs (arena#60).
 
@@ -5787,6 +5859,10 @@ def main() -> None:
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
         print("                                 2 UNMEASURED or bad input)")
+        print("       agenteval-bench groundedness --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 UNMEASURED or bad input)")
         print("       agenteval-bench retrieval --case <file.json> [--require-all]")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
@@ -5964,6 +6040,8 @@ def main() -> None:
         sys.exit(cmd_cost(rest))
     elif cmd == "memory":
         sys.exit(cmd_memory(rest))
+    elif cmd == "groundedness":
+        sys.exit(cmd_groundedness(rest))
     elif cmd == "retrieval":
         sys.exit(cmd_retrieval(rest))
     elif cmd == "signals":

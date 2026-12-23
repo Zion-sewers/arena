@@ -102,6 +102,10 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.sabotage_detection_demo
       - name: Behavior-barcodes demo (exact barcode, corroborated bottleneck alert, one-scale suspect not trusted)
         run: PYTHONPATH=src python -m agenteval_bench.behavior_barcodes_demo
+      - name: Groundedness triangle demo (three axes separate; hold-fixed attribution matches injected faults; fast slice never routes to prompt edit)
+        run: PYTHONPATH=src python -m agenteval_bench.groundedness_demo
+      - name: Groundedness CLI (recorded travel/warehouse case, all axes pass)
+        run: agenteval-bench groundedness --case examples/groundedness-case.json
       - name: Retrieval eval demo (hard negative, drift, modality, collapse; each failure mode must FAIL by name)
         run: PYTHONPATH=src python -m agenteval_bench.retrieval_eval_demo
       - name: Retrieval eval CLI (recorded case, all checks required)

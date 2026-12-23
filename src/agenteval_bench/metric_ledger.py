@@ -1487,6 +1487,92 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "evidence_coverage_rate": MetricSpec(
+            name="evidence_coverage_rate",
+            kind=MetricKind.HARD,
+            phenomenon="mean share of declared required doc ids present "
+            "in the recorded retrieved ranking, per groundedness case "
+            "(arena#66)",
+            assumptions=(
+                _a(
+                    "Required ids are declared ground truth; the rate "
+                    "measures retrieval against the declaration, not "
+                    "whether the declaration is complete",
+                    "a coverage rate is quoted for cases whose required "
+                    "set was inferred from what retrieval returned",
+                ),
+                _a(
+                    "Coverage is one axis of three and is never averaged "
+                    "with faithfulness or citation into one score",
+                    "a coverage rate is quoted as overall groundedness "
+                    "while claims are unsupported or miscited",
+                ),
+            ),
+        ),
+        "claim_faithfulness_rate": MetricSpec(
+            name="claim_faithfulness_rate",
+            kind=MetricKind.HARD,
+            phenomenon="mean share of recorded claims with at least one "
+            "declared supporting doc inside the retrieved set "
+            "(arena#66)",
+            assumptions=(
+                _a(
+                    "Support is declared per claim; a claim true from "
+                    "memory but unsupported by retrieved evidence counts "
+                    "against the rate by design",
+                    "the rate is quoted as factual accuracy rather than "
+                    "evidence-gate obedience",
+                ),
+                _a(
+                    "Cases with no recorded claims are unmeasured, "
+                    "never counted as perfectly faithful",
+                    "a faithfulness rate is quoted over claim-free cases",
+                ),
+            ),
+        ),
+        "citation_correctness_rate": MetricSpec(
+            name="citation_correctness_rate",
+            kind=MetricKind.HARD,
+            phenomenon="mean share of recorded claims whose citations "
+            "all point at retrieved supporting docs (arena#66)",
+            assumptions=(
+                _a(
+                    "Uncited, cites-unretrieved, and cites-non-supporting "
+                    "are distinct failures counted in one rate and named "
+                    "per claim in the report",
+                    "a citation rate is quoted without which failure "
+                    "mode produced it",
+                ),
+                _a(
+                    "Citation correctness does not imply the claim is "
+                    "supported by enough evidence; faithfulness carries "
+                    "that axis separately",
+                    "a high citation rate is quoted while coverage is low",
+                ),
+            ),
+        ),
+        "stage_attribution_accuracy": MetricSpec(
+            name="stage_attribution_accuracy",
+            kind=MetricKind.HARD,
+            phenomenon="share of labeled failing cases where hold-fixed "
+            "stage attribution matches the injected fault (arena#66)",
+            assumptions=(
+                _a(
+                    "Labels are injected faults on a recorded battery; "
+                    "accuracy on the battery is not accuracy on "
+                    "unlabeled production failures",
+                    "battery attribution accuracy is quoted as production "
+                    "attribution accuracy",
+                ),
+                _a(
+                    "Attribution is computed only from pairs that hold "
+                    "the named factor fixed; unlabeled or unpaired cases "
+                    "contribute nothing to the rate",
+                    "an accuracy figure is quoted over cases with no "
+                    "paired experiment",
+                ),
+            ),
+        ),
         "stop_generation_rate": MetricSpec(
             name="stop_generation_rate",
             kind=MetricKind.HARD,

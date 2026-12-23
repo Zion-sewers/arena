@@ -1,0 +1,67 @@
+# Groundedness triangle (arena#66)
+
+Retrieval is a control stage, not a lookup. Grade it separately from
+generation, or the model gets blamed for index, ranking, and freshness
+regressions and prompt edits get used to patch index problems.
+
+Groundedness is three axes, each with its own signals and remediation.
+This eval reports one verdict per axis and has no collapsed
+groundedness score field to quote instead: collapsing the triangle is
+the defect it exists to catch.
+
+## What runs
+
+`agenteval-bench groundedness --case examples/groundedness-case.json`
+
+Recorded cases in, per-axis verdicts out. No retriever and no
+generator run here, so the gate is reproducible in CI. Exit codes:
+0 PASS, 1 FAIL, 2 UNMEASURED or bad input.
+
+## Axes
+
+| Axis | Measures | Fails when |
+| --- | --- | --- |
+| coverage | required docs found in the retrieved ranking; missing coverage on critical slices; rank instability across repeated retrieval runs | coverage below policy floor (critical slices tolerate no missing coverage), or instability above ceiling |
+| faithfulness | claims supported by retrieved evidence | supported share below floor; a claim whose supporting doc was not retrieved is unsupported even if true from memory |
+| citation | citations point at retrieved supporting evidence | uncited claim, citation of an unretrieved doc, or citation of a retrieved non-supporting doc, each named separately |
+
+An absent signal (no required docs, no claims, no repeated runs) is
+UNMEASURED with exit code 2, never a vacuous PASS.
+
+## Stage attribution (hold-fixed protocol)
+
+For a failing case, record two paired experiments:
+
+- hold retrieved context fixed, vary the prompt: tests whether
+  generation obeys the evidence gate;
+- hold the prompt fixed, vary retrieved context: tests whether
+  retrieval supplies the right evidence.
+
+Pairs that do not actually hold the named factor fixed are refused at
+construction. Whichever experiment repairs every baseline-failing axis
+owns the failure: `retrieval-attributed`, `generation-attributed`,
+`both` (each repair alone suffices), or `neither` (neither suffices).
+A failing case with no recorded pair is `unmeasured`, never guessed.
+On a labeled battery, `attribution_accuracy` measures agreement with
+the injected fault and gates against policy
+`min_attribution_accuracy`.
+
+## Freshness routing
+
+Sources carry update-frequency metadata (`fast` / `slow`) per slice. A
+coverage failure, or a coverage regression versus recorded
+`baseline_cases`, on a fast-changing slice routes to
+`retrieval-debug`, never to `prompt-edit`: a prompt edit cannot
+retrieve a doc that is not there. The routing function enforces this
+for every attribution value.
+
+## Policy defaults
+
+`min_coverage`, `min_faithfulness`, `min_citation`, and
+`min_attribution_accuracy` default to 1.0; `max_rank_instability`
+defaults to 0.0; `critical_slices` defaults to empty. Relax them in
+the case JSON `policy` object, explicitly, per suite.
+
+Evidence tags: coverage/faithfulness/citation metrics are established
+in RAG eval literature; hold-fixed stage attribution as a hard routing
+rule is an adaptation. Neutral travel/warehouse domains only.

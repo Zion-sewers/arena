@@ -2613,6 +2613,35 @@ def test_retrieval_scans_ranking_metrics(monkeypatch, capsys):
     )
 
 
+def test_groundedness_scans_axis_rates(monkeypatch, capsys):
+    # arena#66: coverage, faithfulness, and citation-correctness are
+    # three separate HARD rates, filed in the ledger and audited in
+    # the report; there is no collapsed groundedness score line.
+    code, out, _ = _run(
+        ["groundedness", "--case", _examples("groundedness-case.json")],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, out
+    assert "groundedness travel-warehouse-recorded: PASS" in out
+    assert "Metric ledger (groundedness): 3/3 metrics clean" in out
+    for metric in (
+        "evidence_coverage_rate",
+        "claim_faithfulness_rate",
+        "citation_correctness_rate",
+    ):
+        assert metric in out
+    _assert_stdout_covered(
+        out,
+        "groundedness",
+        [
+            (r"^  coverage: \w+ evidence_coverage_rate=", "evidence_coverage_rate", "coverage line"),
+            (r"^  faithfulness: \w+ claim_faithfulness_rate=", "claim_faithfulness_rate", "faithfulness line"),
+            (r"^  citation: \w+ citation_correctness_rate=", "citation_correctness_rate", "citation line"),
+        ],
+    )
+
+
 def test_signals_scans_signal_rates(monkeypatch, capsys):
     # arena#60: signal rates are audited against the ledger. The two
     # recorded-flag rates are HARD; the five detector-labeled rates
@@ -3467,6 +3496,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("bugsmith", None): "test_bugsmith_scans_validated_share",
     ("symmetry", None): "test_symmetry_scans_persona_count",
     ("memory", None): "test_memory_scans_retrieval_delta",
+    ("groundedness", None): "test_groundedness_scans_axis_rates",
     ("retrieval", None): "test_retrieval_scans_ranking_metrics",
     ("signals", None): "test_signals_scans_signal_rates",
     ("positional", None): "test_positional_scans_positional_rate",
