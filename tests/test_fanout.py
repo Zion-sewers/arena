@@ -445,3 +445,28 @@ def test_sequential_ceiling_scores_before_paying_for_later_cases() -> None:
     with pytest.raises(RuntimeError, match="scoring exploded"):
         runner.run(_suite(5, default_fanout_config()), agent)
     assert agent.calls == 1
+
+
+def test_subclass_cannot_override_validation_away() -> None:
+    # Validation is a plain function of the fields, not a method
+    # dispatch: a subclass that overrides validate (or construction)
+    # still cannot smuggle an undeclared fan-out past the runner.
+    class WaivedCeiling(FanOutCeiling):
+        def validate(self) -> None:
+            return None
+
+    class WaivedConfig(FanOutConfig):
+        def validate(self) -> None:
+            return None
+
+    bad_ceiling = WaivedCeiling(
+        ceiling=3, rationale="CPU.", bound_axis=BoundAxis.CPU
+    )
+    object.__setattr__(bad_ceiling, "rationale", "")
+    agent = _PeakCounter(ceiling=3)
+    with pytest.raises(FanOutError, match="rationale"):
+        config = WaivedConfig(judge_calls=_judge(), case_dispatch=bad_ceiling)
+        EvalRunner().run(_suite(3, config), agent)
+    assert agent.calls == 0
+    with pytest.raises(FanOutError, match="rationale"):
+        bounded_map([1, 2, 3], lambda item: item, bad_ceiling)
