@@ -25,7 +25,12 @@ from agenteval_bench.evaluator_matrix import (
     EvaluatorMatrixError,
     default_evaluator_matrix,
 )
-from agenteval_bench.fanout import FanOutConfig, FanOutError, bounded_map
+from agenteval_bench.fanout import (
+    FanOutConfig,
+    FanOutError,
+    bounded_map,
+    validate_fanout_config,
+)
 from agenteval_bench.models import EvalCase, EvalResult, EvalSuite, RunResult
 from agenteval_bench.scoring import DeterministicScorer
 
@@ -275,7 +280,7 @@ class EvalRunner:
                 "judge_calls and case_dispatch ceilings with rationales "
                 "are required before any case runs"
             )
-        fan_out.validate()
+        validate_fanout_config(fan_out)
         return fan_out
 
     def run(
