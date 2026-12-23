@@ -1809,6 +1809,44 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "fused_channel_min_marginal": MetricSpec(
+            name="fused_channel_min_marginal",
+            kind=MetricKind.HARD,
+            phenomenon="lowest per-channel marginal contribution to "
+            "fused nDCG across the declared fusion channels: fused "
+            "score minus the score with that channel zeroed, "
+            "recomputed from recorded per-item channel scores, "
+            "declared weights, and relevance grades (arena#89)",
+            assumptions=(
+                _a(
+                    "The minimum is meaningless without the "
+                    "per-channel status beside it: dead, redundant, "
+                    "shadowed, harmful, zero-weight, and constant "
+                    "channels all post a low marginal for different "
+                    "reasons, and the solo score separates them",
+                    "the minimum is quoted as fusion quality while "
+                    "one channel is dead and the aggregate hides it",
+                ),
+                _a(
+                    "Marginals are recomputed deterministically from "
+                    "the recording with tie-averaged nDCG and no "
+                    "judge; grades are ground truth, and a recording "
+                    "that lies about its scores needs a live replay "
+                    "to catch",
+                    "the marginal is quoted as live-system evidence "
+                    "or as judge-verified relevance",
+                ),
+                _a(
+                    "The tripwire needs evidence: below 20 queries "
+                    "marginal-based statuses are UNKNOWN, epsilon is "
+                    "bounded so a suite cannot weaken it, and a "
+                    "missing channel recording is malformed rather "
+                    "than dead",
+                    "a thin suite or a tiny epsilon is quoted as "
+                    "proof every channel is alive",
+                ),
+            ),
+        ),
         "distractor_robustness_influence_gap": MetricSpec(
             name="distractor_robustness_influence_gap",
             kind=MetricKind.HARD,

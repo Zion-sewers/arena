@@ -481,6 +481,42 @@ from agenteval_bench.final_state import Task as FinalStateTask
 from agenteval_bench.final_state import aggregate as aggregate_final_state
 from agenteval_bench.final_state import case_from_json as final_state_case_from_json
 from agenteval_bench.final_state import render_summary as render_final_state_summary
+from agenteval_bench.fused_channel_ablation import (
+    ChannelReport as FusedChannelReport,
+)
+from agenteval_bench.fused_channel_ablation import (
+    ChannelStatus as FusedChannelStatus,
+)
+from agenteval_bench.fused_channel_ablation import (
+    Finding as FusedChannelFinding,
+)
+from agenteval_bench.fused_channel_ablation import (
+    FindingKind as FusedChannelFindingKind,
+)
+from agenteval_bench.fused_channel_ablation import (
+    FusedChannelError,
+)
+from agenteval_bench.fused_channel_ablation import (
+    Report as FusedChannelAblationReport,
+)
+from agenteval_bench.fused_channel_ablation import (
+    Suite as FusedChannelSuite,
+)
+from agenteval_bench.fused_channel_ablation import (
+    Thresholds as FusedChannelThresholds,
+)
+from agenteval_bench.fused_channel_ablation import (
+    Verdict as FusedChannelVerdict,
+)
+from agenteval_bench.fused_channel_ablation import (
+    audit_suite as audit_fused_channel_suite,
+)
+from agenteval_bench.fused_channel_ablation import (
+    case_from_json as fused_channel_case_from_json,
+)
+from agenteval_bench.fused_channel_ablation import (
+    render_summary as render_fused_channel_summary,
+)
 from agenteval_bench.inference_ladder import (
     DEFAULT_LOOP_THRESHOLD,
     DEFAULT_SIGNALS,
@@ -1140,6 +1176,15 @@ __all__ = [
     "Finding",
     "FindingKind",
     "FrozenState",
+    "FusedChannelAblationReport",
+    "FusedChannelError",
+    "FusedChannelFinding",
+    "FusedChannelFindingKind",
+    "FusedChannelReport",
+    "FusedChannelStatus",
+    "FusedChannelSuite",
+    "FusedChannelThresholds",
+    "FusedChannelVerdict",
     "GateDecision",
     "GateStatus",
     "GatewayTarget",
@@ -1425,6 +1470,7 @@ __all__ = [
     "audit_dream",
     "audit_expansion_suite",
     "audit_extraction",
+    "audit_fused_channel_suite",
     "audit_ledger",
     "audit_measured",
     "audit_report",
@@ -1530,6 +1576,7 @@ __all__ = [
     "final_state_match",
     "flip_assumption_prompt",
     "freeze_state",
+    "fused_channel_case_from_json",
     "generate_battery",
     "generate_chain_task",
     "generate_report",
@@ -1585,6 +1632,7 @@ __all__ = [
     "render_error_gates_summary",
     "render_expansion_summary",
     "render_final_state_summary",
+    "render_fused_channel_summary",
     "render_label_schema_summary",
     "render_ladder_summary",
     "render_metric_claim_summary",

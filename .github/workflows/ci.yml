@@ -171,6 +171,10 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.expansion_attribution_demo
       - name: Expansion-attribution CLI (recorded 50-case suite, three strategies ranked)
         run: agenteval-bench expansion-attribution --case examples/expansion-attribution-case.json
+      - name: Fused-channel ablation demo (healthy fusion PASS; dead text FAIL by name at fused nDCG 1.0; twins redundant; harmful named; thin UNKNOWN)
+        run: PYTHONPATH=src python -m agenteval_bench.fused_channel_ablation_demo
+      - name: Fused-channel ablation CLI (recorded healthy fusion, every channel live)
+        run: agenteval-bench fused-channel-ablation --case examples/fused-channel-case.json
       - name: Distractor-robustness demo (RAFT separation; both-resist, near-duplicate collapse, constant-wrong cases)
         run: PYTHONPATH=src python -m agenteval_bench.distractor_robustness_demo
       - name: Distractor-robustness CLI (recorded 40-case suite, influence gap measured)

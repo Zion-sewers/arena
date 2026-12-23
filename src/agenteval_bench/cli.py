@@ -5476,6 +5476,79 @@ def cmd_expansion_attribution(args: list[str]) -> int:
     return 1
 
 
+def cmd_fused_channel_ablation(args: list[str]) -> int:
+    """Fused-channel ablation eval (arena#89).
+
+    Per-channel marginal contribution to fused nDCG by leave-one-out
+    ablation over recorded channel scores, with a dead-channel
+    tripwire: every channel must degrade the fused score by more
+    than epsilon when zeroed. Exit 0 PASS, 1 FAIL or UNKNOWN,
+    2 bad input.
+    """
+    from agenteval_bench.fused_channel_ablation import (
+        FusedChannelError,
+        Verdict,
+        audit_suite,
+        case_from_json,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: fused-channel-ablation takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            suite = case_from_json(f.read())
+        report = audit_suite(suite)
+    except (OSError, FusedChannelError) as e:
+        print(
+            f"Error: cannot run fused-channel-ablation case: {e}",
+            file=sys.stderr,
+        )
+        return 2
+    ledger_audit = audit_measured(
+        {"fused_channel_min_marginal": True}
+    )
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "fused-channel-ablation",
+        "fused_channel_min_marginal": report.min_marginal,
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(
+            "fused_channel_min_marginal: "
+            f"{report.min_marginal:.4f}"
+        )
+        print(ledger_audit.summary("fused-channel-ablation"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if report.verdict is Verdict.PASS:
+        return 0
+    return 1
+
+
 def cmd_distractor_robustness(args: list[str]) -> int:
     """RAFT distractor-robustness battery (arena#87).
 
@@ -5870,6 +5943,11 @@ def main() -> None:
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
         print("                                 2 bad input; what expansion")
         print("                                 added, not aggregate hit rate)")
+        print("       agenteval-bench fused-channel-ablation --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
+        print("                                 2 bad input; per-channel marginal")
+        print("                                 contribution, dead-channel tripwire)")
         print("       agenteval-bench distractor-robustness --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL or UNKNOWN,")
@@ -5998,6 +6076,8 @@ def main() -> None:
         sys.exit(cmd_dedup_gate(rest))
     elif cmd == "expansion-attribution":
         sys.exit(cmd_expansion_attribution(rest))
+    elif cmd == "fused-channel-ablation":
+        sys.exit(cmd_fused_channel_ablation(rest))
     elif cmd == "distractor-robustness":
         sys.exit(cmd_distractor_robustness(rest))
     elif cmd == "metric-claim-alignment":
