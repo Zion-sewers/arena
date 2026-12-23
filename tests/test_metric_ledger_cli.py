@@ -3092,6 +3092,45 @@ def test_final_state_scans_task_success_rate(monkeypatch, capsys):
     )
 
 
+def test_decision_hygiene_scans_process_axis_means(monkeypatch, capsys):
+    # arena#92: outcome mean and the three process-axis means are
+    # HARD means over recorded traces, printed as separate columns
+    # and never blended; per-case rows are their declared
+    # components. The shipped example meets its declared process
+    # floor, so the command exits 0.
+    code, out, _ = _run(
+        ["decision-hygiene", "--case", _examples("decision-hygiene-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "never blended" in out
+    assert "Metric ledger (decision-hygiene): 4/4 metrics clean" in out
+    mean_row = r"^mean\s+\d+\.\d+\s+\d+\.\d+\s+\d+\.\d+\s+\d+\.\d+"
+    _assert_stdout_covered(
+        out,
+        "decision-hygiene",
+        [
+            (
+                r"^\S+\s+\d+\.\d+\s+\d+\.\d+\s+\d+\.\d+\s+\d+\.\d+",
+                None,
+                "per-case outcome and process columns (declared components)",
+            ),
+            (mean_row, "decision_hygiene_outcome_mean", "outcome mean column"),
+            (mean_row, "decision_hygiene_base_rate_mean", "base-rate mean column"),
+            (
+                mean_row,
+                "decision_hygiene_reversibility_mean",
+                "reversibility mean column",
+            ),
+            (
+                mean_row,
+                "decision_hygiene_update_condition_mean",
+                "update-condition mean column",
+            ),
+        ],
+    )
+
+
 
 def test_boundary_errors_scans_cell_pass_rate(monkeypatch, capsys):
     # arena#81: the headline cell pass rate is a HARD proportion over
@@ -3478,6 +3517,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",
+    ("decision-hygiene", None): "test_decision_hygiene_scans_process_axis_means",
     ("boundary-errors", None): "test_boundary_errors_scans_cell_pass_rate",
     ("label-schema", None): "test_label_schema_scans_complete_rate",
     ("stage-substitution", None): "test_stage_substitution_scans_executed_rate",

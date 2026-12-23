@@ -183,3 +183,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.embedding_structure_demo
       - name: Bounded fan-out demo (declared ceiling holds at 10x items; missing rationale and single global ceiling refused)
         run: PYTHONPATH=src python -m agenteval_bench.fanout_demo
+      - name: Decision-hygiene demo (lucky sloppy outcome 1.0 process 0.0; careful unlucky process 1.0; no blended headline)
+        run: PYTHONPATH=src python -m agenteval_bench.decision_hygiene_demo
+      - name: Decision-hygiene CLI (recorded battery at its declared process floor)
+        run: agenteval-bench decision-hygiene --case examples/decision-hygiene-case.json

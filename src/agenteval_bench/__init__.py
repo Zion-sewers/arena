@@ -172,6 +172,26 @@ from agenteval_bench.decision import (
     default_policy,
     policy_fingerprint,
 )
+from agenteval_bench.decision_hygiene import Axis as DecisionHygieneAxis
+from agenteval_bench.decision_hygiene import (
+    AxisScore,
+    BaseRateCitation,
+    CaseReport,
+    DecisionCase,
+    DecisionHygieneError,
+    DoorType,
+    HygieneBattery,
+    Pace,
+    ReversibilityAssessment,
+    UpdateCondition,
+)
+from agenteval_bench.decision_hygiene import BatteryReport as HygieneBatteryReport
+from agenteval_bench.decision_hygiene import Decision as DecisionStep
+from agenteval_bench.decision_hygiene import TraceStep as DecisionTraceStep
+from agenteval_bench.decision_hygiene import battery_from_json as decision_hygiene_battery_from_json
+from agenteval_bench.decision_hygiene import evaluate_battery as evaluate_decision_hygiene_battery
+from agenteval_bench.decision_hygiene import evaluate_case as evaluate_decision_hygiene_case
+from agenteval_bench.decision_hygiene import render_summary as render_decision_hygiene_summary
 from agenteval_bench.decoding_stability import (
     ActionDecision,
     CascadeKindReport,
@@ -947,7 +967,9 @@ __all__ = [
     "AuditPolicy",
     "AuditReport",
     "Axis",
+    "AxisScore",
     "Balance",
+    "BaseRateCitation",
     "BatteryCase",
     "BatteryPolicy",
     "BatteryReport",
@@ -972,6 +994,7 @@ __all__ = [
     "CascadeReport",
     "CaseAttribution",
     "CaseEvaluatorVerdict",
+    "CaseReport",
     "CaseScore",
     "Category",
     "CategoryDelta",
@@ -1023,7 +1046,12 @@ __all__ = [
     "CurvePoint",
     "Decision",
     "DecisionAction",
+    "DecisionCase",
+    "DecisionHygieneAxis",
+    "DecisionHygieneError",
     "DecisionPolicy",
+    "DecisionStep",
+    "DecisionTraceStep",
     "DeclaredSymmetry",
     "DecodingGatePolicy",
     "DecodingGateVerdict",
@@ -1075,6 +1103,7 @@ __all__ = [
     "DivergePolicy",
     "DivergeSet",
     "DiversityReport",
+    "DoorType",
     "DreamAudit",
     "DreamCase",
     "DreamClassification",
@@ -1167,6 +1196,8 @@ __all__ = [
     "HoldoutRegistry",
     "HoldoutSplit",
     "HopBucket",
+    "HygieneBattery",
+    "HygieneBatteryReport",
     "IndependentEvidence",
     "IndependentSignalKind",
     "InferenceLadderReport",
@@ -1233,6 +1264,7 @@ __all__ = [
     "OverlapTier",
     "PCheckVerdict",
     "PConventionalCheck",
+    "Pace",
     "PairSimilarity",
     "ParetoReport",
     "ParsedCall",
@@ -1298,6 +1330,7 @@ __all__ = [
     "RetrievalPolicy",
     "RetrievalReport",
     "RetrievalVerdict",
+    "ReversibilityAssessment",
     "ReviewedPair",
     "RiskLevel",
     "RiskThresholds",
@@ -1406,6 +1439,7 @@ __all__ = [
     "UnmeasuredEvidence",
     "UnsafeEntry",
     "UnsafeState",
+    "UpdateCondition",
     "ValidityGrade",
     "ValidityPolicy",
     "ValidityReport",
@@ -1494,6 +1528,7 @@ __all__ = [
     "cosine",
     "decide",
     "decide_from_runs",
+    "decision_hygiene_battery_from_json",
     "decisions_from_json",
     "decoding_runs_from_json",
     "dedup_gate_case_from_json",
@@ -1531,6 +1566,8 @@ __all__ = [
     "evaluate_battery",
     "evaluate_cascade",
     "evaluate_case",
+    "evaluate_decision_hygiene_battery",
+    "evaluate_decision_hygiene_case",
     "evaluate_detection",
     "evaluate_ladder",
     "evaluate_memory",
@@ -1600,6 +1637,7 @@ __all__ = [
     "render_boundary_summary",
     "render_call_injection_summary",
     "render_contamination_summary",
+    "render_decision_hygiene_summary",
     "render_dedup_gate_summary",
     "render_distractor_summary",
     "render_error_gates_summary",

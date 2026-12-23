@@ -5138,6 +5138,87 @@ def cmd_final_state(args: list[str]) -> int:
     return 1
 
 
+def cmd_decision_hygiene(args: list[str]) -> int:
+    """Decision-hygiene axes over recorded decision traces (arena#92).
+
+    Grade the process, not the outcome: the outcome column and the
+    three process-axis columns (base rate, reversibility, update
+    condition) are reported separately, never blended. Exit 0 when
+    every process-axis mean meets the case-declared process_floor,
+    1 when any axis mean is below it, 2 bad input. A floor of 0 is
+    report-only.
+    """
+    from agenteval_bench.decision_hygiene import (
+        Axis,
+        DecisionHygieneError,
+        battery_from_json,
+        evaluate_battery,
+        render_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: decision-hygiene takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            battery = battery_from_json(f.read())
+        report = evaluate_battery(battery.cases)
+    except (OSError, DecisionHygieneError) as e:
+        print(f"Error: cannot run decision-hygiene case: {e}", file=sys.stderr)
+        return 2
+    measured = {
+        "decision_hygiene_outcome_mean": True,
+        "decision_hygiene_base_rate_mean": True,
+        "decision_hygiene_reversibility_mean": True,
+        "decision_hygiene_update_condition_mean": True,
+    }
+    ledger_audit = audit_measured(measured)
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "decision-hygiene",
+        "process_floor": battery.process_floor,
+        "decision_hygiene_outcome_mean": report.outcome_mean,
+        "decision_hygiene_base_rate_mean": report.mean_for(Axis.BASE_RATE),
+        "decision_hygiene_reversibility_mean": report.mean_for(
+            Axis.REVERSIBILITY
+        ),
+        "decision_hygiene_update_condition_mean": report.mean_for(
+            Axis.UPDATE_CONDITION
+        ),
+        "report": report.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_summary(report))
+        print(ledger_audit.summary("decision-hygiene"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if all(
+        report.mean_for(axis) >= battery.process_floor for axis in Axis
+    ):
+        return 0
+    return 1
+
+
 def cmd_boundary_errors(args: list[str]) -> int:
     """Boundary-error taxonomy + robustness budgets (arena#81).
 
@@ -5893,6 +5974,12 @@ def main() -> None:
         print("                                 1 any other grade,")
         print("                                 2 bad input; grade the state,")
         print("                                 not the trajectory)")
+        print("       agenteval-bench decision-hygiene --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 every process axis at")
+        print("                                 the declared floor, 1 below,")
+        print("                                 2 bad input; outcome and")
+        print("                                 process columns never blended)")
         print("       agenteval-bench snapshot publish --suite <file> --store <dir>")
         print("                                --version <id> --owner <name> --why <text>")
         print("                                [--release-evidence report.json]")
@@ -5988,6 +6075,8 @@ def main() -> None:
         sys.exit(cmd_ladder(rest))
     elif cmd == "final-state":
         sys.exit(cmd_final_state(rest))
+    elif cmd == "decision-hygiene":
+        sys.exit(cmd_decision_hygiene(rest))
     elif cmd == "boundary-errors":
         sys.exit(cmd_boundary_errors(rest))
     elif cmd == "label-schema":

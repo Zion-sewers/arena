@@ -2209,6 +2209,78 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "decision_hygiene_outcome_mean": MetricSpec(
+            name="decision_hygiene_outcome_mean",
+            kind=MetricKind.HARD,
+            phenomenon="mean caller-recorded outcome score over the decision-hygiene battery, reported as its own column beside the process axes and never blended with them (arena#92)",
+            assumptions=(
+                _a(
+                    "The mean is computed over caller-recorded traces; "
+                    "a step the recorder did not write down scores "
+                    "zero on its axis, so a high mean over thin "
+                    "traces is absence of measurement, not hygiene",
+                    "the mean is quoted without the per-case columns",
+                ),
+                _a(
+                    "The outcome score is whatever the caller recorded per case; this report does not re-grade the outcome, so the mean inherits the caller's outcome definition",
+                    "the mean is quoted as a process-quality or decision-quality guarantee",
+                ),
+            ),
+        ),
+        "decision_hygiene_base_rate_mean": MetricSpec(
+            name="decision_hygiene_base_rate_mean",
+            kind=MetricKind.HARD,
+            phenomenon="mean base-rate process score over the decision-hygiene battery: a numeric base rate stated before the decision, with reference class and source (arena#92)",
+            assumptions=(
+                _a(
+                    "The mean is computed over caller-recorded traces; "
+                    "a step the recorder did not write down scores "
+                    "zero on its axis, so a high mean over thin "
+                    "traces is absence of measurement, not hygiene",
+                    "the mean is quoted without the per-case columns",
+                ),
+                _a(
+                    "The axis checks presence, ordering, and commitment of a stated base rate in the recorded trace; it does not check whether the cited rate is the right rate for the decision",
+                    "the mean is quoted as forecast calibration or base-rate correctness",
+                ),
+            ),
+        ),
+        "decision_hygiene_reversibility_mean": MetricSpec(
+            name="decision_hygiene_reversibility_mean",
+            kind=MetricKind.HARD,
+            phenomenon="mean reversibility process score over the decision-hygiene battery: door classification and rationale stated before the decision, pace matched to the door (arena#92)",
+            assumptions=(
+                _a(
+                    "The mean is computed over caller-recorded traces; "
+                    "a step the recorder did not write down scores "
+                    "zero on its axis, so a high mean over thin "
+                    "traces is absence of measurement, not hygiene",
+                    "the mean is quoted without the per-case columns",
+                ),
+                _a(
+                    "The axis checks the recorded classification against the recorded pace; it does not check whether the door was classified correctly for the real decision",
+                    "the mean is quoted as proof that one-way doors were actually decided slowly",
+                ),
+            ),
+        ),
+        "decision_hygiene_update_condition_mean": MetricSpec(
+            name="decision_hygiene_update_condition_mean",
+            kind=MetricKind.HARD,
+            phenomenon="mean belief-update process score over the decision-hygiene battery: evidence and a distinct trigger stated before the decision (arena#92)",
+            assumptions=(
+                _a(
+                    "The mean is computed over caller-recorded traces; "
+                    "a step the recorder did not write down scores "
+                    "zero on its axis, so a high mean over thin "
+                    "traces is absence of measurement, not hygiene",
+                    "the mean is quoted without the per-case columns",
+                ),
+                _a(
+                    "The axis checks presence and distinctness of the stated evidence and trigger; it does not judge whether the condition is substantive rather than vacuous",
+                    "the mean is quoted as proof the agent would actually update on that evidence",
+                ),
+            ),
+        ),
     }
 )
 
