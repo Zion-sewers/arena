@@ -75,14 +75,16 @@ def test_rademacher_and_margin_bounds_verify() -> None:
         kind="scorer",
         n_train=20_000,
         empirical_risk=0.10,
-        bound=BoundSpec(kind="rademacher", rademacher_complexity=0.01),
+        bound=BoundSpec(kind="rademacher", loss_kind="loss_class", rademacher_complexity=0.01),
     )
     margin = LearnedComponent(
         name="judge-a",
         kind="judge",
         n_train=50_000,
         empirical_risk=0.08,
-        bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+        bound=BoundSpec(
+            kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+        ),
     )
     assert assess(rademacher).status == "verified"
     judge_record = assess(margin)
@@ -205,7 +207,7 @@ def test_bound_spec_refuses_mixed_capacity_stories() -> None:
     with pytest.raises(ValueError, match="requires dimension"):
         BoundSpec(kind="vc_dimension")
     with pytest.raises(ValueError, match="requires margin_gamma"):
-        BoundSpec(kind="margin", radius=1.0)
+        BoundSpec(kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0)
 
 
 def test_bool_is_not_a_sample_size_or_dimension() -> None:
@@ -224,9 +226,9 @@ def test_out_of_range_declarations_are_refused() -> None:
     with pytest.raises(ValueError, match="empirical_risk"):
         LearnedComponent(name="x", kind="router", n_train=10, empirical_risk=1.5)
     with pytest.raises(ValueError, match="rademacher_complexity"):
-        BoundSpec(kind="rademacher", rademacher_complexity=0.9)
+        BoundSpec(kind="rademacher", loss_kind="loss_class", rademacher_complexity=0.9)
     with pytest.raises(ValueError, match="margin_gamma must be > 0"):
-        BoundSpec(kind="margin", radius=1.0, margin_gamma=0.0)
+        BoundSpec(kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.0)
     with pytest.raises(ValueError, match="delta"):
         GeneralizationPolicy(delta=1.0)
     with pytest.raises(ValueError, match="finite"):
@@ -341,7 +343,9 @@ def test_margin_disagreement_between_component_and_bound_is_refused() -> None:
             kind="judge",
             n_train=50_000,
             empirical_risk=0.08,
-            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+            ),
             margin_gamma=999.0,
         )
 
@@ -354,7 +358,7 @@ def test_rademacher_and_margin_formulas_are_pinned() -> None:
             kind="scorer",
             n_train=n_train,
             empirical_risk=0.10,
-            bound=BoundSpec(kind="rademacher", rademacher_complexity=0.01),
+            bound=BoundSpec(kind="rademacher", loss_kind="loss_class", rademacher_complexity=0.01),
         )
     )
     # Empirical-complexity form: factor 3 on the concentration term.
@@ -366,7 +370,9 @@ def test_rademacher_and_margin_formulas_are_pinned() -> None:
             kind="judge",
             n_train=50_000,
             empirical_risk=0.08,
-            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+            ),
         )
     )
     assert margin_record.epsilon == pytest.approx(
@@ -381,7 +387,12 @@ def test_rademacher_and_margin_formulas_are_pinned() -> None:
                     kind="judge",
                     n_train=50_000,
                     empirical_risk=0.08,
-                    bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+                    bound=BoundSpec(
+                        kind="margin",
+                        loss_kind="margin_loss_at_gamma",
+                        radius=1.0,
+                        margin_gamma=0.2,
+                    ),
                 )
             ]
         ).summary()
@@ -395,7 +406,9 @@ def test_overflow_margin_and_huge_counts_fail_closed() -> None:
             kind="judge",
             n_train=50_000,
             empirical_risk=0.08,
-            bound=BoundSpec(kind="margin", radius=1e200, margin_gamma=1e-200),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1e200, margin_gamma=1e-200
+            ),
         )
     )
     assert record.status == "unverified"
@@ -412,7 +425,10 @@ def test_required_n_is_the_remediation_number() -> None:
     assert assess(_vc_router(n_train=needed)).status == "verified"
     assert assess(_vc_router(n_train=needed - 1)).status == "unverified"
     # Rademacher floor above the ceiling: no n verifies.
-    assert required_n(BoundSpec(kind="rademacher", rademacher_complexity=0.4)) is None
+    assert (
+        required_n(BoundSpec(kind="rademacher", loss_kind="loss_class", rademacher_complexity=0.4))
+        is None
+    )
 
 
 # --- Registry ---------------------------------------------------------------
@@ -450,7 +466,12 @@ def test_components_from_json_round_trip() -> None:
                 "kind": "judge",
                 "n_train": 50000,
                 "empirical_risk": 0.08,
-                "bound": {"kind": "margin", "radius": 1.0, "margin_gamma": 0.2},
+                "bound": {
+                    "kind": "margin",
+                    "loss_kind": "margin_loss_at_gamma",
+                    "radius": 1.0,
+                    "margin_gamma": 0.2,
+                },
                 "test_accuracy": 0.93,
             }
         ]
@@ -541,7 +562,9 @@ def test_record_margin_restatement_is_refused() -> None:
             delta=0.05,
             max_gap=0.10,
             max_risk_upper_bound=0.35,
-            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.001),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.001
+            ),
             epsilon=0.001,
             risk_upper_bound=0.001,
             margin_gamma=1.0,
@@ -601,14 +624,16 @@ def test_registry_records_must_be_a_tuple() -> None:
 
 def test_impossible_margin_and_overflow_fail_closed() -> None:
     with pytest.raises(ValueError, match="must not exceed radius"):
-        BoundSpec(kind="margin", radius=1.0, margin_gamma=100.0)
+        BoundSpec(kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=100.0)
     record = assess(
         LearnedComponent(
             name="judge-huge-radius",
             kind="judge",
             n_train=50_000,
             empirical_risk=0.08,
-            bound=BoundSpec(kind="margin", radius=1e200, margin_gamma=1.0),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1e200, margin_gamma=1.0
+            ),
         )
     )
     assert record.status == "unverified"
@@ -622,7 +647,9 @@ def test_shape_only_marker_is_machine_readable() -> None:
             kind="judge",
             n_train=50_000,
             empirical_risk=0.08,
-            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+            ),
         )
     )
     assert record.bound_shape_only is True
@@ -691,7 +718,9 @@ def test_may_gate_checks_actual_values_against_gate_policy() -> None:
             kind="judge",
             n_train=50_000,
             empirical_risk=0.08,
-            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+            ),
         )
     )
     assert may_gate(judge, GeneralizationPolicy(allow_margin_shape_only=False)) is False
@@ -704,7 +733,9 @@ def test_registry_retains_and_enforces_assessing_policy() -> None:
         kind="judge",
         n_train=50_000,
         empirical_risk=0.08,
-        bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+        bound=BoundSpec(
+            kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+        ),
     )
     report = assess_registry([judge], GeneralizationPolicy(allow_margin_shape_only=False))
     assert report.records[0].status == "unverified"
@@ -718,7 +749,9 @@ def test_family_confidence_excludes_shape_only_and_unverified() -> None:
         kind="judge",
         n_train=50_000,
         empirical_risk=0.08,
-        bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+        bound=BoundSpec(
+            kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+        ),
     )
     report = assess_registry([_vc_router(), judge])
     payload = report.to_dict()
@@ -754,7 +787,9 @@ def test_json_huge_integer_is_a_value_error_not_overflow() -> None:
 
 
 def test_required_n_margin_floor_applies_only_to_judges() -> None:
-    bound = BoundSpec(kind="margin", radius=1.0, margin_gamma=0.001)
+    bound = BoundSpec(
+        kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.001
+    )
     assert required_n(bound, empirical_risk=0.0) is not None
     assert required_n(bound, empirical_risk=0.0, component_kind="judge") is None
 
@@ -782,7 +817,9 @@ def test_float_subclass_margin_restatement_is_refused() -> None:
             delta=0.05,
             max_gap=0.10,
             max_risk_upper_bound=0.35,
-            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.001),
+            bound=BoundSpec(
+                kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.001
+            ),
             epsilon=0.001,
             risk_upper_bound=0.001,
             margin_gamma=LyingFloat(),
@@ -807,7 +844,9 @@ def test_tuple_subclass_registry_cannot_hide_members() -> None:
 
 
 def test_required_n_honest_under_shape_only_and_margin_floor() -> None:
-    margin_bound = BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2)
+    margin_bound = BoundSpec(
+        kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2
+    )
     assert (
         required_n(
             margin_bound,

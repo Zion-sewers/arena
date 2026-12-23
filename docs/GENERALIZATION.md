@@ -22,8 +22,13 @@ Every learned component declares:
 
 - `n_train`: training sample size.
 - `empirical_risk`: measured risk on that sample, loss in [0, 1].
-- one capacity statement: VC dimension, empirical Rademacher
-  complexity, or a margin/radius pair.
+- one capacity statement with its loss scope declared in the type:
+  VC dimension with `loss_kind=binary_0_1`, empirical Rademacher
+  complexity of the loss class with `loss_kind=loss_class`, or a
+  margin/radius pair with `loss_kind=margin_loss_at_gamma` and
+  empirical risk measured as margin loss at gamma. A bound whose
+  declared loss kind contradicts its premise is refused at
+  construction, at every seam.
 - judges additionally declare a training margin at scale: margin
   gamma against a data radius, ratio at or above the policy floor
   (default 0.01). A negligible margin is not trained with margin.

@@ -32,7 +32,7 @@ def main() -> int:
             kind="judge",
             n_train=50_000,
             empirical_risk=0.08,
-            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2),
+            bound=BoundSpec(kind="margin", loss_kind="margin_loss_at_gamma", radius=1.0, margin_gamma=0.2),
             test_accuracy=0.91,
         ),
         LearnedComponent(
