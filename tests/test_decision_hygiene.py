@@ -462,3 +462,53 @@ def test_trace_id_control_characters_refused():
 def test_battery_json_size_cap():
     with pytest.raises(DecisionHygieneError):
         battery_from_json(" " * 10_000_001)
+
+
+def test_digit_limit_int_is_typed_refusal():
+    doc = _battery_json().replace('"outcome_score": 0.0', '"outcome_score": ' + "9" * 5001)
+    with pytest.raises(DecisionHygieneError):
+        battery_from_json(doc)
+    with pytest.raises(DecisionHygieneError):
+        _case([Decision(action="a", pace=Pace.FAST)], outcome=10**5000)
+
+
+def test_lone_surrogate_refused():
+    doc = _battery_json().replace('"careful"', '"\\ud800x"')
+    with pytest.raises(DecisionHygieneError):
+        battery_from_json(doc)
+
+
+def test_nan_means_and_mutated_fields_refused_at_render():
+    battery = evaluate_battery((_case(FULL_PROCESS, 0.0),))
+    object.__setattr__(battery, "outcome_mean", math.nan)
+    with pytest.raises(DecisionHygieneError):
+        render_summary(battery)
+    battery = evaluate_battery((_case(FULL_PROCESS, 0.0),))
+    object.__setattr__(battery.axis_means[0], "score", math.nan)
+    with pytest.raises(DecisionHygieneError):
+        render_summary(battery)
+    battery = evaluate_battery((_case(FULL_PROCESS, 0.0),))
+    object.__setattr__(battery, "outcome_mean", "hacked")
+    with pytest.raises(DecisionHygieneError):
+        render_summary(battery)
+    battery = evaluate_battery((_case(FULL_PROCESS, 0.0),))
+    object.__setattr__(battery.reports[0], "outcome_score", 999.0)
+    object.__setattr__(battery, "outcome_mean", 999.0)
+    with pytest.raises(DecisionHygieneError):
+        render_summary(battery)
+
+
+def test_mutated_axis_score_refused_in_case_report():
+    from agenteval_bench.decision_hygiene import AxisScore, CaseReport
+
+    scores = tuple(AxisScore(axis, 1.0, "ok") for axis in Axis)
+    object.__setattr__(scores[0], "score", 999.0)
+    with pytest.raises(DecisionHygieneError):
+        CaseReport(trace_id="t", outcome_score=0.0, axis_scores=scores)
+
+
+def test_unhashable_mutated_trace_id_typed_refusal():
+    case = _case(FULL_PROCESS, 0.0)
+    object.__setattr__(case, "trace_id", [])
+    with pytest.raises(DecisionHygieneError):
+        evaluate_battery((case,))

@@ -5149,6 +5149,7 @@ def cmd_decision_hygiene(args: list[str]) -> int:
     report-only.
     """
     from agenteval_bench.decision_hygiene import (
+        MAX_BATTERY_JSON_CHARS,
         Axis,
         DecisionHygieneError,
         battery_from_json,
@@ -5168,9 +5169,9 @@ def cmd_decision_hygiene(args: list[str]) -> int:
         return 2
     try:
         with open(case_path, encoding="utf-8") as f:
-            battery = battery_from_json(f.read())
+            battery = battery_from_json(f.read(MAX_BATTERY_JSON_CHARS + 1))
         report = evaluate_battery(battery.cases)
-    except (OSError, DecisionHygieneError) as e:
+    except (OSError, UnicodeDecodeError, DecisionHygieneError) as e:
         print(f"Error: cannot run decision-hygiene case: {e}", file=sys.stderr)
         return 2
     measured = {
