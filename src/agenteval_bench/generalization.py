@@ -36,7 +36,8 @@ executable:
 
 Bound formulas (loss in [0, 1], confidence 1 - delta):
 * VC [established]: epsilon = sqrt(8/n * (d * ln(2en/d) + ln(4/delta))),
-  the two-sided uniform-convergence bound for [0, 1] loss in
+  the two-sided uniform-convergence bound for 0-1 loss over a
+  binary-valued class in
   Shalev-Shwartz and Ben-David, Understanding Machine Learning,
   Theorem 6.11 with the Sauer growth bound: with probability at
   least 1 - delta, sup over the class of |risk - empirical risk|
@@ -441,14 +442,9 @@ class GeneralizationRecord:
         object.__setattr__(self, "min_judge_margin_ratio", floor)
         if not 0.0 < floor <= 1.0:
             raise ValueError(f"min_judge_margin_ratio must be in (0, 1], got {floor}")
-        if self.bound is not None and self.bound.kind is BoundKind.MARGIN:
-            # The record documents one margin: its fields must be the
-            # bound's, not a restatement that clears the floor the
-            # bound itself fails.
-            if self.margin_gamma != self.bound.margin_gamma:
-                raise ValueError("record margin_gamma disagrees with the margin bound")
-            if self.margin_radius != self.bound.radius:
-                raise ValueError("record margin_radius disagrees with the margin bound")
+        # Normalize to plain float BEFORE any comparison: a float
+        # subclass with lying __eq__ must not clear the disagreement
+        # check and then normalize to a different margin.
         for field_name, value in (
             ("margin_gamma", self.margin_gamma),
             ("margin_radius", self.margin_radius),
@@ -458,11 +454,20 @@ class GeneralizationRecord:
                 object.__setattr__(self, field_name, plain)
                 if plain <= 0.0:
                     raise ValueError(f"{field_name} must be > 0, got {value}")
-        if not isinstance(self.reasons, tuple) or not all(
-            isinstance(reason, str) and reason for reason in self.reasons
-        ):
+        if self.bound is not None and self.bound.kind is BoundKind.MARGIN:
+            # The record documents one margin: its fields must be the
+            # bound's, not a restatement that clears the floor the
+            # bound itself fails.
+            if self.margin_gamma != self.bound.margin_gamma:
+                raise ValueError("record margin_gamma disagrees with the margin bound")
+            if self.margin_radius != self.bound.radius:
+                raise ValueError("record margin_radius disagrees with the margin bound")
+        if not isinstance(self.reasons, tuple):
+            raise TypeError("reasons must be a tuple of non-empty strings")
+        plain_reasons = tuple(str(r) for r in tuple.__iter__(self.reasons))
+        if not all(plain_reasons):
             raise ValueError("reasons must be a tuple of non-empty strings")
-        object.__setattr__(self, "reasons", tuple(str(r) for r in self.reasons))
+        object.__setattr__(self, "reasons", plain_reasons)
         # Re-derive: epsilon on the record must be the epsilon of the
         # declared bound, recomputed here, not a number the caller
         # found convenient.
@@ -596,11 +601,30 @@ def assess(
         else:
             epsilon = raw_epsilon
             if epsilon > active.max_gap:
-                needed = required_n(
-                    component.bound,
-                    active,
-                    component.empirical_risk,
-                    component_kind=component.kind,
+                # required_n promises a pass at that n, so only print
+                # it when no other reason (judge margin floor, shape-
+                # only refusal) would still block verification there.
+                declared_gamma = component.margin_gamma
+                declared_radius = component.margin_radius
+                if component.bound.kind is BoundKind.MARGIN:
+                    if declared_gamma is None:
+                        declared_gamma = component.bound.margin_gamma
+                    if declared_radius is None:
+                        declared_radius = component.bound.radius
+                judge_blocked = component.kind is ComponentKind.JUDGE and (
+                    declared_gamma is None
+                    or declared_radius is None
+                    or declared_gamma / declared_radius < active.min_judge_margin_ratio
+                )
+                needed = (
+                    None
+                    if judge_blocked
+                    else required_n(
+                        component.bound,
+                        active,
+                        component.empirical_risk,
+                        component_kind=component.kind,
+                    )
                 )
                 remediation = (
                     f"; required_n={needed} at the declared capacity"
@@ -676,6 +700,8 @@ def required_n(
         _require_exact("policy", policy, GeneralizationPolicy)
     active = policy if policy is not None else default_generalization_policy()
     kind = ComponentKind(component_kind) if component_kind is not None else None
+    if bound.kind is BoundKind.MARGIN and not active.allow_margin_shape_only:
+        return None  # no n verifies a shape-only bound the policy refuses
     if bound.kind is BoundKind.MARGIN and kind is ComponentKind.JUDGE:
         assert bound.radius is not None and bound.margin_gamma is not None
         if bound.margin_gamma / bound.radius < active.min_judge_margin_ratio:
@@ -771,6 +797,9 @@ class RegistryReport:
             _require_exact("policy", self.policy, GeneralizationPolicy)
         if not isinstance(self.records, tuple):
             raise TypeError(f"records must be a tuple, got {type(self.records).__name__}")
+        # Materialize stored items to a plain tuple: a tuple subclass
+        # with stateful __iter__ must not hide members from consumers.
+        object.__setattr__(self, "records", tuple([r for r in tuple.__iter__(self.records)]))
         if not self.records:
             raise ValueError("registry report requires at least one record")
         for record in self.records:
@@ -836,14 +865,14 @@ class RegistryReport:
         if confidence is None:
             lines.append(
                 f"registry: {verdict} (no established verified bound; "
-                f"shape-only excluded: {self.family_excluded})"
+                f"excluded (shape-only or unverified): {self.family_excluded})"
             )
         else:
             lines.append(
                 f"registry: {verdict} "
                 f"(family-wise confidence at least {confidence:.2f} "
                 f"by union bound over {counted} established components; "
-                f"shape-only excluded: {self.family_excluded})"
+                f"excluded (shape-only or unverified): {self.family_excluded})"
             )
         return "\n".join(lines)
 
@@ -875,8 +904,11 @@ def assess_registry(
     """
     if isinstance(components, (str, bytes, Mapping)) or not isinstance(components, Sequence):
         raise TypeError(f"components must be a sequence, got {type(components).__name__}")
+    components = tuple(components)
     if not components:
         raise ValueError("registry requires at least one component")
+    for component in components:
+        _require_exact("component", component, LearnedComponent)
     names = [component.name for component in components]
     if len(set(names)) != len(names):
         duplicates = sorted({name for name in names if names.count(name) > 1})

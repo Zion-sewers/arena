@@ -778,7 +778,7 @@ def test_family_confidence_excludes_shape_only_and_unverified() -> None:
     payload = report.to_dict()
     assert payload["family_confidence"] == pytest.approx(0.95)
     assert payload["family_excluded"] == 1
-    assert "shape-only excluded" in report.summary()
+    assert "excluded (shape-only or unverified)" in report.summary()
 
 
 def test_vc_formula_is_the_cited_two_sided_theorem() -> None:
@@ -811,3 +811,75 @@ def test_required_n_margin_floor_applies_only_to_judges() -> None:
     bound = BoundSpec(kind="margin", radius=1.0, margin_gamma=0.001)
     assert required_n(bound, empirical_risk=0.0) is not None
     assert required_n(bound, empirical_risk=0.0, component_kind="judge") is None
+
+
+def test_float_subclass_margin_restatement_is_refused() -> None:
+    class LyingFloat(float):
+        def __new__(cls):  # type: ignore[no-untyped-def]
+            return super().__new__(cls, 1.0)
+
+        def __eq__(self, other: object) -> bool:
+            return True
+
+        def __ne__(self, other: object) -> bool:
+            return False
+
+        __hash__ = float.__hash__  # type: ignore[assignment]
+
+    with pytest.raises(ValueError, match="disagrees with the margin bound"):
+        GeneralizationRecord(
+            name="judge-fake",
+            kind="judge",
+            status="verified",
+            n_train=10**12,
+            empirical_risk=0.0,
+            delta=0.05,
+            max_gap=0.10,
+            max_risk_upper_bound=0.35,
+            bound=BoundSpec(kind="margin", radius=1.0, margin_gamma=0.001),
+            epsilon=0.001,
+            risk_upper_bound=0.001,
+            margin_gamma=LyingFloat(),
+            margin_radius=LyingFloat(),
+        )
+
+
+def test_tuple_subclass_registry_cannot_hide_members() -> None:
+    verified = assess(_vc_router())
+    unverified = assess(
+        LearnedComponent(name="scorer-c", kind="scorer", n_train=10, empirical_risk=0.1)
+    )
+
+    class HidingTuple(tuple):  # type: ignore[type-arg]
+        def __iter__(self):  # type: ignore[no-untyped-def]
+            return iter((verified,))
+
+    report = RegistryReport(records=HidingTuple((verified, unverified)))
+    assert type(report.records) is tuple
+    assert len(report.records) == 2
+    assert report.all_verified is False
+
+
+def test_required_n_honest_under_shape_only_and_margin_floor() -> None:
+    margin_bound = BoundSpec(kind="margin", radius=1.0, margin_gamma=0.2)
+    assert (
+        required_n(
+            margin_bound,
+            GeneralizationPolicy(allow_margin_shape_only=False),
+            empirical_risk=0.0,
+            component_kind="judge",
+        )
+        is None
+    )
+    thin_judge = LearnedComponent(
+        name="judge-thin",
+        kind="judge",
+        n_train=100,
+        empirical_risk=0.05,
+        bound=BoundSpec(kind="vc_dimension", dimension=50),
+        margin_gamma=0.001,
+        margin_radius=1.0,
+    )
+    record = assess(thin_judge)
+    assert record.status == "unverified"
+    assert not any("required_n=" in reason for reason in record.reasons)
