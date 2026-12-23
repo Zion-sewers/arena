@@ -13,6 +13,7 @@ are refused.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import random
@@ -22,9 +23,11 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from agenteval_bench.comparison_ledger import (
+    ClaimReport,
     ComparisonKind,
     ComparisonLedger,
     ComparisonLedgerError,
+    Finding,
     FindingKind,
     PlannedComparison,
     RecordedResult,
@@ -561,3 +564,72 @@ def test_more_planned_comparisons_never_help_the_same_claim(extra: int) -> None:
     assert small.claimed_adjusted_p is not None
     assert large.claimed_adjusted_p is not None
     assert large.claimed_adjusted_p >= small.claimed_adjusted_p
+
+
+# --- report artifact invariants -------------------------------------------
+#
+# The report is the artifact downstream code trusts, so illegal
+# reports must be unconstructible, not merely unproduced: direct
+# construction is refused (minted by evaluate_claim only), and
+# dataclasses.replace cannot flip a refusal into a contradictory PASS.
+
+
+def test_claim_report_cannot_be_constructed_directly() -> None:
+    with pytest.raises(ComparisonLedgerError, match="minted"):
+        ClaimReport(
+            campaign_id="x",
+            verdict=Verdict.PASS,
+            comparison_count=1,
+            unrecorded_count=0,
+            alpha=0.05,
+            ledger_digest="0" * 64,
+            claimed_entry_id="a",
+            uncorrected_best_entry_id="a",
+            uncorrected_best_delta=0.001,
+            uncorrected_best_raw_p=0.49,
+            claimed_raw_p=0.49,
+            claimed_adjusted_p=0.49,
+            required_delta_to_pass=99.0,
+            digest_pinned=True,
+            findings=(Finding(FindingKind.WINNER_CROWNED, "forged"),),
+        )
+
+
+def test_replace_cannot_flip_a_refusal_into_pass() -> None:
+    deltas = _noise_deltas()
+    best_id = f"cfg-{max(range(20), key=lambda i: deltas[i]):02d}"
+    report = _eval(_recorded(deltas), best_id)
+    assert report.verdict is Verdict.FAIL
+    # Adjusted p above alpha: contradictory PASS refused by the type.
+    with pytest.raises(ComparisonLedgerError):
+        dataclasses.replace(
+            report,
+            verdict=Verdict.PASS,
+            findings=(Finding(FindingKind.WINNER_CROWNED, "forged"),),
+        )
+    # Stripping the assumptions off a genuine report is refused too.
+    with pytest.raises(ComparisonLedgerError, match="assumptions"):
+        dataclasses.replace(report, assumptions=())
+    # Stringly-typed verdict refused at construction, not at render.
+    with pytest.raises(ComparisonLedgerError, match="Verdict"):
+        dataclasses.replace(report, verdict="pass")  # type: ignore[arg-type]
+
+
+def test_finding_rejects_stringly_kind_and_empty_detail() -> None:
+    with pytest.raises(ComparisonLedgerError, match="FindingKind"):
+        Finding("winner_crowned", "forged")  # type: ignore[arg-type]
+    with pytest.raises(ComparisonLedgerError, match="detail"):
+        Finding(FindingKind.WINNER_CROWNED, "  ")
+
+
+def test_render_summary_carries_assumptions_and_one_sided_labels() -> None:
+    deltas = _noise_deltas()[:19] + [0.3]
+    report = _eval(_recorded(deltas), "cfg-19")
+    assert report.verdict is Verdict.PASS
+    summary = render_summary(report)
+    # The default surface a stranger reads at PASS time carries the
+    # caveats itself, not a pointer to a JSON file never created.
+    for assumption in report.assumptions:
+        assert assumption in summary
+    assert "one-sided" in summary
+    assert "biased upward" in summary
