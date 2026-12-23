@@ -1821,9 +1821,11 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 _a(
                     "The minimum is meaningless without the "
                     "per-channel status beside it: dead, redundant, "
-                    "shadowed, harmful, zero-weight, and constant "
-                    "channels all post a low marginal for different "
-                    "reasons, and the solo score separates them",
+                    "shadowed, harmful, zero-weight, constant, "
+                    "slice-vital, and thin-marginal channels all post "
+                    "a low marginal for different reasons, declared "
+                    "insurance is retained only as a named pair, and "
+                    "the solo score separates them",
                     "the minimum is quoted as fusion quality while "
                     "one channel is dead and the aggregate hides it",
                 ),
@@ -1837,11 +1839,12 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                     "or as judge-verified relevance",
                 ),
                 _a(
-                    "The tripwire needs evidence: below 20 queries "
-                    "marginal-based statuses are UNKNOWN, epsilon is "
-                    "bounded so a suite cannot weaken it, and a "
-                    "missing channel recording is malformed rather "
-                    "than dead",
+                    "The tripwire needs evidence: below 20 distinct "
+                    "queries marginal-based statuses are UNKNOWN, "
+                    "statistics run over distinct queries only, "
+                    "epsilon is bounded so a suite can weaken it at "
+                    "most tenfold from the default, and a missing "
+                    "channel recording is malformed rather than dead",
                     "a thin suite or a tiny epsilon is quoted as "
                     "proof every channel is alive",
                 ),

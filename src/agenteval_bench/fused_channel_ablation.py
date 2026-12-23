@@ -56,11 +56,14 @@ MIN_QUERIES distinct queries; exact-duplicate queries (same grades
 and scores, ids ignored) count once, so relabeled copies cannot
 manufacture evidence. Every non-live status FAILs the tripwire,
 with one declared exception: a channel recorded with role
-"insurance" that reads REDUNDANT or SHADOWED is doing the job it
-was declared for, so it is reported as retained insurance instead
-of failing; a dead, harmful, zero-weight, or constant insurance
-channel still FAILs, because insurance that cannot fire is not
-insurance. The status name is the attribution, so "text channel
+"insurance" naming the primary it insures, that reads REDUNDANT,
+SHADOWED, or SLICE_VITAL with a solo score at or above the solo
+floor, is doing the job it was declared for, so it and the named
+primary are reported as retained insurance instead of failing.
+The waiver is paired, never suite-wide: an undeclared redundant
+channel fails even when another channel carries insurance. A
+dead, harmful, zero-weight, or constant insurance channel still
+FAILs, because insurance that cannot fire is not insurance. The status name is the attribution, so "text channel
 contributed 0.0000, dead" replaces "fused nDCG dipped slightly",
 and every finding carries the next action for its status.
 Structural statuses (ZERO_WEIGHT, CONSTANT, all-zero DEAD) fail at
@@ -134,6 +137,8 @@ MAX_GRADE = 10.0
 MAX_SCORE = 1e6
 MAX_WEIGHT = 1e6
 MAX_CHANNELS = 64
+MAX_QUERIES = 10000
+MAX_ITEMS_PER_QUERY = 1000
 
 
 class FusedChannelError(ValueError):
@@ -203,18 +208,23 @@ class Thresholds:
     solo_ratio_floor: float = 0.5
 
     def __post_init__(self) -> None:
-        if not _is_number(self.epsilon) or not (0.001 <= self.epsilon <= 0.25):
-            raise FusedChannelError("epsilon must be a number in [0.001, 0.25]")
+        if not _is_number(self.epsilon) or not (0.001 <= self.epsilon <= 0.05):
+            raise FusedChannelError("epsilon must be a number in [0.001, 0.05]")
         if (
             isinstance(self.cutoff, bool)
             or not isinstance(self.cutoff, int)
             or not (1 <= self.cutoff <= 1000)
         ):
             raise FusedChannelError("cutoff must be an integer in [1, 1000]")
+        # Lower-bounded at the default: a suite may raise the bar
+        # for shadowed or retained insurance, never lower it to
+        # excuse a channel that cannot carry the ranking.
         if not _is_number(self.solo_ratio_floor) or not (
-            0.0 < self.solo_ratio_floor <= 1.0
+            0.5 <= self.solo_ratio_floor <= 1.0
         ):
-            raise FusedChannelError("solo_ratio_floor must be a number in (0, 1]")
+            raise FusedChannelError(
+                "solo_ratio_floor must be a number in [0.5, 1]"
+            )
 
 
 @dataclass(frozen=True)
@@ -222,6 +232,7 @@ class Channel:
     name: str
     weight: float
     role: ChannelRole = ChannelRole.PRIMARY
+    insures: str | None = None
 
     def __post_init__(self) -> None:
         _check_name(self.name, "channel name")
@@ -232,6 +243,17 @@ class Channel:
             )
         if not isinstance(self.role, ChannelRole):
             raise FusedChannelError(f"channel {self.name}: unknown role")
+        if self.role is ChannelRole.INSURANCE:
+            _check_name(self.insures, f"channel {self.name} insures")
+            if self.insures == self.name:
+                raise FusedChannelError(
+                    f"channel {self.name}: insurance cannot insure itself"
+                )
+        elif self.insures is not None:
+            raise FusedChannelError(
+                f"channel {self.name}: only an insurance channel "
+                "may name a primary it insures"
+            )
 
 
 @dataclass(frozen=True)
@@ -280,6 +302,11 @@ class Query:
             raise FusedChannelError(
                 f"query {self.query_id}: at least 2 items are required"
             )
+        if len(self.items) > MAX_ITEMS_PER_QUERY:
+            raise FusedChannelError(
+                f"query {self.query_id}: at most "
+                f"{MAX_ITEMS_PER_QUERY} items are supported"
+            )
         ids = [item.item_id for item in self.items]
         if len(set(ids)) != len(ids):
             raise FusedChannelError(f"query {self.query_id}: duplicate item ids")
@@ -313,6 +340,30 @@ class Suite:
             raise FusedChannelError(f"at most {MAX_CHANNELS} channels are supported")
         if not self.queries:
             raise FusedChannelError("at least 1 query is required")
+        if len(self.queries) > MAX_QUERIES:
+            raise FusedChannelError(
+                f"at most {MAX_QUERIES} queries are supported"
+            )
+        primaries = {
+            channel.name
+            for channel in self.channels
+            if channel.role is ChannelRole.PRIMARY
+        }
+        if not primaries:
+            raise FusedChannelError(
+                "at least one primary channel is required; insurance "
+                "with nothing to insure is not a fusion"
+            )
+        for channel in self.channels:
+            if (
+                channel.role is ChannelRole.INSURANCE
+                and channel.insures not in primaries
+            ):
+                raise FusedChannelError(
+                    f"channel {channel.name}: insures "
+                    f"{channel.insures!r}, which is not a declared "
+                    "primary channel"
+                )
         names = [channel.name for channel in self.channels]
         if len(set(names)) != len(names):
             raise FusedChannelError("duplicate channel names")
@@ -342,6 +393,7 @@ class ChannelReport:
     name: str
     weight: float
     role: ChannelRole
+    insures: str | None
     status: ChannelStatus
     marginal: float
     ablated_ndcg: float
@@ -350,12 +402,14 @@ class ChannelReport:
     positive_count: int
     marginal_min: float
     marginal_max: float
+    marginal_max_query: str
 
     def to_dict(self) -> dict[str, object]:
         return {
             "name": self.name,
             "weight": self.weight,
             "role": self.role.value,
+            "insures": self.insures,
             "status": self.status.value,
             "marginal": self.marginal,
             "ablated_ndcg": self.ablated_ndcg,
@@ -364,6 +418,7 @@ class ChannelReport:
             "positive_count": self.positive_count,
             "marginal_min": self.marginal_min,
             "marginal_max": self.marginal_max,
+            "marginal_max_query": self.marginal_max_query,
         }
 
 
@@ -498,13 +553,13 @@ def _status(
         if positive_count < MIN_POSITIVE_QUERIES:
             return ChannelStatus.THIN_MARGINAL
         return ChannelStatus.LIVE
+    if marginal_max >= SLICE_MARGINAL:
+        return ChannelStatus.SLICE_VITAL
     if solo_ndcg <= epsilon:
         # Scores nothing alone and adds nothing fused. This check
         # comes before redundancy so a collapsed fusion (fused and
         # solo both near zero) reads dead, never redundant.
         return ChannelStatus.DEAD
-    if marginal_max >= SLICE_MARGINAL:
-        return ChannelStatus.SLICE_VITAL
     if solo_ndcg >= fused_ndcg - epsilon:
         return ChannelStatus.REDUNDANT
     if solo_ndcg >= thresholds.solo_ratio_floor:
@@ -532,17 +587,30 @@ _ACTIONS: dict[ChannelStatus, str] = {
     ChannelStatus.LIVE: "no action",
 }
 
-def _query_signature(query: Query) -> frozenset[tuple[float, tuple[tuple[str, float], ...]]]:
-    return frozenset(
-        (item.grade, tuple(sorted(item.scores))) for item in query.items
+def _query_signature(
+    query: Query,
+) -> tuple[tuple[float, tuple[tuple[str, float], ...]], ...]:
+    return tuple(
+        sorted((item.grade, tuple(sorted(item.scores))) for item in query.items)
     )
 
 
 def audit_suite(suite: Suite) -> Report:
     thresholds = suite.thresholds
     cutoff = thresholds.cutoff
-    queries = suite.queries
-    distinct_query_count = len({_query_signature(query) for query in queries})
+    # Statistics run over distinct queries only. Counting duplicates
+    # toward the mean or the positive count while excluding them
+    # from the evidence gate would let relabeled copies weight the
+    # marginal and defeat the thin-marginal guard.
+    seen_signatures: set[tuple[tuple[float, tuple[tuple[str, float], ...]], ...]] = set()
+    distinct_queries: list[Query] = []
+    for query in suite.queries:
+        signature = _query_signature(query)
+        if signature not in seen_signatures:
+            seen_signatures.add(signature)
+            distinct_queries.append(query)
+    queries = tuple(distinct_queries)
+    distinct_query_count = len(queries)
     fused_per_query = [
         _ndcg(query, _fused_scores(query, suite.channels, None), cutoff)
         for query in queries
@@ -576,7 +644,13 @@ def audit_suite(suite: Suite) -> Report:
             fused - ablated
             for fused, ablated in zip(fused_per_query, ablated_per_query)
         ]
-        positive_count = sum(1 for value in per_query_marginals if value > 0.0)
+        # Magnitude, not sign: a query counts toward liveness only
+        # when ablating the channel costs more than epsilon there.
+        # Counting sign alone lets one large query plus two
+        # epsilon-positive queries pass as live.
+        positive_count = sum(
+            1 for value in per_query_marginals if value > thresholds.epsilon
+        )
         constant = all(
             len({item.score_for(channel.name) for item in query.items}) == 1
             for query in queries
@@ -593,6 +667,7 @@ def audit_suite(suite: Suite) -> Report:
                 name=channel.name,
                 weight=channel.weight,
                 role=channel.role,
+                insures=channel.insures,
                 status=_status(
                     channel,
                     marginal=marginal,
@@ -611,23 +686,35 @@ def audit_suite(suite: Suite) -> Report:
                 positive_count=positive_count,
                 marginal_min=min(per_query_marginals),
                 marginal_max=max(per_query_marginals),
+                marginal_max_query=queries[
+                    per_query_marginals.index(max(per_query_marginals))
+                ].query_id,
             )
         )
 
-    insurance_declared = any(
-        report.role is ChannelRole.INSURANCE for report in reports
+    retained_statuses = (
+        ChannelStatus.REDUNDANT,
+        ChannelStatus.SHADOWED,
+        ChannelStatus.SLICE_VITAL,
     )
+    # Paired waiver: an insurance channel that can actually fire
+    # (solo at or above the floor) excuses itself and the one
+    # primary it names. Nothing else is excused, so an undeclared
+    # redundant channel fails even in a suite with insurance.
+    excused: set[str] = set()
+    for report in reports:
+        if (
+            report.role is ChannelRole.INSURANCE
+            and report.status in retained_statuses
+            and report.solo_ndcg >= thresholds.solo_ratio_floor
+            and report.marginal >= -0.01
+            and report.insures is not None
+        ):
+            excused.add(report.name)
+            excused.add(report.insures)
 
     def _retained(report: ChannelReport) -> bool:
-        # Declared insurance excuses redundancy on both sides of the
-        # duplication: the insurance channel reads redundant because
-        # the primary covers it, and the primary reads redundant
-        # because the insurance covers it. Either way the operator
-        # declared the duplication.
-        return insurance_declared and report.status in (
-            ChannelStatus.REDUNDANT,
-            ChannelStatus.SHADOWED,
-        )
+        return report.name in excused and report.status in retained_statuses
 
     findings: list[Finding] = []
     enough = distinct_query_count >= MIN_QUERIES
@@ -673,15 +760,21 @@ def audit_suite(suite: Suite) -> Report:
         report.status is ChannelStatus.LIVE or _retained(report)
         for report in reports
     ):
-        findings.append(
-            Finding(
-                FindingKind.ALL_CHANNELS_LIVE,
-                "every primary channel degrades the fused score by "
-                f"more than epsilon {thresholds.epsilon:.4f} when "
-                "ablated, on at least "
-                f"{MIN_POSITIVE_QUERIES} queries each",
-            )
+        retained_names = sorted(
+            report.name for report in reports if _retained(report)
         )
+        detail = (
+            "every primary channel degrades the fused score by "
+            f"more than epsilon {thresholds.epsilon:.4f} when "
+            f"ablated, on at least {MIN_POSITIVE_QUERIES} queries each"
+        )
+        if retained_names:
+            detail = (
+                "every primary channel is live or excused by its "
+                "declared insurance; retained channels: "
+                + ", ".join(retained_names)
+            )
+        findings.append(Finding(FindingKind.ALL_CHANNELS_LIVE, detail))
     if fused_ndcg < 0.5:
         findings.append(
             Finding(
@@ -708,7 +801,7 @@ def audit_suite(suite: Suite) -> Report:
     return Report(
         suite_id=suite.suite_id,
         verdict=verdict,
-        query_count=len(queries),
+        query_count=len(suite.queries),
         distinct_query_count=distinct_query_count,
         fused_ndcg=fused_ndcg,
         epsilon=thresholds.epsilon,
@@ -753,7 +846,10 @@ def case_from_json(text: str) -> Suite:
             object_pairs_hook=_no_duplicates,
             parse_constant=_reject_constant,
         )
-    except json.JSONDecodeError as e:
+    except (ValueError, RecursionError) as e:
+        # JSONDecodeError, the integer digit limit, and deep
+        # nesting all land here; bad input is exit 2, never a
+        # traceback.
         raise FusedChannelError(f"invalid JSON: {e}") from e
     root = _object(data, "suite", {"suite_id", "channels", "thresholds", "queries"})
 
@@ -772,7 +868,7 @@ def case_from_json(text: str) -> Suite:
 
     channels: list[Channel] = []
     for raw_channel in _list(root.get("channels"), "channels"):
-        entry = _object(raw_channel, "channel", {"name", "weight", "role"})
+        entry = _object(raw_channel, "channel", {"name", "weight", "role", "insures"})
         raw_role = entry.get("role", ChannelRole.PRIMARY.value)
         try:
             role = ChannelRole(raw_role)
@@ -783,6 +879,7 @@ def case_from_json(text: str) -> Suite:
                 name=entry.get("name", ""),  # type: ignore[arg-type]
                 weight=entry.get("weight"),  # type: ignore[arg-type]
                 role=role,
+                insures=entry.get("insures"),  # type: ignore[arg-type]
             )
         )
 
@@ -817,13 +914,17 @@ def case_from_json(text: str) -> Suite:
 
 
 def render_summary(report: Report) -> str:
+    qualifier = (
+        " (channel liveness only)" if report.verdict is Verdict.PASS else ""
+    )
     lines = [
-        f"fused-channel-ablation verdict: {report.verdict.value}",
+        f"fused-channel-ablation verdict: {report.verdict.value}{qualifier}",
         (
             f"  SUITE suite={report.suite_id} queries={report.query_count} "
             f"distinct={report.distinct_query_count} "
             f"fused_ndcg={report.fused_ndcg:.4f} "
-            f"epsilon={report.epsilon:.4f} cutoff={report.cutoff}"
+            f"epsilon={report.epsilon:.4f} cutoff={report.cutoff} "
+            f"solo_ratio_floor={report.solo_ratio_floor:.4f}"
         ),
     ]
     for channel in report.channels:
@@ -836,7 +937,8 @@ def render_summary(report: Report) -> str:
             f"positive_share={channel.positive_share:.4f} "
             f"positive_count={channel.positive_count} "
             f"marginal_min={channel.marginal_min:.4f} "
-            f"marginal_max={channel.marginal_max:.4f}"
+            f"marginal_max={channel.marginal_max:.4f} "
+            f"marginal_max_query={channel.marginal_max_query}"
         )
     for finding in report.findings:
         lines.append(f"  FINDING kind={finding.kind.value} {finding.detail}")

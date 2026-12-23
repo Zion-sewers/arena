@@ -58,9 +58,21 @@ def _suite(visual, text, *, n=24, weights=(0.5, 0.5), thresholds=None, roles=Non
             for j, score in enumerate(text)
         ]
         queries.append(_query(i, jittered_visual, jittered_text))
+    def _channel(name, weight, role, other):
+        return Channel(
+            name,
+            weight,
+            role=role,
+            insures=other if role is ChannelRole.INSURANCE else None,
+        )
+
     channels = (
-        Channel("visual", weights[0], role=roles[0] if roles else ChannelRole.PRIMARY),
-        Channel("text", weights[1], role=roles[1] if roles else ChannelRole.PRIMARY),
+        _channel(
+            "visual", weights[0], roles[0] if roles else ChannelRole.PRIMARY, "text"
+        ),
+        _channel(
+            "text", weights[1], roles[1] if roles else ChannelRole.PRIMARY, "visual"
+        ),
     )
     return Suite(
         suite_id="s",
@@ -191,21 +203,6 @@ def test_epsilon_is_bounded_so_the_tripwire_cannot_be_weakened():
         Thresholds(cutoff=0)
     with pytest.raises(FusedChannelError):
         Thresholds(cutoff=True)  # type: ignore[arg-type]
-
-
-def test_larger_epsilon_can_flip_live_to_not_live():
-    suite = healthy_suite()
-    strict = Suite(
-        suite_id=suite.suite_id,
-        channels=suite.channels,
-        queries=suite.queries,
-        thresholds=Thresholds(epsilon=0.25),
-    )
-    report = audit_suite(strict)
-    assert report.verdict is Verdict.FAIL
-    assert all(
-        channel.status is not ChannelStatus.LIVE for channel in report.channels
-    )
 
 
 def test_missing_channel_recording_is_malformed_not_dead():
@@ -594,3 +591,137 @@ def test_slice_vital_channel_is_not_called_dead():
     assert text.marginal_max >= 0.1
     assert text.status is ChannelStatus.SLICE_VITAL
     assert report.verdict is Verdict.FAIL
+
+
+def _three_channel_suite():
+    # a and b are undeclared redundant twins; c is declared
+    # insurance for a and live on its own slice. The waiver is
+    # paired: b must still fail.
+    queries = []
+    for i in range(24):
+        grades = (3.0, 2.0, 1.0, 3.0, 0.0, 0.0)
+        items = []
+        a_scores = [10, 9, 8, 0, 0, 0]
+        c_scores = [0, 0, 0, 10, 9, 8]
+        for j in range(6):
+            jitter = i * 0.001 * (j + 1)
+            items.append(
+                Item(
+                    item_id=f"q{i}-item{j}",
+                    grade=grades[j],
+                    scores=(
+                        ("a", a_scores[j] + (jitter if a_scores[j] else 0.0)),
+                        ("b", a_scores[j] + (jitter if a_scores[j] else 0.0)),
+                        ("c", c_scores[j] + (jitter if c_scores[j] else 0.0)),
+                    ),
+                )
+            )
+        queries.append(Query(query_id=f"q{i}", items=tuple(items)))
+    return Suite(
+        suite_id="s",
+        channels=(
+            Channel("a", 0.4),
+            Channel("b", 0.4),
+            Channel("c", 0.2, role=ChannelRole.INSURANCE, insures="a"),
+        ),
+        queries=tuple(queries),
+    )
+
+
+def test_insurance_waiver_is_paired_not_suite_wide():
+    report = audit_suite(_three_channel_suite())
+    assert report.channel("b").status in (
+        ChannelStatus.REDUNDANT,
+        ChannelStatus.SHADOWED,
+    )
+    assert report.verdict is Verdict.FAIL
+    assert any(
+        f.kind is FindingKind.CHANNEL_NOT_LIVE and f.channel == "b"
+        for f in report.findings
+    )
+
+
+def test_all_insurance_suite_is_refused():
+    with pytest.raises(FusedChannelError, match="at least one primary"):
+        Suite(
+            suite_id="s",
+            channels=(
+                Channel("a", 0.5, role=ChannelRole.INSURANCE, insures="b"),
+                Channel("b", 0.5, role=ChannelRole.INSURANCE, insures="a"),
+            ),
+            queries=(_query(0, [1, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0]),),
+        )
+
+
+def test_duplicate_queries_do_not_inflate_positive_count():
+    # One query where text carries the ranking, copied three times,
+    # plus 19 distinct queries where text does nothing. Distinct
+    # statistics must keep positive_count at 1.
+    help_query = _query(0, [0, 0, 0, 10, 9, 8], [10, 9, 8, 0, 0, 0])
+    queries = [help_query]
+    for copy in range(2):
+        queries.append(
+            Query(
+                query_id=f"copy-{copy}",
+                items=tuple(
+                    Item(f"copy-{copy}-{item.item_id}", item.grade, item.scores)
+                    for item in help_query.items
+                ),
+            )
+        )
+    for i in range(1, 20):
+        queries.append(
+            _query(i, [10 + i * 0.001, 9, 8, 0, 0, 0], [0, 0, 0, 0, 0, 0])
+        )
+    report = audit_suite(
+        Suite(
+            suite_id="s",
+            channels=(Channel("visual", 0.5), Channel("text", 0.5)),
+            queries=tuple(queries),
+        )
+    )
+    assert report.query_count == 22
+    assert report.distinct_query_count == 20
+    assert report.channel("text").positive_count == 1
+    assert report.channel("text").status is ChannelStatus.THIN_MARGINAL
+    assert report.verdict is Verdict.FAIL
+
+
+def test_slice_vital_insurance_is_retained():
+    queries = [_query(0, [0, 9, 8, 10, 0, 0], [10, 0, 0, 0, 0, 0])]
+    for i in range(1, 24):
+        queries.append(
+            _query(i, [10 + i * 0.001, 9, 8, 7.9, 0, 0], [0, 0, 0, 1, 0, 0])
+        )
+    report = audit_suite(
+        Suite(
+            suite_id="s",
+            channels=(
+                Channel("visual", 0.5),
+                Channel(
+                    "text",
+                    0.5,
+                    role=ChannelRole.INSURANCE,
+                    insures="visual",
+                ),
+            ),
+            queries=tuple(queries),
+        )
+    )
+    assert report.channel("text").status is ChannelStatus.SLICE_VITAL
+    assert report.channel("text").marginal_max_query == "q0"
+    assert report.verdict is Verdict.PASS
+
+
+def test_thresholds_cannot_be_tuned_to_excuse_weak_channels():
+    with pytest.raises(FusedChannelError, match="epsilon"):
+        Thresholds(epsilon=0.25)
+    with pytest.raises(FusedChannelError, match="solo_ratio_floor"):
+        Thresholds(solo_ratio_floor=0.01)
+
+
+def test_json_digit_limit_and_deep_nesting_are_bad_input():
+    with pytest.raises(FusedChannelError, match="invalid JSON"):
+        case_from_json('{"suite_id": ' + "1" * 5000 + "}")
+    with pytest.raises(FusedChannelError, match="invalid JSON"):
+        case_from_json("[" * 100000 + "]" * 100000)
