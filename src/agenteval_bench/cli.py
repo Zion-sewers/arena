@@ -3809,35 +3809,61 @@ def cmd_cold_start(args: list[str]) -> int:
 def cmd_capacity(args: list[str]) -> int:
     """Capacity claim from a recorded saturation sweep (arena#106).
 
-    Reads a recorded sweep with its declared policy and stored
-    claim, recomputing the claim from the sweep on load. Exit 0
-    = PASS (a claim is issuable: saturated knee with saturation
-    evidence, or a saturation-not-observed lower bound), 1 =
-    FAIL (valid record, but no capacity number is issuable:
-    insufficient sweep or capacity below the swept range), 2 =
-    bad input, including a stored claim that disagrees with its
-    own sweep.
+    Default: reads a recorded claim with its sweep and declared
+    policy, recomputing the claim on load. With --derive, reads
+    a raw sweep record (policy plus points) and issues the
+    claim. With --margin, --p99-sla-ms, or --min-points, loads
+    the record and re-derives the claim under the changed terms
+    from the stored sweep, never by editing the stored number.
+    --out writes the pure claim record, feedable back as --case.
+    Exit 0 = PASS (a claim is issuable: saturated knee with
+    saturation evidence, or a saturation-not-observed lower
+    bound), 1 = FAIL (valid input, but no capacity number is
+    issuable), 2 = bad input, including a stored claim that
+    disagrees with its own sweep.
     """
     from agenteval_bench.capacity import (
         CapacityError,
+        CapacityPolicy,
         claim_from_json,
+        claim_from_sweep_json,
+        rederive_claim,
         render_claim,
     )
 
     args, case_path = _flag(args, "--case")
     args, out = _flag(args, "--out")
+    args, margin = _flag(args, "--margin")
+    args, sla = _flag(args, "--p99-sla-ms")
+    args, min_points = _flag(args, "--min-points")
+    args, derive = _has(args, "--derive")
     args, as_json = _has(args, "--json")
     if args or not case_path:
         print(
-            "Error: capacity takes --case <file.json> "
-            "[--json] [--out report.json]",
+            "Error: capacity takes --case <file.json> [--derive] "
+            "[--margin F] [--p99-sla-ms F] [--min-points N] "
+            "[--json] [--out record.json]",
             file=sys.stderr,
         )
         return 2
     try:
         with open(case_path, encoding="utf-8") as f:
-            claim = claim_from_json(f.read())
-    except (OSError, UnicodeDecodeError, CapacityError) as e:
+            text = f.read()
+        claim = claim_from_sweep_json(text) if derive else claim_from_json(text)
+        if margin is not None or sla is not None or min_points is not None:
+            claim = rederive_claim(
+                claim,
+                CapacityPolicy(
+                    p99_sla_ms=float(sla) if sla is not None else claim.policy.p99_sla_ms,
+                    growth_margin=(
+                        float(margin) if margin is not None else claim.policy.growth_margin
+                    ),
+                    min_points=(
+                        int(min_points) if min_points is not None else claim.policy.min_points
+                    ),
+                ),
+            )
+    except (OSError, UnicodeDecodeError, CapacityError, ValueError) as e:
         print(f"Error: cannot run capacity case: {e}", file=sys.stderr)
         return 2
     ledger_audit = audit_measured({"capacity_saturation_evidence_share": True})
@@ -3858,12 +3884,15 @@ def cmd_capacity(args: list[str]) -> int:
         print(json.dumps(payload, sort_keys=True, indent=2))
     else:
         print(render_claim(claim))
-        print(f"capacity_saturation_evidence_share: {share:.4f}")
+        print(
+            f"capacity_saturation_evidence_share: {share:.4f} "
+            f"(status {claim.status.value})"
+        )
         print(ledger_audit.summary("capacity"))
     if out:
         try:
             with open(out, "w", encoding="utf-8") as f:
-                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+                f.write(json.dumps(claim.to_dict(), sort_keys=True, indent=2) + "\n")
         except OSError as e:
             print(f"Error: cannot write report: {e}", file=sys.stderr)
             return 2

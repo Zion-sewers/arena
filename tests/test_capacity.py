@@ -24,6 +24,7 @@ from agenteval_bench.capacity import (
     SweepPoint,
     ThroughputObservation,
     claim_from_json,
+    claim_from_sweep_json,
     derive_capacity_claim,
     promote_observation_to_capacity,
     rederive_claim,
@@ -423,3 +424,64 @@ def test_cli_exit_codes_for_non_issuable_and_bad_input(tmp_path: object) -> None
     bad.write_text(json.dumps(record), encoding="utf-8")
     assert cmd_capacity(["--case", str(bad)]) == 2
     assert cmd_capacity(["--case", str(tmp_path / "missing.json")]) == 2  # type: ignore[operator]
+
+
+def test_fine_grained_linear_sweep_does_not_manufacture_saturation() -> None:
+    # Perfect linear scaling swept in steps of 1: per-step growth
+    # falls below any fixed margin, but normalized by the
+    # concurrency step the system never saturates.
+    sweep = [SweepPoint(c, 10.0 * c, 100.0) for c in range(1, 65)]
+    claim = derive_capacity_claim(sweep, POLICY)
+    assert claim.status is ClaimStatus.SATURATION_NOT_OBSERVED
+    assert claim.lower_bound_concurrency == 64
+
+
+def test_coarse_jump_with_near_flat_throughput_does_not_qualify() -> None:
+    sweep = [
+        SweepPoint(1, 10.0, 100.0),
+        SweepPoint(2, 20.0, 110.0),
+        SweepPoint(100, 21.2, 120.0),
+    ]
+    claim = derive_capacity_claim(sweep, POLICY)
+    assert claim.status is ClaimStatus.SATURATED
+    assert claim.capacity_concurrency == 2
+
+
+def test_margin_above_one_refused() -> None:
+    with pytest.raises(CapacityError, match="fraction of linear scaling"):
+        CapacityPolicy(p99_sla_ms=500.0, growth_margin=1.5)
+
+
+def test_cli_derive_from_raw_sweep_and_rederive_flags(tmp_path: object) -> None:
+    from agenteval_bench.cli import cmd_capacity
+
+    raw = tmp_path / "raw.json"  # type: ignore[operator]
+    raw.write_text(
+        json.dumps(
+            {"policy": POLICY.to_dict(), "points": [p.to_dict() for p in SWEEP]}
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "record.json"  # type: ignore[operator]
+    assert cmd_capacity(["--case", str(raw), "--derive", "--out", str(out)]) == 0
+    # The written record feeds back as a case, and re-derivation
+    # under a stricter SLA moves the knee from stored points.
+    assert cmd_capacity(["--case", str(out)]) == 0
+    rederived = tmp_path / "rederived.json"  # type: ignore[operator]
+    assert (
+        cmd_capacity(
+            ["--case", str(out), "--p99-sla-ms", "200", "--out", str(rederived)]
+        )
+        == 0
+    )
+    assert claim_from_json(rederived.read_text(encoding="utf-8")).capacity_concurrency == 8
+    assert cmd_capacity(["--case", str(raw)]) == 2  # raw sweep needs --derive
+
+
+def test_huge_digit_and_deeply_nested_json_are_bad_input() -> None:
+    with pytest.raises(CapacityError):
+        claim_from_json('{"status": ' + "9" * 5000 + "}")
+    with pytest.raises(CapacityError):
+        claim_from_json("[" * 5000 + "]" * 5000)
+    with pytest.raises(CapacityError):
+        claim_from_sweep_json("[" * 5000 + "]" * 5000)

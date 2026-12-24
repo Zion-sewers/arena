@@ -25,10 +25,16 @@ adaptation.
   for them does not.
 - **Declared policy.** `CapacityPolicy(p99_sla_ms,
   growth_margin, min_points)` declares the terms before any
-  claim: the P99 SLA, the minimum relative throughput growth
-  per step that still counts as scaling (must be positive, so
-  flat throughput is never growth), and the minimum swept
-  points (at least 3: below the knee, the knee, above it).
+  claim: the P99 SLA, the minimum fraction of ideal linear
+  scaling a step must retain to count as scaling, and the
+  minimum swept points (at least 3: below the knee, the knee,
+  above it). The margin is normalized by the concurrency step:
+  a step multiplying concurrency by r must multiply throughput
+  by at least `1 + growth_margin * (r - 1)`. Sweep spacing
+  therefore neither manufactures saturation on a fine-grained
+  sweep of a scaling system nor hides it behind a coarse jump.
+  The margin lies in (0, 1], so flat throughput is never
+  growth.
 - **Computed knee.** The knee is the last point of the
   qualifying prefix: first point P99 within the SLA, each later
   point growing by at least the margin over the previous point
@@ -58,10 +64,14 @@ adaptation.
   `validate_claim`, `rederive_claim`, `render_claim`,
   `render_observation`.
 - CLI: `agenteval-bench capacity --case
-  examples/capacity-sweep.json` validates a recorded sweep.
-  Exit 0 PASS (claim issuable: saturated knee or lower bound),
-  1 FAIL (valid record, no capacity number issuable), 2 bad
-  input.
+  examples/capacity-sweep.json` validates a recorded claim.
+  `--derive` issues a claim from a raw sweep record (policy
+  plus points). `--margin`, `--p99-sla-ms`, and `--min-points`
+  re-derive under changed terms from the stored sweep.
+  `--out` writes the pure claim record, feedable back as
+  `--case`. Exit 0 PASS (claim issuable: saturated knee or
+  lower bound), 1 FAIL (valid input, no capacity number
+  issuable), 2 bad input.
 - Demo: `python -m agenteval_bench.capacity_demo` runs the
   adversarial sweep peaking at concurrency 16, degrading at 32
   and 64: naive reader reports 64, gated claim reports 16 with
@@ -71,8 +81,13 @@ adaptation.
 ## Honesty boundary
 
 The claim is only as good as the sweep points and the declared
-margin and SLA. A coarse sweep bounds the knee coarsely; a
-margin declared near zero calls near-flat throughput growth.
+margin and SLA. A coarse sweep bounds the knee coarsely
+between the knee point and the next swept point; a margin
+declared near zero calls near-flat throughput growth. Each
+point is one trusted sample: a single noisy P99 breach ends
+the qualifying prefix, so replicate points before trusting a
+knee. The record binds the claim to no workload or hardware;
+it travels only with its sweep and declared terms.
 The record makes both declarations auditable; it does not
 certify they were well chosen. Points come from the caller's
 load harness; this module runs no load itself.

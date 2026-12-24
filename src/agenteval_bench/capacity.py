@@ -15,9 +15,10 @@ from a sweep:
 - A ``CapacityClaim`` is derived from a concurrency sweep under a
   declared ``CapacityPolicy`` (minimum points, growth margin, P99
   SLA). The knee is computed, not eyeballed: the last point of
-  the qualifying prefix, where each step still grows throughput
-  by at least the declared margin over the previous point and
-  P99 stays within the declared SLA. Points past the knee bound
+  the qualifying prefix, where each step still retains at least
+  the declared fraction of ideal linear scaling for its
+  concurrency step and P99 stays within the declared SLA, so
+  sweep spacing alone neither creates nor hides saturation. Points past the knee bound
   the claim from above and are carried as saturation evidence.
 - A sweep that never saturates reports a lower bound
   (``>= highest swept point, saturation not observed``), never a
@@ -70,6 +71,7 @@ __all__ = [
     "SweepPoint",
     "ThroughputObservation",
     "claim_from_json",
+    "claim_from_sweep_json",
     "derive_capacity_claim",
     "promote_observation_to_capacity",
     "rederive_claim",
@@ -150,9 +152,16 @@ class CapacityPolicy:
 
     ``min_points`` is at least 3: a claim needs a swept point
     below the knee, the knee, and a point above it bounding the
-    claim. ``growth_margin`` is the minimum relative throughput
-    growth per step that still counts as scaling; it must be
-    positive, so flat throughput never qualifies as growth.
+    claim. ``growth_margin`` is the minimum fraction of ideal
+    linear scaling a step must retain to count as scaling: a
+    step multiplying concurrency by r must multiply throughput
+    by at least ``1 + growth_margin * (r - 1)``. Normalizing by
+    the concurrency step means sweep spacing cannot manufacture
+    or hide saturation: a fine-grained sweep of a linearly
+    scaling system keeps qualifying, and a coarse jump with
+    near-flat throughput does not. The margin lies in (0, 1]:
+    positive, so flat throughput never qualifies as growth, and
+    at most 1, which demands full linear scaling.
     """
 
     p99_sla_ms: float
@@ -164,6 +173,11 @@ class CapacityPolicy:
         object.__setattr__(
             self, "growth_margin", _check_positive("growth_margin", self.growth_margin)
         )
+        if self.growth_margin > 1.0:
+            raise CapacityError(
+                f"growth_margin must be <= 1 (fraction of linear scaling), "
+                f"got {self.growth_margin!r}"
+            )
         _check_int("min_points", self.min_points, 3)
 
     def to_dict(self) -> dict[str, object]:
@@ -293,14 +307,23 @@ def _derive_fields(
     knee_index = 0
     for index in range(1, len(points)):
         previous, current = points[index - 1], points[index]
-        # Growth as a ratio of the difference, never a scaled
-        # threshold: 1.0 + a tiny margin rounds to 1.0 and a
-        # subnormal throughput scaled by (1 + margin) rounds back
-        # to itself, both of which would call flat throughput
-        # growth. Flat is not growth at any declared margin.
-        grows = current.throughput_per_s > previous.throughput_per_s and (
+        # Growth normalized by the concurrency step: the step
+        # must retain at least the declared fraction of ideal
+        # linear scaling. Computed as ratios of differences,
+        # never scaled thresholds: 1.0 + a tiny margin rounds to
+        # 1.0 and a subnormal throughput scaled by (1 + margin)
+        # rounds back to itself, both of which would call flat
+        # throughput growth. Flat is not growth at any margin,
+        # and spacing alone neither creates nor hides a knee.
+        concurrency_gain = (
+            current.concurrency - previous.concurrency
+        ) / previous.concurrency
+        throughput_gain = (
             current.throughput_per_s - previous.throughput_per_s
-        ) / previous.throughput_per_s >= policy.growth_margin
+        ) / previous.throughput_per_s
+        grows = throughput_gain > 0.0 and throughput_gain >= (
+            policy.growth_margin * concurrency_gain
+        )
         if grows and current.p99_ms <= policy.p99_sla_ms:
             knee_index = index
         else:
@@ -499,7 +522,10 @@ def claim_from_json(text: str) -> CapacityClaim:
     """
     try:
         raw = json.loads(text, object_pairs_hook=_no_duplicates)
-    except (json.JSONDecodeError, CapacityError) as e:
+    except (ValueError, RecursionError) as e:
+        # ValueError covers JSONDecodeError and the int digit
+        # limit on huge integer literals; RecursionError covers
+        # deeply nested input. Both are bad input, not crashes.
         raise CapacityError(f"invalid capacity record: {e}") from e
     fields = _exact_keys(
         "record",
@@ -553,3 +579,27 @@ def claim_from_json(text: str) -> CapacityClaim:
         ),
     )
     return validate_claim(claim)
+
+
+def claim_from_sweep_json(text: str) -> CapacityClaim:
+    """Derive a claim from a raw sweep record: policy plus points.
+
+    This is the issuance path for a caller holding sweep points
+    and declared terms but no derived claim yet. The record
+    carries exactly ``policy`` and ``points``; the claim is
+    computed, never read from the input.
+    """
+    try:
+        raw = json.loads(text, object_pairs_hook=_no_duplicates)
+    except (ValueError, RecursionError) as e:
+        raise CapacityError(f"invalid sweep record: {e}") from e
+    fields = _exact_keys("sweep record", raw, frozenset({"policy", "points"}))
+    policy_fields = _exact_keys(
+        "policy", fields["policy"], frozenset({"p99_sla_ms", "growth_margin", "min_points"})
+    )
+    policy = CapacityPolicy(
+        p99_sla_ms=_check_positive("policy.p99_sla_ms", policy_fields["p99_sla_ms"]),
+        growth_margin=_check_positive("policy.growth_margin", policy_fields["growth_margin"]),
+        min_points=_check_int("policy.min_points", policy_fields["min_points"], 3),
+    )
+    return derive_capacity_claim(_parse_points("points", fields["points"]), policy)

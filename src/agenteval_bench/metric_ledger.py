@@ -1624,10 +1624,13 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
         "capacity_saturation_evidence_share": MetricSpec(
             name="capacity_saturation_evidence_share",
             kind=MetricKind.HARD,
-            phenomenon="share of swept concurrency points past the "
-            "knee, carried as saturation evidence bounding the "
-            "capacity claim from above in the capacity gate "
-            "(arena#106)",
+            phenomenon="share of swept concurrency points carried "
+            "as saturation evidence in the capacity gate "
+            "(arena#106): points past the knee for a saturated "
+            "claim, every point when capacity is below the swept "
+            "range (share 1.0, no knee exists), and no points "
+            "when saturation was not observed or the sweep was "
+            "insufficient (share 0.0, no capacity number)",
             assumptions=(
                 _a(
                     "The share is recomputed from the stored sweep "
@@ -1640,14 +1643,17 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                     "beside it",
                 ),
                 _a(
-                    "The share describes sweep geometry, not "
-                    "system health: a coarse sweep or a margin "
-                    "declared near zero moves the knee and the "
-                    "share with it, and a zero share means "
-                    "saturation was not observed, not that the "
-                    "system cannot saturate",
-                    "a zero share is quoted as proof of unbounded "
-                    "capacity",
+                    "The share describes sweep geometry under "
+                    "the claim status printed beside it, not "
+                    "system health: sweeping more points above "
+                    "the knee raises it without changing the "
+                    "system, a share of 1.0 means capacity is "
+                    "below the swept range, and a zero share "
+                    "means no saturation evidence was carried, "
+                    "not that the system cannot saturate",
+                    "the share is quoted without its claim "
+                    "status, or a zero share is quoted as proof "
+                    "of unbounded capacity",
                 ),
             ),
         ),
