@@ -24,7 +24,8 @@ on. Absolute counts are printed as context only.
 Suite id mismatch, suite digest mismatch, baseline and candidate
 being the same run, or either run not covering exactly the
 declared cases is UNKNOWN. UNKNOWN blocks like BLOCK. It is never
-read as an empty delta.
+read as an empty delta, and it names no culprit set:
+`culprit_set_size` is 0 and the delta lists are empty.
 
 ## CLI
 
@@ -43,8 +44,11 @@ duplicate JSON keys, and non-`pass`/`fail` outcomes are refused.
 Outcomes are recorded judgments supplied by the caller. The module
 computes and seals the differential decision; it does not execute
 the suite and does not certify that recorded outcomes were honestly
-produced. Reports carry a content hash and a module-private mint
-token; forged, mutated, or subclassed reports do not verify.
+produced, and baseline kind and suite digest are equally
+caller-asserted. Reports are tamper-evident, not forgery-proof:
+naive mutation, subclassing, or direct construction does not
+verify; recomputing the hash over a consistent mutation is
+equivalent to fabricating the inputs.
 
 Evidence: established (Software Engineering at Google, ch. 23,
 differential and culprit-finding practice).

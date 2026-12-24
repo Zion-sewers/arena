@@ -20,10 +20,13 @@ run from the baseline run.
 Honesty boundary: outcomes are recorded judgments supplied by the
 caller. This module computes and seals the differential decision;
 it does not execute the suite and does not certify that the
-recorded outcomes were honestly produced. A report is sealed
-with a content hash and a module-private mint token; a forged,
-mutated, or subclassed report does not verify and cannot pass
-``require_pass``.
+recorded outcomes were honestly produced, and baseline kind and suite digest are equally
+caller-asserted. A report is tamper-evident, not forgery-proof:
+it carries a content hash and a module-private mint token, so
+naive mutation, subclassing, or direct construction does not
+verify; an in-process caller who recomputes the hash over a
+consistent mutation is equivalent to fabricating the inputs,
+which the honesty boundary already places with the caller.
 
 Evidence: established (Software Engineering at Google, ch. 23,
 differential / culprit-finding practice; the decision rule and
@@ -282,6 +285,15 @@ def verify_differential_report(report: object) -> DifferentialReport:
     fixed = set(report.fixed_failures)
     base = set(report.baseline_failures)
     cand = set(report.candidate_failures)
+    if report.verdict is DifferentialVerdict.UNKNOWN:
+        # The delta is not meaningful; no culprit set may be named.
+        if new or overlap or fixed or report.culprit_set_size != 0:
+            raise DifferentialGateError(
+                "UNKNOWN report must not name a culprit set"
+            )
+        if report.content_hash != _content_hash(report):
+            raise DifferentialGateError("report content hash mismatch")
+        return report
     if (
         len(new) != len(report.new_failures)
         or len(overlap) != len(report.baseline_overlap)
@@ -352,6 +364,10 @@ def evaluate_differential(case: DifferentialCase) -> DifferentialReport:
 
     if reasons:
         verdict = DifferentialVerdict.UNKNOWN
+        reasons.append(
+            "delta not meaningful under UNKNOWN; no culprit set named"
+        )
+        new = overlap = fixed = ()
     elif new:
         verdict = DifferentialVerdict.BLOCK
         reasons.append(
@@ -386,14 +402,24 @@ def evaluate_differential(case: DifferentialCase) -> DifferentialReport:
     return verify_differential_report(report)
 
 
+def _names(values: tuple[str, ...]) -> str:
+    if not values:
+        return "none"
+    shown = ", ".join(values[:20])
+    if len(values) > 20:
+        shown += f", +{len(values) - 20} more"
+    return shown
+
+
 def render_gate_summary(report: DifferentialReport) -> str:
     verified = verify_differential_report(report)
+    unknown = verified.verdict is DifferentialVerdict.UNKNOWN
     lines = [
         f"differential gate: {verified.verdict.value}",
         f"suite: {verified.suite_id} ({verified.suite_digest[:12]})",
         (
             f"baseline: {verified.baseline_run_id} "
-            f"({verified.baseline_kind.value}, "
+            f"({verified.baseline_kind.value}, caller-asserted, "
             f"{len(verified.baseline_failures)} failures, context only)"
         ),
         (
@@ -402,11 +428,19 @@ def render_gate_summary(report: DifferentialReport) -> str:
         ),
         f"culprit_set_size: {verified.culprit_set_size}",
         "new_failures: "
-        + (", ".join(verified.new_failures[:20]) or "none"),
+        + ("n/a (UNKNOWN)" if unknown else _names(verified.new_failures)),
         "baseline_overlap: "
-        + (", ".join(verified.baseline_overlap[:20]) or "none"),
+        + (
+            "n/a (UNKNOWN)"
+            if unknown
+            else _names(verified.baseline_overlap)
+        ),
         "fixed_failures: "
-        + (", ".join(verified.fixed_failures[:20]) or "none"),
+        + (
+            "n/a (UNKNOWN)"
+            if unknown
+            else _names(verified.fixed_failures)
+        ),
     ]
     lines.extend(f"reason: {r}" for r in verified.reasons)
     return "\n".join(lines)

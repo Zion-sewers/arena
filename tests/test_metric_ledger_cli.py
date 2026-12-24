@@ -3004,6 +3004,57 @@ def test_scale_separation_scans_max_stratum_diff(monkeypatch, capsys):
         ],
     )
 
+
+def test_differential_gate_scans_culprit_set_size(monkeypatch, capsys):
+    # arena#102: culprit_set_size is a HARD count (set difference
+    # over recorded outcomes); absolute failure counts and the
+    # overlap/fixed lists are declared context components.
+    code, out, _ = _run(
+        ["differential-gate", "--case",
+         _examples("differential-gate-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "differential gate: PASS" in out
+    assert "Metric ledger (differential-gate): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "differential-gate",
+        [
+            (
+                r"^culprit_set_size: \d+",
+                "culprit_set_size",
+                "culprit_set_size line",
+            ),
+            (
+                r"^suite: \S+ \([0-9a-f]+\)",
+                None,
+                "suite identity (declared component)",
+            ),
+            (
+                r"^(baseline|candidate): \S+ \(.*\d+ failures, "
+                r"context only\)",
+                None,
+                "absolute failure counts, context only",
+            ),
+            (
+                r"^baseline_overlap: case-02, case-05",
+                None,
+                "baseline overlap list (declared component)",
+            ),
+            (
+                r"^fixed_failures: case-07",
+                None,
+                "fixed failures list (declared component)",
+            ),
+            (
+                r"^reason: .*\d+ pre-existing",
+                None,
+                "overlap count in reason (declared component)",
+            ),
+        ],
+    )
+
 def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
     # arena#76: the worst-view top-ceiling share is a HARD proportion
     # counted from cluster assignments; per-view distributions are
@@ -3575,6 +3626,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("contamination", None): "test_contamination_scans_blocking_overlap_rate",
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
     ("scale-separation", None): "test_scale_separation_scans_max_stratum_diff",
+    ("differential-gate", None): "test_differential_gate_scans_culprit_set_size",
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",

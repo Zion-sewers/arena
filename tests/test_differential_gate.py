@@ -105,6 +105,9 @@ def test_absolute_count_never_gates():
 def test_identity_or_coverage_mismatch_is_unknown_not_pass(over):
     report = evaluate_differential(case(BASE, set(), **over))
     assert report.verdict is DifferentialVerdict.UNKNOWN
+    assert report.culprit_set_size == 0
+    assert report.new_failures == ()
+    assert "n/a (UNKNOWN)" in render_gate_summary(report)
     with pytest.raises(DifferentialGateError):
         require_pass(report)
 
@@ -223,3 +226,18 @@ def test_json_strictness():
         case_from_json("NaN")
     with pytest.raises(DifferentialGateError):
         case_from_json("x" * 4_000_001)
+
+
+def test_render_truncation_is_marked():
+    ids = tuple(f"C{i:02d}" for i in range(30))
+    report = evaluate_differential(
+        DifferentialCase(
+            case_ids=ids,
+            baseline_kind=BaselineKind.LIVE,
+            baseline=run("live-1", set(), ids=ids),
+            candidate=run("cand-1", set(ids), ids=ids),
+        )
+    )
+    assert report.culprit_set_size == 30
+    assert "+10 more" in render_gate_summary(report)
+    assert len(report.to_dict()["new_failures"]) == 30
