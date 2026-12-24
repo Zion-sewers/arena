@@ -22,7 +22,7 @@ from agenteval_bench.scale_separation import (
 
 POLICY = ScalePolicy(
     step_floor=0.8, subtask_floor=0.8, trajectory_floor=0.8,
-    stability_bound=0.2,
+    stability_bound=0.2, worst_step_floor=0.7, worst_subtask_floor=0.7,
 )
 
 TRACE = TraceRecord(
@@ -56,8 +56,21 @@ def main() -> None:
           f"{swapped_global:.1f} on a benign reorder")
     assert canonical_global - swapped_global >= 0.7
 
+    reflowed = TraceRecord(
+        trace_id=TRACE.trace_id,
+        outcome_score=TRACE.outcome_score,
+        steps=tuple(
+            StepRecord(
+                st.step_id, st.subtask_id, st.score,
+                depends_on=st.depends_on,
+                output="  " + st.output.replace("\n", "   ") + "  ",
+            )
+            for st in TRACE.steps
+        ),
+    )
     result = check_release_gate(
-        TRACE, POLICY, deformed_traces=(swapped,), expected_order=expected
+        TRACE, POLICY, deformed_traces=(swapped, reflowed),
+        expected_order=expected,
     )
     print(render_gate_summary(result))
     assert result.verdict is ScaleVerdict.PASS, result.reasons
@@ -65,22 +78,67 @@ def main() -> None:
 
     # A small failing subtask inside a healthy step mean: the
     # coarsened stratum catches what the global number hides.
-    steps = [StepRecord(f"big_{i}", "big", 1.0) for i in range(9)]
-    steps.append(StepRecord("small_0", "small", 0.1))
+    steps = [
+        StepRecord(f"big_{i}", "big", 1.0, output=f"big {i}")
+        for i in range(9)
+    ]
+    steps.append(StepRecord("small_0", "small", 0.1, output="small"))
     collapsed = TraceRecord(
         trace_id="demo-collapsed", outcome_score=0.95, steps=tuple(steps)
     )
+    collapsed_order = [st.step_id for st in collapsed.steps]
+    collapsed_order[0], collapsed_order[1] = (
+        collapsed_order[1], collapsed_order[0]
+    )
+    collapsed_reflowed = TraceRecord(
+        trace_id=collapsed.trace_id,
+        outcome_score=collapsed.outcome_score,
+        steps=tuple(
+            StepRecord(
+                st.step_id, st.subtask_id, st.score,
+                depends_on=st.depends_on, output=" " + st.output + " ",
+            )
+            for st in collapsed.steps
+        ),
+    )
     result = check_release_gate(
-        collapsed, POLICY, deformed_traces=(collapsed,)
+        collapsed, POLICY,
+        deformed_traces=(
+            reorder_trace(collapsed, collapsed_order),
+            collapsed_reflowed,
+        ),
     )
     print(render_gate_summary(result))
     assert result.verdict is ScaleVerdict.FAIL, result.reasons
 
-    # Stability never measured cannot gate.
+    # A judge that collapses when the same trace is re-presented
+    # fails on measured movement, not on the recorded strata.
+    rejudged = TraceRecord(
+        trace_id=TRACE.trace_id,
+        outcome_score=0.2,
+        steps=tuple(
+            StepRecord(
+                st.step_id, st.subtask_id, 0.2,
+                depends_on=st.depends_on, output=st.output,
+            )
+            for st in swapped.steps
+        ),
+    )
+    result = check_release_gate(
+        TRACE, POLICY, deformed_traces=(rejudged, reflowed)
+    )
+    print(render_gate_summary(result))
+    assert result.verdict is ScaleVerdict.FAIL, result.reasons
+
+    # Stability never measured cannot gate, and an identity
+    # battery entry measures nothing.
     result = check_release_gate(TRACE, POLICY)
     assert result.verdict is ScaleVerdict.UNKNOWN, result.reasons
+    result = check_release_gate(TRACE, POLICY, deformed_traces=(TRACE,))
+    assert result.verdict is ScaleVerdict.UNKNOWN, result.reasons
     print("scale-separation demo: global swings 1.0, strata diff 0.0, "
-          "collapsed subtask FAIL, unmeasured stability UNKNOWN")
+          "collapsed subtask FAIL, re-judged collapse FAIL, "
+          "unmeasured stability UNKNOWN")
 
 
 if __name__ == "__main__":

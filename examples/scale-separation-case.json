@@ -28,7 +28,9 @@
   "stability_bound": 0.2,
   "step_floor": 0.8,
   "subtask_floor": 0.8,
-  "trajectory_floor": 0.8
+  "trajectory_floor": 0.8,
+  "worst_step_floor": 0.7,
+  "worst_subtask_floor": 0.7
  },
  "trace": {
   "outcome_score": 0.9,

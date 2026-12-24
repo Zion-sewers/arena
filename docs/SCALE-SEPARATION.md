@@ -35,12 +35,16 @@ end-to-end score is refused by name. The positional end-to-end
 baseline (longest-prefix order credit) is printed as context,
 labelled context only, and never decides the exit code.
 
-- Exit 0, PASS: every stratum at or above its declared floor and
-  every benign deformation in the battery inside the declared
-  stability bound.
+- Exit 0, PASS: every stratum at or above its declared floor
+  (worst step and worst subtask gated against their own declared
+  worst-member floors, so a collapsed member cannot dilute into
+  a green mean), every benign deformation in the battery inside
+  the declared stability bound, and both deformation classes
+  exercised.
 - Exit 1, FAIL: a red stratum or an out-of-bound deformation.
-- Exit 2, UNKNOWN or bad input: including an empty deformation
-  battery. Stability that was never measured cannot gate.
+- Exit 2, UNKNOWN or bad input: including a battery missing a
+  deformation class. Stability that was never measured cannot
+  gate, and an identity battery entry measures nothing.
 
 Floors and the stability bound are required declarations with no
 defaults: a gate with an undeclared floor is a gate that cannot
@@ -49,12 +53,17 @@ fail.
 ## Benign deformations
 
 A deformation is benign only when it preserves every step's
-identity, subtask, score, and dependencies, keeps dependency
-order, and changes tool outputs at most by whitespace. Anything
-else is refused, at case load and at gate time, so a real
-regression cannot be laundered into the stability battery. The
-recorded case format declares deformations as an `order`
-permutation, an `outputs` replacement map, or both.
+identity, subtask, and dependencies, keeps dependency order, and
+changes tool outputs at most by whitespace. The deformed trace
+carries re-judged scores (`scores` and `outcome_score` in the
+recorded format): the same trace, presented differently, judged
+again. Score movement under the presentation change is what the
+battery measures, and movement beyond the declared bound fails
+the gate. Anything that changes the trace itself is refused, at
+case load and at gate time, so a different result cannot be
+laundered into the battery. The recorded case format declares
+deformations as an `order` permutation, an `outputs` replacement
+map, or both, with optional re-judged scores.
 
 ## Honest limits
 

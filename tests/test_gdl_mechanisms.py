@@ -37,7 +37,7 @@ from agenteval_bench.scale_separation import (
 
 POLICY = ScalePolicy(
     step_floor=0.8, subtask_floor=0.8, trajectory_floor=0.8,
-    stability_bound=0.2,
+    stability_bound=0.2, worst_step_floor=0.7, worst_subtask_floor=0.7,
 )
 
 
@@ -69,6 +69,26 @@ def _swapped(trace: TraceRecord) -> TraceRecord:
     return reorder_trace(trace, order)
 
 
+def _reflowed(trace: TraceRecord) -> TraceRecord:
+    return TraceRecord(
+        trace_id=trace.trace_id,
+        outcome_score=trace.outcome_score,
+        steps=tuple(
+            StepRecord(
+                st.step_id, st.subtask_id, st.score,
+                depends_on=st.depends_on,
+                output="  " + st.output.replace("\n", "   ") + "  ",
+            )
+            for st in trace.steps
+        ),
+    )
+
+
+def _battery(trace: TraceRecord) -> tuple[TraceRecord, ...]:
+    # Both deformation classes, as the gate requires.
+    return (_swapped(trace), _reflowed(trace))
+
+
 class TestScaleSeparation:
     def test_end_to_end_only_score_swings_on_benign_reorder(self) -> None:
         trace = _trace()
@@ -96,7 +116,7 @@ class TestScaleSeparation:
     def test_release_gate_asserts_all_strata_green(self) -> None:
         trace = _trace()
         result = check_release_gate(
-            trace, POLICY, deformed_traces=(_swapped(trace),),
+            trace, POLICY, deformed_traces=_battery(trace),
             expected_order=[s.step_id for s in trace.steps],
         )
         assert result.verdict is ScaleVerdict.PASS
@@ -113,13 +133,13 @@ class TestGateContract:
             trace_id="trace-red-step",
             outcome_score=1.0,
             steps=(
-                StepRecord("a", "only", 0.4),
-                StepRecord("b", "only", 0.4, depends_on=("a",)),
+                StepRecord("a", "only", 0.4, output="a done"),
+                StepRecord("b", "only", 0.4, output="b done"),
             ),
         )
         result = check_release_gate(
             trace, POLICY,
-            deformed_traces=(trace,),
+            deformed_traces=_battery(trace),
             expected_order=["a", "b"],
         )
         assert result.report.end_to_end_score == 1.0
@@ -130,18 +150,28 @@ class TestGateContract:
         # Coarsening: one large healthy subtask must not drown a
         # small failing one. Step mean is green, subtask mean is
         # not, and the worst subtask is named.
-        steps = [StepRecord(f"big_{i}", "big", 1.0) for i in range(9)]
-        steps.append(StepRecord("small_0", "small", 0.1))
+        steps = [
+            StepRecord(f"big_{i}", "big", 1.0, output=f"big {i}")
+            for i in range(9)
+        ]
+        steps.append(StepRecord("small_0", "small", 0.1, output="small"))
         trace = TraceRecord(
             trace_id="trace-red-subtask", outcome_score=0.95,
             steps=tuple(steps),
         )
-        report = stratified_report(trace, POLICY)
+        # Isolate the subtask mean: worst-member floors at zero so
+        # only the coarsening can fail this trace.
+        policy = ScalePolicy(
+            step_floor=0.8, subtask_floor=0.8, trajectory_floor=0.8,
+            stability_bound=0.2, worst_step_floor=0.0,
+            worst_subtask_floor=0.0,
+        )
+        report = stratified_report(trace, policy)
         assert report.stratum(Scale.STEP).passed
         assert not report.stratum(Scale.SUBTASK).passed
         assert report.stratum(Scale.SUBTASK).worst_id == "small"
         result = check_release_gate(
-            trace, POLICY, deformed_traces=(trace,)
+            trace, policy, deformed_traces=_battery(trace)
         )
         assert result.verdict is ScaleVerdict.FAIL
         assert any("subtask stratum" in r for r in result.reasons)
@@ -149,7 +179,7 @@ class TestGateContract:
     def test_red_trajectory_stratum_fails(self) -> None:
         trace = _trace(outcome=0.5)
         result = check_release_gate(
-            trace, POLICY, deformed_traces=(_swapped(trace),)
+            trace, POLICY, deformed_traces=_battery(trace)
         )
         assert result.verdict is ScaleVerdict.FAIL
         assert any("trajectory stratum" in r for r in result.reasons)
@@ -158,6 +188,66 @@ class TestGateContract:
         result = check_release_gate(_trace(), POLICY)
         assert result.verdict is ScaleVerdict.UNKNOWN
         assert result.max_stratum_diff is None
+
+    def test_identity_deformation_measures_nothing(self) -> None:
+        trace = _trace()
+        result = check_release_gate(
+            trace, POLICY, deformed_traces=(trace, trace)
+        )
+        assert result.verdict is ScaleVerdict.UNKNOWN
+        assert "reorder" in result.reasons[0]
+        assert "whitespace" in result.reasons[0]
+
+    def test_single_class_battery_is_unknown(self) -> None:
+        trace = _trace()
+        result = check_release_gate(
+            trace, POLICY, deformed_traces=(_swapped(trace),)
+        )
+        assert result.verdict is ScaleVerdict.UNKNOWN
+        assert "whitespace" in result.reasons[0]
+
+    def test_rejudged_movement_beyond_bound_fails(self) -> None:
+        # The battery measures re-judged scores: a judge that
+        # collapses under the reorder fails the gate even though
+        # the recorded strata are green.
+        trace = _trace()
+        collapsed = TraceRecord(
+            trace_id=trace.trace_id,
+            outcome_score=0.2,
+            steps=tuple(
+                StepRecord(
+                    st.step_id, st.subtask_id, 0.2,
+                    depends_on=st.depends_on, output=st.output,
+                )
+                for st in _swapped(trace).steps
+            ),
+        )
+        result = check_release_gate(
+            trace, POLICY,
+            deformed_traces=(collapsed, _reflowed(trace)),
+        )
+        assert result.verdict is ScaleVerdict.FAIL
+        assert any("beyond the declared bound" in r for r in result.reasons)
+
+    def test_worst_subtask_dilution_fails(self) -> None:
+        # Nine healthy subtasks and one dead one: the subtask mean
+        # is green, the worst-subtask floor is not.
+        steps = [
+            StepRecord(f"s{i}_0", f"sub{i}", 1.0, output=f"out {i}")
+            for i in range(9)
+        ]
+        steps.append(StepRecord("dead_0", "dead", 0.0, output="dead"))
+        trace = TraceRecord(
+            trace_id="trace-diluted", outcome_score=0.95,
+            steps=tuple(steps),
+        )
+        report = stratified_report(trace, POLICY)
+        assert report.stratum(Scale.SUBTASK).score >= POLICY.subtask_floor
+        assert not report.stratum(Scale.SUBTASK).passed
+        result = check_release_gate(
+            trace, POLICY, deformed_traces=_battery(trace)
+        )
+        assert result.verdict is ScaleVerdict.FAIL
 
     def test_end_to_end_only_case_refused_by_name(self) -> None:
         with pytest.raises(ScaleSeparationError, match="end-to-end-only"):
@@ -191,7 +281,7 @@ class TestDeformationRefusals:
         with pytest.raises(ScaleSeparationError, match="dependency"):
             reorder_trace(trace, order)
 
-    def test_score_change_is_not_a_deformation(self) -> None:
+    def test_rejudged_score_change_is_measured_not_refused(self) -> None:
         trace = _trace()
         changed = TraceRecord(
             trace_id=trace.trace_id,
@@ -205,8 +295,9 @@ class TestDeformationRefusals:
                 for s in trace.steps
             ),
         )
-        with pytest.raises(ScaleSeparationError, match="changed step"):
-            check_stability(trace, changed, POLICY)
+        result = check_stability(trace, changed, POLICY)
+        assert result.diffs[Scale.STEP] > 0.0
+        assert result.kinds == ()
 
     def test_output_change_beyond_whitespace_refused(self) -> None:
         trace = _trace()
@@ -226,9 +317,10 @@ class TestDeformationRefusals:
         with pytest.raises(ScaleSeparationError, match="beyond"):
             check_stability(trace, changed, POLICY)
 
-    def test_outcome_change_is_not_a_deformation(self) -> None:
-        with pytest.raises(ScaleSeparationError, match="outcome"):
-            check_stability(_trace(), _trace(outcome=0.99), POLICY)
+    def test_rejudged_outcome_change_is_measured(self) -> None:
+        result = check_stability(_trace(), _trace(outcome=0.4), POLICY)
+        assert result.diffs[Scale.TRAJECTORY] == pytest.approx(0.5)
+        assert not result.within_bound
 
     def test_trace_running_before_dependency_refused(self) -> None:
         with pytest.raises(ScaleSeparationError, match="dependency"):
@@ -358,6 +450,7 @@ class TestJsonBoundary:
             "policy": {
                 "step_floor": 0.8, "subtask_floor": 0.8,
                 "trajectory_floor": 0.8, "stability_bound": 0.2,
+                "worst_step_floor": 0.7, "worst_subtask_floor": 0.7,
             },
             "deformations": [
                 {"order": ["read_inventory", "read_orders", "join_tables",
@@ -391,6 +484,21 @@ class TestJsonBoundary:
         case = self._case()
         case["trace"]["steps"][0]["score"] = True
         with pytest.raises(ScaleSeparationError):
+            case_from_json(json.dumps(case))
+
+    def test_rejudged_scores_in_json_deformation(self) -> None:
+        case = self._case()
+        case["deformations"][0]["scores"] = {"rank_items": 0.1}
+        case["deformations"][0]["outcome_score"] = 0.3
+        result = case_from_json(json.dumps(case)).run()
+        assert result.verdict is ScaleVerdict.FAIL
+        assert result.max_stratum_diff is not None
+        assert result.max_stratum_diff > 0.2
+
+    def test_scores_without_deformation_refused_at_load(self) -> None:
+        case = self._case()
+        case["deformations"] = [{"scores": {"rank_items": 0.1}}]
+        with pytest.raises(ScaleSeparationError, match="deform nothing"):
             case_from_json(json.dumps(case))
 
     def test_non_benign_deformation_refused_at_load(self) -> None:

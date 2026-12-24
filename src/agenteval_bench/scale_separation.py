@@ -27,13 +27,19 @@ module; the positional end-to-end baseline is computed for context
 and labelled as context wherever it is rendered.
 
 Stability is measured, not assumed. A deformation is benign only
-when it preserves every step's identity, subtask, score, and
+when it preserves every step's identity, subtask, and
 dependencies, keeps dependency order, and changes tool outputs at
-most by whitespace. Anything else is refused as a deformation, so
-a real regression cannot be laundered into the stability battery.
-The gate requires at least one benign deformation in the battery:
-stability that was never measured is UNKNOWN, and UNKNOWN blocks
-exactly like FAIL.
+most by whitespace. The deformed trace carries re-judged scores:
+the same trace, presented differently, judged again. Score
+movement under a benign presentation change is exactly what the
+battery measures, and movement beyond the declared bound fails
+the gate. Anything that changes the trace itself (identity,
+subtask, dependencies, output content) is refused as a
+deformation, so a different result cannot be laundered into the
+battery. The battery must exercise both deformation classes, an
+independent-step reorder and a whitespace reflow; an identity
+entry exercises neither. Stability that was never measured is
+UNKNOWN, and UNKNOWN blocks exactly like FAIL.
 
 Honesty boundary: step scores and the outcome score are recorded
 judgments supplied by the caller. This module separates scales,
@@ -79,6 +85,19 @@ class ScaleVerdict(Enum):
     PASS = "PASS"
     FAIL = "FAIL"
     UNKNOWN = "UNKNOWN"
+
+
+class DeformationKind(Enum):
+    REORDER = "reorder"
+    WHITESPACE = "whitespace"
+
+
+# Both classes must be exercised before stability counts as
+# measured; one class says nothing about the other.
+DEFORMATION_KINDS: tuple[DeformationKind, ...] = (
+    DeformationKind.REORDER,
+    DeformationKind.WHITESPACE,
+)
 
 
 def _check_id(name: str, value: object) -> str:
@@ -243,10 +262,17 @@ class ScalePolicy:
     subtask_floor: float
     trajectory_floor: float
     stability_bound: float
+    # Worst-member floors: a stratum mean can stay green while one
+    # member collapses (nine subtasks at 1.0, one at 0.0). The
+    # worst step and worst subtask are gated separately, against
+    # floors the caller declares for exactly that tolerance.
+    worst_step_floor: float
+    worst_subtask_floor: float
 
     def __post_init__(self) -> None:
         for name in ("step_floor", "subtask_floor", "trajectory_floor",
-                     "stability_bound"):
+                     "stability_bound", "worst_step_floor",
+                     "worst_subtask_floor"):
             object.__setattr__(
                 self, name, _check_score(name, getattr(self, name))
             )
@@ -260,6 +286,15 @@ class ScalePolicy:
             return self.trajectory_floor
         raise ScaleSeparationError(f"unknown scale {scale!r}")
 
+    def worst_floor_for(self, scale: Scale) -> float | None:
+        if scale is Scale.STEP:
+            return self.worst_step_floor
+        if scale is Scale.SUBTASK:
+            return self.worst_subtask_floor
+        if scale is Scale.TRAJECTORY:
+            return None
+        raise ScaleSeparationError(f"unknown scale {scale!r}")
+
 
 @dataclass(frozen=True)
 class StratumResult:
@@ -271,6 +306,7 @@ class StratumResult:
     count: int
     worst_id: str | None = None
     worst_score: float | None = None
+    worst_floor: float | None = None
 
     def __post_init__(self) -> None:
         if type(self.scale) is not Scale:
@@ -288,10 +324,23 @@ class StratumResult:
             object.__setattr__(
                 self, "worst_score", _check_score("worst_score", self.worst_score)
             )
+        if self.worst_floor is not None:
+            if self.worst_id is None:
+                raise ScaleSeparationError(
+                    "worst_floor without a worst member gates nothing"
+                )
+            object.__setattr__(
+                self, "worst_floor", _check_score("worst_floor", self.worst_floor)
+            )
 
     @property
     def passed(self) -> bool:
-        return self.score >= self.floor
+        if self.score < self.floor:
+            return False
+        if self.worst_floor is not None:
+            assert self.worst_score is not None
+            return self.worst_score >= self.worst_floor
+        return True
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -301,6 +350,7 @@ class StratumResult:
             "count": self.count,
             "worst_id": self.worst_id,
             "worst_score": self.worst_score,
+            "worst_floor": self.worst_floor,
             "passed": self.passed,
         }
 
@@ -404,6 +454,7 @@ def stratified_report(
             count=len(by_id),
             worst_id=worst_step.step_id,
             worst_score=worst_step.score,
+            worst_floor=policy.worst_step_floor,
         ),
         StratumResult(
             scale=Scale.SUBTASK,
@@ -412,6 +463,7 @@ def stratified_report(
             count=len(subtask_means),
             worst_id=worst_subtask_id,
             worst_score=worst_subtask_score,
+            worst_floor=policy.worst_subtask_floor,
         ),
         StratumResult(
             scale=Scale.TRAJECTORY,
@@ -453,10 +505,15 @@ def positional_end_to_end_score(
     """The brittle global baseline: longest-prefix order credit.
 
     Credit accrues only up to the first step that diverges from
-    the expected order, the way exact-trajectory graders score.
-    One benign swap of independent steps near the head collapses
-    the number while capability is unchanged. This score is
-    context for the stratified report; it cannot gate.
+    the expected order: a first-divergence, prefix-credit grader,
+    the presentation-sensitive end of the trajectory-grader
+    family (exact-match graders are binary; per-position and
+    edit-distance graders move less). It is a worst-case baseline
+    for what a global number can do under a benign presentation
+    change, not a claim about a typical judge. One benign swap of
+    independent steps near the head collapses the number while
+    capability is unchanged. This score is context for the
+    stratified report; it cannot gate.
     """
     if type(trace) is not TraceRecord:
         raise ScaleSeparationError(f"trace must be a TraceRecord, got {trace!r}")
@@ -500,18 +557,16 @@ def reorder_trace(trace: TraceRecord, new_order: Sequence[str]) -> TraceRecord:
 def _require_benign(original: TraceRecord, deformed: TraceRecord) -> None:
     """Refuse anything that is not a benign deformation.
 
-    Same trace, same outcome, same steps by identity with the
-    same subtask, score, and dependencies, and tool outputs equal
-    up to whitespace. Order may differ; dependency order is
-    already enforced by TraceRecord construction.
+    Same trace, same steps by identity with the same subtask and
+    dependencies, and tool outputs equal up to whitespace. Order
+    may differ; dependency order is already enforced by
+    TraceRecord construction. Scores may differ: the deformed
+    trace is the same trace judged again under the new
+    presentation, and score movement is what the battery
+    measures.
     """
     if deformed.trace_id != original.trace_id:
         raise ScaleSeparationError("deformed trace has a different trace_id")
-    if deformed.outcome_score != original.outcome_score:
-        raise ScaleSeparationError(
-            "deformation changed the outcome score; that is a different "
-            "result, not a benign deformation"
-        )
     original_by_id = {s.step_id: s for s in original.steps}
     deformed_by_id = {s.step_id: s for s in deformed.steps}
     if set(original_by_id) != set(deformed_by_id):
@@ -520,12 +575,11 @@ def _require_benign(original: TraceRecord, deformed: TraceRecord) -> None:
         after = deformed_by_id[step_id]
         if (
             after.subtask_id != before.subtask_id
-            or after.score != before.score
             or set(after.depends_on) != set(before.depends_on)
         ):
             raise ScaleSeparationError(
-                f"deformation changed step {step_id!r} itself; only order "
-                "and output whitespace may change"
+                f"deformation changed step {step_id!r} itself; only order, "
+                "output whitespace, and re-judged scores may change"
             )
         if canonical_output(after.output) != canonical_output(before.output):
             raise ScaleSeparationError(
@@ -534,12 +588,34 @@ def _require_benign(original: TraceRecord, deformed: TraceRecord) -> None:
             )
 
 
+def deformation_kinds(
+    original: TraceRecord, deformed: TraceRecord
+) -> tuple[DeformationKind, ...]:
+    """Which deformation classes an entry actually exercises.
+
+    Derived from the difference itself, never declared: a reorder
+    is a different step order, a whitespace deformation is a raw
+    output that differs while canonicalizing equal. An identity
+    entry exercises neither class.
+    """
+    kinds: list[DeformationKind] = []
+    if [s.step_id for s in deformed.steps] != [s.step_id for s in original.steps]:
+        kinds.append(DeformationKind.REORDER)
+    original_by_id = {s.step_id: s for s in original.steps}
+    if any(
+        s.output != original_by_id[s.step_id].output for s in deformed.steps
+    ):
+        kinds.append(DeformationKind.WHITESPACE)
+    return tuple(kinds)
+
+
 @dataclass(frozen=True)
 class StabilityResult:
     """Per-stratum movement under one benign deformation."""
 
     diffs: Mapping[Scale, float]
     bound: float
+    kinds: tuple[DeformationKind, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.diffs) is not dict and not isinstance(self.diffs, Mapping):
@@ -556,6 +632,17 @@ class StabilityResult:
             diffs[scale] = _check_score(f"stability diff for {scale.value}", diff)
         object.__setattr__(self, "diffs", MappingProxyType(diffs))
         object.__setattr__(self, "bound", _check_score("stability bound", self.bound))
+        if type(self.kinds) not in (tuple, list):
+            raise ScaleSeparationError("kinds must be a sequence of DeformationKind")
+        kinds = tuple(self.kinds)
+        for kind in kinds:
+            if type(kind) is not DeformationKind:
+                raise ScaleSeparationError(
+                    f"kinds must be DeformationKind values, got {kind!r}"
+                )
+        if len(set(kinds)) != len(kinds):
+            raise ScaleSeparationError("duplicate deformation kind")
+        object.__setattr__(self, "kinds", kinds)
 
     @property
     def max_diff(self) -> float:
@@ -571,6 +658,7 @@ class StabilityResult:
             "max_diff": self.max_diff,
             "bound": self.bound,
             "within_bound": self.within_bound,
+            "kinds": [kind.value for kind in self.kinds],
         }
 
 
@@ -579,8 +667,9 @@ def check_stability(
 ) -> StabilityResult:
     """Measure per-stratum movement under a benign deformation.
 
-    A non-benign deformation is refused, never measured: the
-    battery demonstrates stability, it does not absorb change.
+    A non-benign deformation is refused, never measured. A benign
+    one is measured with its re-judged scores, so movement beyond
+    the bound is a real, reachable outcome.
     """
     if type(original) is not TraceRecord or type(deformed) is not TraceRecord:
         raise ScaleSeparationError("stability checks take TraceRecord values")
@@ -593,7 +682,11 @@ def check_stability(
         scale: abs(before.stratum(scale).score - after.stratum(scale).score)
         for scale in SCALES
     }
-    return StabilityResult(diffs=diffs, bound=policy.stability_bound)
+    return StabilityResult(
+        diffs=diffs,
+        bound=policy.stability_bound,
+        kinds=deformation_kinds(original, deformed),
+    )
 
 
 @dataclass(frozen=True)
@@ -669,11 +762,12 @@ class ScaleGateResult:
                 "stability results do not recompute from the carried "
                 "deformation battery"
             )
+        exercised = {kind for entry in stability for kind in entry.kinds}
         if not self.report.all_strata_green or not all(
             s.within_bound for s in stability
         ):
             derived = ScaleVerdict.FAIL
-        elif not stability:
+        elif exercised != set(DEFORMATION_KINDS):
             derived = ScaleVerdict.UNKNOWN
         else:
             derived = ScaleVerdict.PASS
@@ -709,10 +803,12 @@ def check_release_gate(
     """Gate a release on the stratified report, never the global.
 
     PASS requires every stratum at or above its declared floor
-    and every benign deformation in the battery inside the
-    declared stability bound. A red stratum or an out-of-bound
-    deformation is FAIL. An empty deformation battery is UNKNOWN:
-    stability was not measured, and unmeasured blocks.
+    (worst member included), every benign deformation in the
+    battery inside the declared stability bound, and both
+    deformation classes exercised. A red stratum or an
+    out-of-bound deformation is FAIL. A battery missing a class
+    is UNKNOWN: that stability was not measured, and unmeasured
+    blocks.
     """
     if type(deformed_traces) not in (tuple, list):
         raise ScaleSeparationError("deformed_traces must be a sequence")
@@ -744,7 +840,11 @@ def check_release_gate(
             policy=policy,
             deformed_traces=tuple(deformed_traces),
         )
-    if not stability:
+    exercised = {kind for entry in stability for kind in entry.kinds}
+    if exercised != set(DEFORMATION_KINDS):
+        missing = sorted(
+            kind.value for kind in DEFORMATION_KINDS if kind not in exercised
+        )
         return ScaleGateResult(
             report=report,
             stability=stability,
@@ -754,8 +854,10 @@ def check_release_gate(
             deformed_traces=tuple(deformed_traces),
             reasons=(
                 (
-                    "no benign deformation battery supplied; per-stratum "
-                    "stability is unmeasured and unmeasured cannot gate"
+                    "deformation battery does not exercise "
+                    + ", ".join(missing)
+                    + "; that stability is unmeasured and unmeasured "
+                    "cannot gate"
                 ),
             ),
         )
@@ -769,7 +871,8 @@ def check_release_gate(
         reasons=(
             (
                 "every stratum at or above its declared floor and every "
-                "benign deformation inside the declared stability bound"
+                "benign deformation, both classes exercised, inside the "
+                "declared stability bound"
             ),
         ),
     )
@@ -858,13 +961,20 @@ def _trace_from_json(value: object) -> TraceRecord:
 def _policy_from_json(value: object) -> ScalePolicy:
     data = _exact_keys(
         "policy", value,
-        {"step_floor", "subtask_floor", "trajectory_floor", "stability_bound"},
+        {"step_floor", "subtask_floor", "trajectory_floor", "stability_bound",
+         "worst_step_floor", "worst_subtask_floor"},
     )
     return ScalePolicy(
         step_floor=_check_score("step_floor", data["step_floor"]),
         subtask_floor=_check_score("subtask_floor", data["subtask_floor"]),
         trajectory_floor=_check_score("trajectory_floor", data["trajectory_floor"]),
         stability_bound=_check_score("stability_bound", data["stability_bound"]),
+        worst_step_floor=_check_score(
+            "worst_step_floor", data["worst_step_floor"]
+        ),
+        worst_subtask_floor=_check_score(
+            "worst_subtask_floor", data["worst_subtask_floor"]
+        ),
     )
 
 
@@ -872,12 +982,20 @@ def _deformation_from_json(trace: TraceRecord, value: object) -> TraceRecord:
     """One battery entry: a reorder and/or whitespace reflow.
 
     ``order`` permutes the steps; ``outputs`` replaces recorded
-    outputs (the benign check refuses anything beyond whitespace).
+    outputs (the benign check refuses anything beyond
+    whitespace); ``scores`` and ``outcome_score`` carry the
+    re-judged scores under the new presentation, which is the
+    movement the battery measures. Omitting them records a
+    re-judgment that moved nothing.
     """
-    data = _exact_keys("deformation", value, set(), {"order", "outputs"})
-    if not data:
+    data = _exact_keys(
+        "deformation", value, set(),
+        {"order", "outputs", "scores", "outcome_score"},
+    )
+    if not ({"order", "outputs"} & set(data)):
         raise ScaleSeparationError(
-            "a deformation declares an order, outputs, or both"
+            "a deformation declares an order, outputs, or both; "
+            "re-judged scores alone deform nothing"
         )
     deformed = trace
     if "order" in data:
@@ -911,6 +1029,40 @@ def _deformation_from_json(trace: TraceRecord, value: object) -> TraceRecord:
                 for s in deformed.steps
             ),
             outcome_score=deformed.outcome_score,
+        )
+    if "scores" in data or "outcome_score" in data:
+        scores: dict[str, float] = {}
+        if "scores" in data:
+            if type(data["scores"]) is not dict:
+                raise ScaleSeparationError(
+                    "deformation scores must be a JSON object"
+                )
+            scores = {
+                _check_id("scores key", k): _check_score("scores value", v)
+                for k, v in data["scores"].items()
+            }
+            unknown = set(scores) - {s.step_id for s in deformed.steps}
+            if unknown:
+                raise ScaleSeparationError(
+                    f"deformation scores name unknown steps {sorted(unknown)}"
+                )
+        deformed = TraceRecord(
+            trace_id=deformed.trace_id,
+            steps=tuple(
+                StepRecord(
+                    step_id=s.step_id,
+                    subtask_id=s.subtask_id,
+                    score=scores.get(s.step_id, s.score),
+                    depends_on=s.depends_on,
+                    output=s.output,
+                )
+                for s in deformed.steps
+            ),
+            outcome_score=(
+                _check_score("outcome_score", data["outcome_score"])
+                if "outcome_score" in data
+                else deformed.outcome_score
+            ),
         )
     # Refuse a non-benign battery entry at load, not at gate time.
     _require_benign(trace, deformed)
@@ -967,6 +1119,8 @@ def render_gate_summary(result: ScaleGateResult) -> str:
         worst = ""
         if stratum.worst_id is not None and stratum.worst_score is not None:
             worst = f" worst {stratum.worst_id} {stratum.worst_score:.4f}"
+            if stratum.worst_floor is not None:
+                worst += f" (worst floor {stratum.worst_floor:.4f})"
         lines.append(
             f"  [{mark}] {stratum.scale.value} {stratum.score:.4f} "
             f"(floor {stratum.floor:.4f}, n={stratum.count}){worst}"

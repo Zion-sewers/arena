@@ -787,6 +787,7 @@ from agenteval_bench.sabotage_detection import (
     wilson_interval,
 )
 from agenteval_bench.scale_separation import (
+    DeformationKind,
     Scale,
     ScaleGateResult,
     ScalePolicy,
@@ -799,6 +800,7 @@ from agenteval_bench.scale_separation import (
     StratumResult,
     TraceRecord,
     canonical_output,
+    deformation_kinds,
     positional_end_to_end_score,
     reorder_trace,
     stratified_report,
@@ -1098,6 +1100,7 @@ __all__ = [
     "DedupThresholds",
     "DedupVerdict",
     "DedupedStream",
+    "DeformationKind",
     "DegradationClass",
     "DeploymentTier",
     "DepthGateVerdict",
@@ -1596,6 +1599,7 @@ __all__ = [
     "default_validity_policy",
     "default_weights",
     "definition_overlap",
+    "deformation_kinds",
     "depth_observations_from_json",
     "detection_cases_from_json",
     "detection_policy_from_json",
