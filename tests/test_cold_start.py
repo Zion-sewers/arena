@@ -264,24 +264,26 @@ def test_manifest_validation_recomputes_from_records() -> None:
         CaseServingRecord("case-0", ServingState.WARM, 0.9, True),
         CaseServingRecord("case-1", ServingState.COLD, 0.3, False),
     )
+    # Reachable sequence: warm initial, zero declared warmup, a
+    # restart after case-0 leaves case-1 cold with no re-warmup.
     manifest = ColdStartManifest(
-        initial_state=ServingState.COLD,
-        declared_warmup_probes=3,
-        warmup_probes_sent=3,
+        initial_state=ServingState.WARM,
+        declared_warmup_probes=0,
+        warmup_probes_sent=0,
         quarantine_count=1,
         scored_count=1,
-        restart_events=(),
+        restart_events=(RestartEvent(1, RestartReason.KEEP_ALIVE_FAILED),),
         headline_mean=0.9,
         cold_stratum_mean=0.3,
     )
     validate_manifest(records, manifest)
     blended = ColdStartManifest(
-        initial_state=ServingState.COLD,
-        declared_warmup_probes=3,
-        warmup_probes_sent=3,
+        initial_state=ServingState.WARM,
+        declared_warmup_probes=0,
+        warmup_probes_sent=0,
         quarantine_count=1,
         scored_count=1,
-        restart_events=(),
+        restart_events=(RestartEvent(1, RestartReason.KEEP_ALIVE_FAILED),),
         headline_mean=0.6,
         cold_stratum_mean=0.3,
     )
@@ -431,3 +433,64 @@ def test_engine_run_without_policy_is_unchanged() -> None:
     assert "serving_state" not in result.results[0].details
     with pytest.raises(ColdStartError, match="cold_start_policy"):
         EvalRunner().run(_suite(), lambda prompt: "ok", keep_alive=lambda: True)
+
+
+def test_manifest_reachability_refuses_cherry_picked_quarantine() -> None:
+    # Flip a warm record to cold and update every derived number:
+    # arithmetic invariants hold, reachability must still refuse.
+    records = (
+        CaseServingRecord("case-0", ServingState.WARM, 0.9, True),
+        CaseServingRecord("case-1", ServingState.COLD, 0.3, False),
+        CaseServingRecord("case-2", ServingState.WARM, 0.9, True),
+    )
+    manifest = ColdStartManifest(
+        initial_state=ServingState.COLD,
+        declared_warmup_probes=3,
+        warmup_probes_sent=3,
+        quarantine_count=1,
+        scored_count=2,
+        restart_events=(),
+        headline_mean=0.9,
+        cold_stratum_mean=0.3,
+    )
+    with pytest.raises(ColdStartError, match="not reachable"):
+        validate_manifest(records, manifest)
+
+
+def test_engine_all_quarantined_pass_rate_is_none_not_zero() -> None:
+    suite = EvalSuite(
+        name="cold",
+        cases=[
+            EvalCase(id=f"case-{i}", input="x", expected=ExpectedOutput(contains=["x"]))
+            for i in range(3)
+        ],
+    )
+    result = EvalRunner().run(
+        suite, lambda prompt: "x", cold_start_policy=ColdStartPolicy(warmup_probes=0)
+    )
+    assert result.pass_rate is None
+    assert result.cold_start_manifest is not None
+    assert result.cold_start_manifest.headline_mean is None
+    assert "n/a" in result.summary()
+
+
+def test_engine_reserved_probe_id_refused_before_grading() -> None:
+    suite = EvalSuite(
+        name="cold",
+        cases=[
+            EvalCase(
+                id="warmup-probe-1", input="x", expected=ExpectedOutput(contains=["x"])
+            )
+        ],
+    )
+    calls: list[str] = []
+
+    def agent(prompt: str) -> str:
+        calls.append(prompt)
+        return "x"
+
+    with pytest.raises(ColdStartError, match="reserved"):
+        EvalRunner().run(
+            suite, agent, cold_start_policy=ColdStartPolicy(warmup_probes=1)
+        )
+    assert calls == []

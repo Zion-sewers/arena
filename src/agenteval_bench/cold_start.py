@@ -427,6 +427,33 @@ def validate_manifest(
                 "run: a restart is detected between batches, never after "
                 "the last case"
             )
+    # Reachability: the recorded cold/warm sequence must be one the
+    # state machine can produce from the declared initial state,
+    # warmup count, and restart events. With declared warmup > 0
+    # every gate (initial and post-restart) reopens WARM, so no
+    # record can be cold. With declared warmup == 0 the state never
+    # recovers: cold from the start when initial is COLD, or cold
+    # from the first restart position onward when initial is WARM.
+    # Without this, flipping a warm record to cold and updating the
+    # derived numbers cherry-picks quarantine and inflates the
+    # headline while every arithmetic invariant still holds.
+    if manifest.declared_warmup_probes > 0:
+        expected_cold = [False] * len(records)
+    elif manifest.initial_state is ServingState.COLD:
+        expected_cold = [True] * len(records)
+    elif positions:
+        expected_cold = [index >= positions[0] for index in range(len(records))]
+    else:
+        expected_cold = [False] * len(records)
+    actual_cold = [record.cold_contaminated for record in records]
+    if actual_cold != expected_cold:
+        raise ColdStartError(
+            "recorded serving-state sequence is not reachable from "
+            f"initial_state={manifest.initial_state.value}, "
+            f"declared_warmup_probes={manifest.declared_warmup_probes}, "
+            f"restart positions {positions!r}: cold flags "
+            f"{actual_cold!r}, reachable sequence {expected_cold!r}"
+        )
     declared = manifest.declared_warmup_probes
     warmups = len(manifest.restart_events) + (
         1 if manifest.initial_state is ServingState.COLD else 0

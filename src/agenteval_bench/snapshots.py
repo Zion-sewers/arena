@@ -184,6 +184,10 @@ def baseline_from_run(result: RunResult, seed: int, agent: str) -> BaselineRecor
     per_case = {
         r.case_id: r.score for r in result.results if not r.details.get("skipped")
     }
+    if result.pass_rate is None:
+        raise SnapshotCorrupted(
+            "cannot pin a baseline from a run with no headline cases"
+        )
     return BaselineRecord(
         agent=agent,
         seed=seed,

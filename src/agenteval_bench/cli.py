@@ -330,6 +330,9 @@ def cmd_run(args: list[str]) -> int:
             "threshold, no dimensions or uncertainty). Superseded by "
             "`agenteval-bench decide`; see docs/DECISION-SYSTEM.md."
         )
+        if result.pass_rate is None:
+            print("CI gate: pass_rate n/a (no case scored into the headline) -> FAIL")
+            return 2
         ok = result.pass_rate >= threshold
         print(f"CI gate: pass_rate {result.pass_rate:.1%} vs threshold {threshold:.0%} -> {'PASS' if ok else 'FAIL'}")
         if not ok:
@@ -3766,6 +3769,9 @@ def cmd_cold_start(args: list[str]) -> int:
             run = run_from_json(f.read())
     except (OSError, UnicodeDecodeError, ColdStartError) as e:
         print(f"Error: cannot run cold-start case: {e}", file=sys.stderr)
+        return 2
+    if not run.records:
+        print("Error: cold-start case has no records", file=sys.stderr)
         return 2
     ledger_audit = audit_measured({"cold_start_quarantine_share": True})
     payload = {

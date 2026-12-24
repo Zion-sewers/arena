@@ -333,6 +333,13 @@ class EvalRunner:
                 "records are keyed by case and duplicates would "
                 "silently merge two gradings"
             )
+        for case_id in active_ids:
+            if case_id == "warmup-probe" or case_id.startswith("warmup-probe-"):
+                raise ColdStartError(
+                    f"case id {case_id!r} claims the reserved "
+                    "warmup-probe namespace: refused before any "
+                    "grading touches the endpoint"
+                )
         signals_by_case = escalation_signals or {}
         rng = random.Random(seed)
         rng_draws = [rng.random() for _case in suite.cases]
@@ -389,7 +396,18 @@ class EvalRunner:
                 )
             else:
                 results.append(graded[id(case)])
-        manifest = gate.run().manifest if active else gate.manifest()
+        if active:
+            manifest = gate.run().manifest
+        else:
+            # All cases skipped: no records exist to validate
+            # against, so publish the gate manifest only after the
+            # empty-run refusal is made explicit in the counts.
+            manifest = gate.manifest()
+            if manifest.quarantine_count or manifest.scored_count:
+                raise ColdStartError(
+                    "all-skipped cold-start run carries scored or "
+                    "quarantined counts with no graded cases"
+                )
         headline = [
             r
             for r in results
@@ -403,7 +421,7 @@ class EvalRunner:
             passed=passed,
             failed=len(headline) - passed,
             skipped=sum(1 for r in results if r.details.get("skipped")),
-            pass_rate=passed / len(headline) if headline else 0.0,
+            pass_rate=passed / len(headline) if headline else None,
             cold_start_manifest=manifest,
         )
 
