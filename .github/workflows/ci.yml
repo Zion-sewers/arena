@@ -195,3 +195,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.cold_start_demo
       - name: Cold-start CLI (recorded run, manifest recomputes, headline present)
         run: agenteval-bench cold-start --case examples/cold-start-case.json
+      - name: Tail-ratio demo (mean crowns B, tail gate rejects B, improved mean with breached tail is a regression, slow slice attributed)
+        run: PYTHONPATH=src python -m agenteval_bench.tail_ratio_demo
+      - name: Tail-ratio CLI (recorded case, percentiles beside the mean, reported summary recomputes)
+        run: agenteval-bench tail-ratio --case examples/tail-ratio-case.json

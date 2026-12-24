@@ -3804,6 +3804,89 @@ def cmd_cold_start(args: list[str]) -> int:
         print(f"Report: {out}")
     return 0 if run.headline_mean is not None else 1
 
+def cmd_tail_ratio(args: list[str]) -> int:
+    """Tail-ratio gate over a recorded latency set (arena#107).
+
+    Exit 0 = PASS, 1 = FAIL (P99 SLA or tail-ratio bound breached,
+    or a baseline comparison classified REGRESSION), 2 = UNKNOWN
+    (too few samples to read a P99) or bad input, including a
+    reported mean without percentiles. The mean is printed beside
+    the percentiles; it never decides.
+    """
+    from agenteval_bench.tail_ratio import (
+        ComparisonClass,
+        TailRatioError,
+        TailVerdict,
+        case_from_json,
+        compare_tail_gate,
+        evaluate_tail_gate,
+        render_gate_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: tail-ratio takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            case = case_from_json(f.read())
+    except (OSError, UnicodeDecodeError, TailRatioError) as e:
+        print(f"Error: cannot run tail-ratio case: {e}", file=sys.stderr)
+        return 2
+    result = evaluate_tail_gate(case.records, case.policy)
+    comparison = None
+    if case.baseline_records is not None:
+        comparison = compare_tail_gate(
+            case.baseline_records, case.records, case.policy
+        )
+    ledger_audit = audit_measured({"tail_ratio_p99_p50": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "tail-ratio",
+        "tail_ratio_p99_p50": result.summary.tail_ratio,
+        **result.to_dict(),
+        "comparison": comparison.to_dict() if comparison else None,
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_gate_summary(result))
+        if comparison is not None:
+            print(
+                f"comparison: {comparison.classification.value} "
+                f"mean_delta_ms={comparison.mean_delta_ms:.4f}"
+            )
+        print(ledger_audit.summary("tail-ratio"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        if not as_json:
+            print(f"Report: {out}")
+    if result.verdict is TailVerdict.UNKNOWN:
+        return 2
+    if result.verdict is TailVerdict.FAIL:
+        return 1
+    if comparison is not None and (
+        comparison.classification is ComparisonClass.REGRESSION
+    ):
+        return 1
+    return 0
+
 
 def cmd_dream(args: list[str]) -> int:
     """Dream-state replay over sampled historical answers (arena#71).
@@ -6056,6 +6139,12 @@ def main() -> None:
         print("                                (exit 0 PASS, 1 FAIL,")
         print("                                 2 bad input; cold cases")
         print("                                 quarantined, never scored)")
+        print("       agenteval-bench tail-ratio --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 UNKNOWN or bad input;")
+        print("                                 P99/P50 tail decides,")
+        print("                                 mean never gates)")
         print("       agenteval-bench dream --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                [--strict-ledger]")
@@ -6220,6 +6309,8 @@ def main() -> None:
         sys.exit(cmd_scale_separation(rest))
     elif cmd == "cold-start":
         sys.exit(cmd_cold_start(rest))
+    elif cmd == "tail-ratio":
+        sys.exit(cmd_tail_ratio(rest))
     elif cmd == "dream":
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":

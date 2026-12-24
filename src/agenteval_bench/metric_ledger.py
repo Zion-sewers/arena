@@ -1621,6 +1621,33 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "tail_ratio_p99_p50": MetricSpec(
+            name="tail_ratio_p99_p50",
+            kind=MetricKind.HARD,
+            phenomenon="P99/P50 tail ratio over the full recorded "
+            "latency set in the tail-ratio gate (arena#107), "
+            "nearest-rank percentiles, no sampled tail",
+            assumptions=(
+                _a(
+                    "The ratio is recomputed from every recorded "
+                    "latency with exact Fraction comparison against "
+                    "the declared bound, and a reported mean without "
+                    "percentiles fails validation before this number "
+                    "is printed",
+                    "the ratio is quoted without the declared SLA "
+                    "bound, ratio bound, and sample size beside it",
+                ),
+                _a(
+                    "The gate reads the shape of what was recorded; "
+                    "latencies the harness never recorded and "
+                    "mislabeled slices are outside its reach, and "
+                    "below the declared minimum sample size the "
+                    "verdict is UNKNOWN, never a pass",
+                    "a passing ratio is quoted as proof the serving "
+                    "path has no tail",
+                ),
+            ),
+        ),
         "dispatch_top_ceiling_share": MetricSpec(
             name="dispatch_top_ceiling_share",
             kind=MetricKind.HARD,

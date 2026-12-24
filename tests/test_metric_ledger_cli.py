@@ -3038,6 +3038,45 @@ def test_cold_start_scans_quarantine_share(monkeypatch, capsys):
         ],
     )
 
+
+def test_tail_ratio_scans_tail_ratio(monkeypatch, capsys):
+    # arena#107: the P99/P50 tail ratio is a HARD ratio recomputed
+    # over the full recorded latency set; mean and percentiles are
+    # its declared components, printed beside it, never deciding.
+    code, out, _ = _run(
+        ["tail-ratio", "--case", _examples("tail-ratio-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "tail-ratio verdict: pass" in out
+    assert "Metric ledger (tail-ratio): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "tail-ratio",
+        [
+            (
+                r"^tail_ratio_p99_p50: \d+\.\d+",
+                "tail_ratio_p99_p50",
+                "tail_ratio_p99_p50 line",
+            ),
+            (
+                r"^n=\d+ mean_ms=",
+                None,
+                "mean and percentiles row (declared components)",
+            ),
+            (
+                r"^  SLICE slice=\S+ n=\d+ ",
+                None,
+                "per-slice row (declared component)",
+            ),
+            (
+                r"^reason: ",
+                None,
+                "verdict reason restating declared bounds (declared component)",
+            ),
+        ],
+    )
+
 def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
     # arena#76: the worst-view top-ceiling share is a HARD proportion
     # counted from cluster assignments; per-view distributions are
@@ -3610,6 +3649,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
     ("scale-separation", None): "test_scale_separation_scans_max_stratum_diff",
     ("cold-start", None): "test_cold_start_scans_quarantine_share",
+    ("tail-ratio", None): "test_tail_ratio_scans_tail_ratio",
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",

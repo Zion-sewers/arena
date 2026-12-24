@@ -1,0 +1,516 @@
+{
+  "policy": {
+    "sla_p99_ms": 200,
+    "max_tail_ratio": 3.0,
+    "min_samples": 100
+  },
+  "records": [
+    {
+      "case_id": "case-0",
+      "latency_ms": 90,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-1",
+      "latency_ms": 91,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-2",
+      "latency_ms": 92,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-3",
+      "latency_ms": 93,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-4",
+      "latency_ms": 94,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-5",
+      "latency_ms": 95,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-6",
+      "latency_ms": 96,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-7",
+      "latency_ms": 97,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-8",
+      "latency_ms": 98,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-9",
+      "latency_ms": 99,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-10",
+      "latency_ms": 100,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-11",
+      "latency_ms": 101,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-12",
+      "latency_ms": 102,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-13",
+      "latency_ms": 103,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-14",
+      "latency_ms": 104,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-15",
+      "latency_ms": 105,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-16",
+      "latency_ms": 106,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-17",
+      "latency_ms": 107,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-18",
+      "latency_ms": 108,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-19",
+      "latency_ms": 109,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-20",
+      "latency_ms": 110,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-21",
+      "latency_ms": 90,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-22",
+      "latency_ms": 91,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-23",
+      "latency_ms": 92,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-24",
+      "latency_ms": 93,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-25",
+      "latency_ms": 94,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-26",
+      "latency_ms": 95,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-27",
+      "latency_ms": 96,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-28",
+      "latency_ms": 97,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-29",
+      "latency_ms": 98,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-30",
+      "latency_ms": 99,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-31",
+      "latency_ms": 100,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-32",
+      "latency_ms": 101,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-33",
+      "latency_ms": 102,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-34",
+      "latency_ms": 103,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-35",
+      "latency_ms": 104,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-36",
+      "latency_ms": 105,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-37",
+      "latency_ms": 106,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-38",
+      "latency_ms": 107,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-39",
+      "latency_ms": 108,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-40",
+      "latency_ms": 109,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-41",
+      "latency_ms": 110,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-42",
+      "latency_ms": 90,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-43",
+      "latency_ms": 91,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-44",
+      "latency_ms": 92,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-45",
+      "latency_ms": 93,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-46",
+      "latency_ms": 94,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-47",
+      "latency_ms": 95,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-48",
+      "latency_ms": 96,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-49",
+      "latency_ms": 97,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-50",
+      "latency_ms": 98,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-51",
+      "latency_ms": 99,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-52",
+      "latency_ms": 100,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-53",
+      "latency_ms": 101,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-54",
+      "latency_ms": 102,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-55",
+      "latency_ms": 103,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-56",
+      "latency_ms": 104,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-57",
+      "latency_ms": 105,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-58",
+      "latency_ms": 106,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-59",
+      "latency_ms": 107,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-60",
+      "latency_ms": 108,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-61",
+      "latency_ms": 109,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-62",
+      "latency_ms": 110,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-63",
+      "latency_ms": 90,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-64",
+      "latency_ms": 91,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-65",
+      "latency_ms": 92,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-66",
+      "latency_ms": 93,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-67",
+      "latency_ms": 94,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-68",
+      "latency_ms": 95,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-69",
+      "latency_ms": 96,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-70",
+      "latency_ms": 97,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-71",
+      "latency_ms": 98,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-72",
+      "latency_ms": 99,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-73",
+      "latency_ms": 100,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-74",
+      "latency_ms": 101,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-75",
+      "latency_ms": 102,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-76",
+      "latency_ms": 103,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-77",
+      "latency_ms": 104,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-78",
+      "latency_ms": 105,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-79",
+      "latency_ms": 106,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-80",
+      "latency_ms": 107,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-81",
+      "latency_ms": 108,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-82",
+      "latency_ms": 109,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-83",
+      "latency_ms": 110,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-84",
+      "latency_ms": 90,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-85",
+      "latency_ms": 91,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-86",
+      "latency_ms": 92,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-87",
+      "latency_ms": 93,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-88",
+      "latency_ms": 94,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-89",
+      "latency_ms": 95,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-90",
+      "latency_ms": 96,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-91",
+      "latency_ms": 97,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-92",
+      "latency_ms": 98,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-93",
+      "latency_ms": 99,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-94",
+      "latency_ms": 100,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-95",
+      "latency_ms": 101,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-96",
+      "latency_ms": 102,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-97",
+      "latency_ms": 103,
+      "slice": "doc-ops"
+    },
+    {
+      "case_id": "case-98",
+      "latency_ms": 104,
+      "slice": "chat"
+    },
+    {
+      "case_id": "case-99",
+      "latency_ms": 105,
+      "slice": "doc-ops"
+    }
+  ],
+  "reported": {
+    "mean_ms": 99.6,
+    "p50_ms": 99,
+    "p95_ms": 109,
+    "p99_ms": 110,
+    "tail_ratio": 1.1111111111111112
+  }
+}
