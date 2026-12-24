@@ -192,25 +192,6 @@ from agenteval_bench.decision_hygiene import battery_from_json as decision_hygie
 from agenteval_bench.decision_hygiene import evaluate_battery as evaluate_decision_hygiene_battery
 from agenteval_bench.decision_hygiene import evaluate_case as evaluate_decision_hygiene_case
 from agenteval_bench.decision_hygiene import render_summary as render_decision_hygiene_summary
-from agenteval_bench.differential_gate import (
-    BaselineKind,
-    CaseOutcome,
-    DifferentialCase,
-    DifferentialGateError,
-    DifferentialReport,
-    DifferentialVerdict,
-    Outcome,
-    SuiteRun,
-    evaluate_differential,
-    require_pass,
-    verify_differential_report,
-)
-from agenteval_bench.differential_gate import (
-    case_from_json as differential_case_from_json,
-)
-from agenteval_bench.differential_gate import (
-    render_gate_summary as render_differential_gate_summary,
-)
 from agenteval_bench.decoding_stability import (
     ActionDecision,
     CascadeKindReport,
@@ -275,6 +256,25 @@ from agenteval_bench.depth_scaling import (
     require_depth_report,
     score_chain_response,
     verify_depth_report,
+)
+from agenteval_bench.differential_gate import (
+    BaselineKind,
+    CaseOutcome,
+    DifferentialCase,
+    DifferentialGateError,
+    DifferentialReport,
+    DifferentialVerdict,
+    Outcome,
+    SuiteRun,
+    evaluate_differential,
+    require_pass,
+    verify_differential_report,
+)
+from agenteval_bench.differential_gate import (
+    case_from_json as differential_case_from_json,
+)
+from agenteval_bench.differential_gate import (
+    render_gate_summary as render_differential_gate_summary,
 )
 from agenteval_bench.dispatch_simulation import (
     DispatchInputError,
@@ -1022,6 +1022,7 @@ __all__ = [
     "AxisScore",
     "Balance",
     "BaseRateCitation",
+    "BaselineKind",
     "BatteryCase",
     "BatteryPolicy",
     "BatteryReport",
@@ -1046,6 +1047,7 @@ __all__ = [
     "CascadeReport",
     "CaseAttribution",
     "CaseEvaluatorVerdict",
+    "CaseOutcome",
     "CaseReport",
     "CaseScore",
     "Category",
@@ -1132,6 +1134,10 @@ __all__ = [
     "DetectionReport",
     "DeterministicScorer",
     "Deviation",
+    "DifferentialCase",
+    "DifferentialGateError",
+    "DifferentialReport",
+    "DifferentialVerdict",
     "Dimension",
     "DimensionVerdict",
     "DispatchInputError",
@@ -1313,6 +1319,7 @@ __all__ = [
     "NoiseCase",
     "NotDiverseError",
     "Observation",
+    "Outcome",
     "OutputMetrics",
     "OverlapTier",
     "PCheckVerdict",
@@ -1410,14 +1417,6 @@ __all__ = [
     "SabotageType",
     "SampleSource",
     "SamplingCadence",
-    "BaselineKind",
-    "CaseOutcome",
-    "DifferentialCase",
-    "DifferentialGateError",
-    "DifferentialReport",
-    "DifferentialVerdict",
-    "Outcome",
-    "SuiteRun",
     "Scale",
     "ScaleGateResult",
     "ScalePolicy",
@@ -1477,6 +1476,7 @@ __all__ = [
     "StructurePolicy",
     "SubstitutionKind",
     "SuiteKind",
+    "SuiteRun",
     "SummarizationCase",
     "SymmetryCheck",
     "SymmetryKind",
@@ -1580,11 +1580,6 @@ __all__ = [
     "check_release_gate",
     "check_remediation",
     "check_retrieval",
-    "differential_case_from_json",
-    "evaluate_differential",
-    "render_differential_gate_summary",
-    "require_pass",
-    "verify_differential_report",
     "check_scale_release_gate",
     "check_scale_stability",
     "check_stability",
@@ -1636,6 +1631,7 @@ __all__ = [
     "depth_observations_from_json",
     "detection_cases_from_json",
     "detection_policy_from_json",
+    "differential_case_from_json",
     "distractor_case_from_json",
     "distractor_influence",
     "dream_case_from_json",
@@ -1650,6 +1646,7 @@ __all__ = [
     "evaluate_decision_hygiene_battery",
     "evaluate_decision_hygiene_case",
     "evaluate_detection",
+    "evaluate_differential",
     "evaluate_ladder",
     "evaluate_memory",
     "evaluate_model",
@@ -1722,6 +1719,7 @@ __all__ = [
     "render_contamination_summary",
     "render_decision_hygiene_summary",
     "render_dedup_gate_summary",
+    "render_differential_gate_summary",
     "render_distractor_summary",
     "render_error_gates_summary",
     "render_expansion_summary",
@@ -1744,6 +1742,7 @@ __all__ = [
     "require_high_stakes_decision",
     "require_ledger_ok",
     "require_no_regression",
+    "require_pass",
     "require_ranking",
     "require_sensor_may_gate",
     "require_triple_regime",
@@ -1789,6 +1788,7 @@ __all__ = [
     "verify_coherence_report",
     "verify_decoding_report",
     "verify_depth_report",
+    "verify_differential_report",
     "verify_partition_boundary_report",
     "verify_rerun",
     "verify_stability_report",
