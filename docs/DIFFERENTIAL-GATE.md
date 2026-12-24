@@ -45,10 +45,10 @@ Outcomes are recorded judgments supplied by the caller. The module
 computes and seals the differential decision; it does not execute
 the suite and does not certify that recorded outcomes were honestly
 produced, and baseline kind and suite digest are equally
-caller-asserted. Reports are tamper-evident, not forgery-proof:
-naive mutation, subclassing, or direct construction does not
-verify; recomputing the hash over a consistent mutation is
-equivalent to fabricating the inputs.
+caller-asserted. Reports are sealed in the minting process
+(HMAC under a module-private per-process key, mint token not an
+init field): mutation, subclassing, or direct construction does
+not verify. The seal does not travel across processes.
 
 Evidence: established (Software Engineering at Google, ch. 23,
 differential and culprit-finding practice).

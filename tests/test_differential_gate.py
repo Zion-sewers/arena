@@ -145,7 +145,8 @@ def test_subclassed_report_does_not_verify():
         pass
 
     report = evaluate_differential(case(BASE, {"F1"}))
-    forged = Forged(**report.__dict__)
+    fields = {k: v for k, v in report.__dict__.items() if k != "_seal"}
+    forged = Forged(**fields)
     with pytest.raises(DifferentialGateError):
         verify_differential_report(forged)
 
@@ -241,3 +242,28 @@ def test_render_truncation_is_marked():
     assert report.culprit_set_size == 30
     assert "+10 more" in render_gate_summary(report)
     assert len(report.to_dict()["new_failures"]) == 30
+
+
+def test_consistent_mutation_with_recomputed_hash_fails():
+    # Erasing the new failure everywhere and recomputing a plain
+    # sha256 over the mutated fields must not verify: the seal is
+    # an HMAC under a module-private key, and replace() does not
+    # carry the mint token.
+    blocked = evaluate_differential(case(BASE, BASE | {"F6"}))
+    forged = replace(
+        blocked,
+        verdict=DifferentialVerdict.PASS,
+        new_failures=(),
+        culprit_set_size=0,
+        candidate_failures=tuple(sorted(BASE)),
+        baseline_overlap=tuple(sorted(BASE)),
+        content_hash=hashlib.sha256(b"forged").hexdigest(),
+    )
+    with pytest.raises(DifferentialGateError):
+        require_pass(forged)
+    # In-place mutation of a genuine PASS into different content
+    # also breaks the seal.
+    genuine = evaluate_differential(case(BASE, {"F1"}))
+    object.__setattr__(genuine, "candidate_run_id", "other-run")
+    with pytest.raises(DifferentialGateError):
+        verify_differential_report(genuine)

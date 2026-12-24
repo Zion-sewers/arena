@@ -21,12 +21,14 @@ Honesty boundary: outcomes are recorded judgments supplied by the
 caller. This module computes and seals the differential decision;
 it does not execute the suite and does not certify that the
 recorded outcomes were honestly produced, and baseline kind and suite digest are equally
-caller-asserted. A report is tamper-evident, not forgery-proof:
-it carries a content hash and a module-private mint token, so
-naive mutation, subclassing, or direct construction does not
-verify; an in-process caller who recomputes the hash over a
-consistent mutation is equivalent to fabricating the inputs,
-which the honesty boundary already places with the caller.
+caller-asserted. A report is sealed in the minting process: its
+content hash is an HMAC under a module-private per-process key
+and its mint token is not an init field, so mutation (including
+dataclasses.replace and in-place writes), subclassing, or direct
+construction does not verify, and the hash cannot be recomputed
+by a caller. The seal does not travel across processes; the
+recorded hash identifies the report content, it is not a
+portable proof.
 
 Evidence: established (Software Engineering at Google, ch. 23,
 differential / culprit-finding practice; the decision rule and
@@ -36,7 +38,9 @@ sealing here are this module's own and are pinned by its tests).
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from enum import Enum
@@ -185,6 +189,7 @@ class DifferentialCase:
 
 
 _MINT: Final = object()
+_SEAL_KEY: Final = os.urandom(32)
 
 
 @dataclass(frozen=True)
@@ -205,7 +210,9 @@ class DifferentialReport:
     culprit_set_size: int
     reasons: tuple[str, ...]
     content_hash: str = ""
-    _seal: object = field(default=None, repr=False, compare=False)
+    _seal: object = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def to_dict(self) -> dict[str, object]:
         verify_differential_report(self)
@@ -247,7 +254,9 @@ def _content_hash(report: DifferentialReport) -> str:
         "reasons": list(report.reasons),
     }
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+    return hmac.new(
+        _SEAL_KEY, blob.encode("utf-8"), hashlib.sha256
+    ).hexdigest()
 
 
 def verify_differential_report(report: object) -> DifferentialReport:
@@ -291,7 +300,9 @@ def verify_differential_report(report: object) -> DifferentialReport:
             raise DifferentialGateError(
                 "UNKNOWN report must not name a culprit set"
             )
-        if report.content_hash != _content_hash(report):
+        if type(report.content_hash) is not str or not hmac.compare_digest(
+            report.content_hash, _content_hash(report)
+        ):
             raise DifferentialGateError("report content hash mismatch")
         return report
     if (
@@ -310,7 +321,9 @@ def verify_differential_report(report: object) -> DifferentialReport:
         raise DifferentialGateError("PASS report carries new failures")
     if report.verdict is DifferentialVerdict.BLOCK and not new:
         raise DifferentialGateError("BLOCK report carries no new failures")
-    if report.content_hash != _content_hash(report):
+    if type(report.content_hash) is not str or not hmac.compare_digest(
+            report.content_hash, _content_hash(report)
+        ):
         raise DifferentialGateError("report content hash mismatch")
     return report
 
@@ -396,8 +409,8 @@ def evaluate_differential(case: DifferentialCase) -> DifferentialReport:
         candidate_failures=tuple(sorted(cand_fail)),
         culprit_set_size=len(new),
         reasons=tuple(reasons),
-        _seal=_MINT,
     )
+    object.__setattr__(report, "_seal", _MINT)
     object.__setattr__(report, "content_hash", _content_hash(report))
     return verify_differential_report(report)
 
