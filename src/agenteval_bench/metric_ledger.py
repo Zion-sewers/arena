@@ -1621,6 +1621,36 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "capacity_saturation_evidence_share": MetricSpec(
+            name="capacity_saturation_evidence_share",
+            kind=MetricKind.HARD,
+            phenomenon="share of swept concurrency points past the "
+            "knee, carried as saturation evidence bounding the "
+            "capacity claim from above in the capacity gate "
+            "(arena#106)",
+            assumptions=(
+                _a(
+                    "The share is recomputed from the stored sweep "
+                    "and declared policy on load, and a stored "
+                    "claim that disagrees with its own sweep "
+                    "fails validation before this number is "
+                    "printed",
+                    "the share is quoted without the knee, the "
+                    "declared growth margin, and the P99 SLA "
+                    "beside it",
+                ),
+                _a(
+                    "The share describes sweep geometry, not "
+                    "system health: a coarse sweep or a margin "
+                    "declared near zero moves the knee and the "
+                    "share with it, and a zero share means "
+                    "saturation was not observed, not that the "
+                    "system cannot saturate",
+                    "a zero share is quoted as proof of unbounded "
+                    "capacity",
+                ),
+            ),
+        ),
         "dispatch_top_ceiling_share": MetricSpec(
             name="dispatch_top_ceiling_share",
             kind=MetricKind.HARD,

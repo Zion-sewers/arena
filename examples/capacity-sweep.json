@@ -1,0 +1,60 @@
+{
+  "status": "saturated",
+  "capacity_concurrency": 16,
+  "throughput_at_capacity": 110.0,
+  "lower_bound_concurrency": null,
+  "saturation_evidence": [
+    {
+      "concurrency": 32,
+      "throughput_per_s": 108.0,
+      "p99_ms": 900.0
+    },
+    {
+      "concurrency": 64,
+      "throughput_per_s": 95.0,
+      "p99_ms": 2400.0
+    }
+  ],
+  "policy": {
+    "p99_sla_ms": 500.0,
+    "growth_margin": 0.05,
+    "min_points": 3
+  },
+  "points": [
+    {
+      "concurrency": 1,
+      "throughput_per_s": 10.0,
+      "p99_ms": 100.0
+    },
+    {
+      "concurrency": 2,
+      "throughput_per_s": 19.0,
+      "p99_ms": 110.0
+    },
+    {
+      "concurrency": 4,
+      "throughput_per_s": 36.0,
+      "p99_ms": 130.0
+    },
+    {
+      "concurrency": 8,
+      "throughput_per_s": 66.0,
+      "p99_ms": 170.0
+    },
+    {
+      "concurrency": 16,
+      "throughput_per_s": 110.0,
+      "p99_ms": 260.0
+    },
+    {
+      "concurrency": 32,
+      "throughput_per_s": 108.0,
+      "p99_ms": 900.0
+    },
+    {
+      "concurrency": 64,
+      "throughput_per_s": 95.0,
+      "p99_ms": 2400.0
+    }
+  ]
+}

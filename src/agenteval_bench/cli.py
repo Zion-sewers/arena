@@ -3805,6 +3805,71 @@ def cmd_cold_start(args: list[str]) -> int:
     return 0 if run.headline_mean is not None else 1
 
 
+
+def cmd_capacity(args: list[str]) -> int:
+    """Capacity claim from a recorded saturation sweep (arena#106).
+
+    Reads a recorded sweep with its declared policy and stored
+    claim, recomputing the claim from the sweep on load. Exit 0
+    = PASS (a claim is issuable: saturated knee with saturation
+    evidence, or a saturation-not-observed lower bound), 1 =
+    FAIL (valid record, but no capacity number is issuable:
+    insufficient sweep or capacity below the swept range), 2 =
+    bad input, including a stored claim that disagrees with its
+    own sweep.
+    """
+    from agenteval_bench.capacity import (
+        CapacityError,
+        claim_from_json,
+        render_claim,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: capacity takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            claim = claim_from_json(f.read())
+    except (OSError, UnicodeDecodeError, CapacityError) as e:
+        print(f"Error: cannot run capacity case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"capacity_saturation_evidence_share": True})
+    share = len(claim.saturation_evidence) / len(claim.points) if claim.points else 0.0
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "capacity",
+        "issuable": claim.issuable,
+        "capacity_saturation_evidence_share": share,
+        **claim.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_claim(claim))
+        print(f"capacity_saturation_evidence_share: {share:.4f}")
+        print(ledger_audit.summary("capacity"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    return 0 if claim.issuable else 1
+
 def cmd_dream(args: list[str]) -> int:
     """Dream-state replay over sampled historical answers (arena#71).
 
@@ -6056,6 +6121,12 @@ def main() -> None:
         print("                                (exit 0 PASS, 1 FAIL,")
         print("                                 2 bad input; cold cases")
         print("                                 quarantined, never scored)")
+        print("       agenteval-bench capacity --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 bad input; knee from a")
+        print("                                 saturation sweep, never a")
+        print("                                 single-point throughput)")
         print("       agenteval-bench dream --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                [--strict-ledger]")
@@ -6220,6 +6291,8 @@ def main() -> None:
         sys.exit(cmd_scale_separation(rest))
     elif cmd == "cold-start":
         sys.exit(cmd_cold_start(rest))
+    elif cmd == "capacity":
+        sys.exit(cmd_capacity(rest))
     elif cmd == "dream":
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":

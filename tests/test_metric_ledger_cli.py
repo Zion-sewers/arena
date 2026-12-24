@@ -3038,6 +3038,35 @@ def test_cold_start_scans_quarantine_share(monkeypatch, capsys):
         ],
     )
 
+
+def test_capacity_scans_saturation_evidence_share(monkeypatch, capsys):
+    # arena#106: the saturation-evidence share is a HARD proportion
+    # recomputed from the stored sweep and policy; the knee line is
+    # its declared component, never a single-point throughput.
+    code, out, _ = _run(
+        ["capacity", "--case", _examples("capacity-sweep.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "Metric ledger (capacity): 1/1 metrics clean" in out
+    assert "capacity_saturation_evidence_share: 0.2857" in out
+    _assert_stdout_covered(
+        out,
+        "capacity",
+        [
+            (
+                r"^capacity_saturation_evidence_share: \d+\.\d+",
+                "capacity_saturation_evidence_share",
+                "capacity_saturation_evidence_share line",
+            ),
+            (
+                r"^capacity: concurrency \d+ at \d+/s",
+                None,
+                "knee claim with saturation evidence (declared component)",
+            ),
+        ],
+    )
+
 def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
     # arena#76: the worst-view top-ceiling share is a HARD proportion
     # counted from cluster assignments; per-view distributions are
@@ -3610,6 +3639,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
     ("scale-separation", None): "test_scale_separation_scans_max_stratum_diff",
     ("cold-start", None): "test_cold_start_scans_quarantine_share",
+    ("capacity", None): "test_capacity_scans_saturation_evidence_share",
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",

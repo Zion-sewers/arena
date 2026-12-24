@@ -195,3 +195,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.cold_start_demo
       - name: Cold-start CLI (recorded run, manifest recomputes, headline present)
         run: agenteval-bench cold-start --case examples/cold-start-case.json
+      - name: Capacity demo (knee reported with saturation evidence, single point refused, lower bound honest)
+        run: PYTHONPATH=src python -m agenteval_bench.capacity_demo
+      - name: Capacity CLI (recorded sweep, claim recomputes, knee issuable)
+        run: agenteval-bench capacity --case examples/capacity-sweep.json
