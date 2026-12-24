@@ -22,8 +22,12 @@ the mean.
   P95, P99 and the derived tail ratio P99/P50 alongside any mean.
   Percentiles are nearest-rank over the full recorded latency set:
   the P99 of n records is the observed value at rank
-  ceil(0.99 * n). No sampled tails, no interpolated latencies
-  nobody measured.
+  ceil(0.99 * n), and the P50 of an even-sized set is the lower
+  median. No sampled tails, no interpolated latencies nobody
+  measured. P95 is reported beside P99; the policy gates P99.
+  The maximum is reported too, and an optional declared
+  `sla_max_ms` gates it, since P99 alone leaves the top
+  1 percent unbounded by construction.
 - **Gate rule.** Bounds are declared per suite in `TailPolicy`
   (`sla_p99_ms`, `max_tail_ratio`, `min_samples`). A run fails if
   P99 exceeds the SLA bound OR the tail ratio exceeds the ratio
@@ -33,7 +37,10 @@ the mean.
   `tail-pathology` signal with the worst-slice breakdown: each
   slice (workload cell, case class) reports its own mean, P50,
   P99, ratio, and its share of the records above
-  `max_tail_ratio * P50`. A legitimate bimodal workload shows up
+  `max_tail_ratio * P50` and its excess-latency share above the
+  tighter of the ratio and SLA thresholds; worst-slice ranking
+  reads excess first, so a few catastrophic records outrank many
+  barely-over-threshold ones. A legitimate bimodal workload shows up
   as two named slices, not as a silent pass or an unexplained
   fail. Attribution never rescues the headline: a declared slow
   slice explains the tail, the blended gate still cannot pass.
@@ -47,12 +54,24 @@ the mean.
   mean with a breached tail is `REGRESSION`; the mean delta is
   reported and never outvotes the candidate verdict.
 - **Insufficient samples.** Below the declared `min_samples`
-  (default 100, floor 20) the verdict is UNKNOWN: percentiles are
-  still reported, the run cannot pass on a P99 the set cannot
-  support.
+  (default and floor 100: below that a nearest-rank P99 is the
+  maximum, not a percentile) the verdict is UNKNOWN when no
+  breach is observed: percentiles are still reported, the run
+  cannot pass on a P99 the set cannot support. A breach already
+  observed in the recorded set fails at any sample size;
+  insufficient samples block certifying a pass, they never
+  suppress a breach in hand. A declared `expected_samples`
+  binds completeness the same way, and declared
+  `declared_slices` in the policy bind attribution: records
+  carrying an undeclared slice are refused.
 
-Ratio and mean comparisons use exact Fraction arithmetic over the
-recorded values, so a ratio near the bound is decided exactly.
+Breach comparisons use exact Fraction arithmetic over the
+recorded values, so a ratio near the bound is decided exactly
+for the values as recorded. Comparison requires baseline and
+candidate to record the same case ids in the same slices;
+comparing different workloads is refused. Result types validate
+their invariants on construction, so a PASS carrying a breach
+cannot be constructed through the public seam.
 Every quantity is bounded at the boundary: latency in
 [1e-6, 1e12] ms, ratio bound in [1, 1e6], duplicate case ids
 refused, duplicate JSON keys, non-finite constants, oversized

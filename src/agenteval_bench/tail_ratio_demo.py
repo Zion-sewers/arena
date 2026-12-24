@@ -14,6 +14,7 @@ from agenteval_bench.tail_ratio import (
     ComparisonClass,
     LatencyRecord,
     TailPolicy,
+    TailSignal,
     TailVerdict,
     compare_tail_gate,
     evaluate_tail_gate,
@@ -24,14 +25,16 @@ POLICY = TailPolicy(sla_p99_ms=200.0, max_tail_ratio=3.0, min_samples=100)
 
 
 def system_a() -> tuple[LatencyRecord, ...]:
+    # 50 at 95ms and 50 at 105ms: mean exactly 100ms, tight shape.
     return tuple(
-        LatencyRecord(f"a-{i}", 90.0 + (i % 21), "chat") for i in range(100)
+        LatencyRecord(f"case-{i}", 95.0 if i < 50 else 105.0, "chat")
+        for i in range(100)
     )
 
 
 def system_b() -> tuple[LatencyRecord, ...]:
-    fast = [LatencyRecord(f"b-{i}", 57.89473684210526, "chat") for i in range(95)]
-    slow = [LatencyRecord(f"b-slow-{i}", 500.0, "chat") for i in range(5)]
+    fast = [LatencyRecord(f"case-{i}", 57.89473684210526, "chat") for i in range(95)]
+    slow = [LatencyRecord(f"case-{95 + i}", 500.0, "chat") for i in range(5)]
     return tuple(fast + slow)
 
 
@@ -51,7 +54,7 @@ def main() -> None:
     assert a.summary.mean_ms > b.summary.mean_ms, "mean gate would crown B"
     assert a.verdict is TailVerdict.PASS
     assert b.verdict is TailVerdict.FAIL
-    assert "tail-pathology" in b.signals
+    assert TailSignal.TAIL_PATHOLOGY in b.signals
 
     comparison = compare_tail_gate(system_a(), system_b(), POLICY)
     print(

@@ -3814,6 +3814,7 @@ def cmd_tail_ratio(args: list[str]) -> int:
     the percentiles; it never decides.
     """
     from agenteval_bench.tail_ratio import (
+        MAX_INPUT_CHARS,
         ComparisonClass,
         TailRatioError,
         TailVerdict,
@@ -3835,7 +3836,9 @@ def cmd_tail_ratio(args: list[str]) -> int:
         return 2
     try:
         with open(case_path, encoding="utf-8") as f:
-            case = case_from_json(f.read())
+            # Bounded read: the size cap must apply before the
+            # file is in memory, not after.
+            case = case_from_json(f.read(MAX_INPUT_CHARS + 1))
     except (OSError, UnicodeDecodeError, TailRatioError) as e:
         print(f"Error: cannot run tail-ratio case: {e}", file=sys.stderr)
         return 2
@@ -3852,6 +3855,7 @@ def cmd_tail_ratio(args: list[str]) -> int:
         "tail_ratio_p99_p50": result.summary.tail_ratio,
         **result.to_dict(),
         "comparison": comparison.to_dict() if comparison else None,
+        "reported_validated": case.reported is not None,
         "metric_ledger": {
             "all_ok": ledger_audit.all_ok,
             "metrics": sorted(f.metric for f in ledger_audit.findings),
@@ -3863,9 +3867,15 @@ def cmd_tail_ratio(args: list[str]) -> int:
     else:
         print(render_gate_summary(result))
         if comparison is not None:
+            base = comparison.baseline.summary
+            cand = comparison.candidate.summary
             print(
                 f"comparison: {comparison.classification.value} "
-                f"mean_delta_ms={comparison.mean_delta_ms:.4f}"
+                f"mean_delta_ms={comparison.mean_delta_ms:.4f} "
+                f"baseline_p99_ms={base.p99_ms:.4f} "
+                f"candidate_p99_ms={cand.p99_ms:.4f} "
+                f"baseline_tail_ratio={base.tail_ratio:.4f} "
+                f"candidate_tail_ratio={cand.tail_ratio:.4f}"
             )
         print(ledger_audit.summary("tail-ratio"))
     if out:
@@ -3873,7 +3883,10 @@ def cmd_tail_ratio(args: list[str]) -> int:
             with open(out, "w", encoding="utf-8") as f:
                 f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
         except OSError as e:
+            # A failed report write never masks an established FAIL.
             print(f"Error: cannot write report: {e}", file=sys.stderr)
+            if result.verdict is TailVerdict.FAIL:
+                return 1
             return 2
         if not as_json:
             print(f"Report: {out}")

@@ -12,8 +12,10 @@ from agenteval_bench.tail_ratio import (
     LatencyRecord,
     ReportedLatency,
     TailBreach,
+    TailGateResult,
     TailPolicy,
     TailRatioError,
+    TailSignal,
     TailVerdict,
     case_from_json,
     compare_tail_gate,
@@ -33,12 +35,12 @@ def _records(values, slice_name="chat", prefix="case"):
 
 
 def _system_a():
-    return _records([90 + (i % 21) for i in range(100)], prefix="a")
+    return _records([95.0] * 50 + [105.0] * 50, prefix="case")
 
 
 def _system_b():
     fast = [57.89473684210526] * 95
-    return _records(fast + [500.0] * 5, prefix="b")
+    return _records(fast + [500.0] * 5, prefix="case")
 
 
 class TestChapterPair:
@@ -50,7 +52,7 @@ class TestChapterPair:
         assert b.verdict is TailVerdict.FAIL
         assert TailBreach.SLA_P99 in b.breaches
         assert TailBreach.TAIL_RATIO in b.breaches
-        assert "tail-pathology" in b.signals
+        assert TailSignal.TAIL_PATHOLOGY in b.signals
         assert b.summary.p99_ms == 500.0
 
     def test_improved_mean_with_breached_tail_is_regression(self):
@@ -64,7 +66,7 @@ class TestChapterPair:
         result = evaluate_tail_gate(_system_b(), policy)
         assert result.verdict is TailVerdict.FAIL
         assert result.breaches == (TailBreach.TAIL_RATIO,)
-        assert result.signals == ("tail-pathology",)
+        assert result.signals == (TailSignal.TAIL_PATHOLOGY,)
 
     def test_sla_breach_without_ratio_breach(self):
         records = _records([300.0] * 100)
@@ -114,7 +116,7 @@ class TestPercentiles:
     def test_insufficient_samples_unknown_never_pass(self):
         result = evaluate_tail_gate(_records([100.0] * 50), POLICY)
         assert result.verdict is TailVerdict.UNKNOWN
-        assert result.signals == ("insufficient-samples",)
+        assert TailSignal.INSUFFICIENT_SAMPLES in result.signals
         assert not result.passed
 
     def test_min_samples_floor_refused(self):
@@ -311,3 +313,126 @@ class TestCli:
         )
         assert code == 2
         assert "verdict: unknown" in out
+
+
+class TestRound1Findings:
+    def test_surrogate_label_refused(self):
+        with pytest.raises(TailRatioError):
+            LatencyRecord("c", 100.0, "chat\ud800")
+        doc = _case_doc()
+        text = json.dumps(doc).replace('"chat"', '"chat\\ud800"', 1)
+        with pytest.raises(TailRatioError):
+            case_from_json(text)
+
+    def test_whitespace_and_equals_labels_refused(self):
+        for bad in ("batch export", "x=1", " chat", "chat "):
+            with pytest.raises(TailRatioError):
+                LatencyRecord("c", 100.0, bad)
+
+    def test_breach_below_min_samples_still_fails(self):
+        result = evaluate_tail_gate(_records([500.0] * 99), POLICY)
+        assert result.verdict is TailVerdict.FAIL
+        assert TailBreach.SLA_P99 in result.breaches
+        assert TailSignal.INSUFFICIENT_SAMPLES in result.signals
+
+    def test_improved_mean_breached_tail_below_min_is_regression(self):
+        baseline = _records([100.0] * 99, prefix="case")
+        candidate = _records([50.0] * 94 + [500.0] * 5, prefix="case")
+        comparison = compare_tail_gate(baseline, candidate, POLICY)
+        assert comparison.classification is ComparisonClass.REGRESSION
+
+    def test_huge_int_api_refusal_is_typed(self):
+        with pytest.raises(TailRatioError):
+            LatencyRecord("c", 10**10000, "chat")
+        with pytest.raises(TailRatioError):
+            TailPolicy(200.0, 3.0, min_samples=10**10000)
+
+    def test_mutated_record_revalidated(self):
+        record = LatencyRecord("c", 100.0, "chat")
+        object.__setattr__(record, "latency_ms", float("inf"))
+        with pytest.raises(TailRatioError):
+            evaluate_tail_gate((record,) * 100, POLICY)
+        record2 = LatencyRecord("c", 100.0, "chat")
+        object.__setattr__(record2, "latency_ms", True)
+        with pytest.raises(TailRatioError):
+            summarize_latencies((record2,))
+
+    def test_worst_slice_by_excess_not_count(self):
+        fast = _records([100.0] * 900, slice_name="fast", prefix="f")
+        mild = _records([301.0] * 60, slice_name="many-mild", prefix="m")
+        catastrophic = _records(
+            [1e9] * 40, slice_name="few-catastrophic", prefix="x"
+        )
+        policy = TailPolicy(sla_p99_ms=10000.0, max_tail_ratio=3.0)
+        result = evaluate_tail_gate(fast + mild + catastrophic, policy)
+        assert result.worst_slice == "few-catastrophic"
+
+    def test_sla_only_breach_names_worst_slice(self):
+        result = evaluate_tail_gate(_records([300.0] * 100), POLICY)
+        assert result.breaches == (TailBreach.SLA_P99,)
+        assert result.worst_slice == "chat"
+
+    def test_illegal_result_state_not_constructible(self):
+        result = evaluate_tail_gate(_system_b(), POLICY)
+        with pytest.raises(TailRatioError):
+            TailGateResult(
+                verdict=TailVerdict.PASS,
+                summary=result.summary,
+                policy=result.policy,
+                breaches=result.breaches,
+                signals=result.signals,
+                slices=result.slices,
+                worst_slice=result.worst_slice,
+                reason="forged pass",
+            )
+
+    def test_both_fail_tail_worsening_is_regression(self):
+        baseline = _records([100.0] * 95 + [500.0] * 5, prefix="case")
+        candidate = _records([100.0] * 95 + [15000.0] * 5, prefix="case")
+        comparison = compare_tail_gate(baseline, candidate, POLICY)
+        assert comparison.classification is ComparisonClass.REGRESSION
+
+    def test_both_pass_tail_worsening_not_improvement(self):
+        baseline = _records([100.0] * 100, prefix="case")
+        candidate = _records([90.0] * 98 + [199.0, 199.0], prefix="case")
+        comparison = compare_tail_gate(baseline, candidate, POLICY)
+        assert comparison.candidate.verdict is TailVerdict.PASS
+        assert comparison.classification is not ComparisonClass.IMPROVEMENT
+
+    def test_mismatched_workloads_refused(self):
+        baseline = _records([100.0] * 100, prefix="a")
+        candidate = _records([100.0] * 100, prefix="b")
+        with pytest.raises(TailRatioError, match="same case"):
+            compare_tail_gate(baseline, candidate, POLICY)
+
+    def test_declared_slices_and_expected_samples(self):
+        policy = TailPolicy(
+            sla_p99_ms=200.0, max_tail_ratio=3.0,
+            expected_samples=100, declared_slices=("chat",),
+        )
+        with pytest.raises(TailRatioError, match="undeclared"):
+            evaluate_tail_gate(
+                _records([100.0] * 100, slice_name="surprise"), policy
+            )
+        short = evaluate_tail_gate(_records([100.0] * 100)[:100], policy)
+        assert short.verdict is TailVerdict.PASS
+        incomplete_policy = TailPolicy(
+            sla_p99_ms=200.0, max_tail_ratio=3.0, expected_samples=200
+        )
+        incomplete = evaluate_tail_gate(_records([100.0] * 100), incomplete_policy)
+        assert incomplete.verdict is TailVerdict.UNKNOWN
+        assert TailSignal.INCOMPLETE_RECORDS in incomplete.signals
+
+    def test_min_samples_floor_is_100(self):
+        with pytest.raises(TailRatioError):
+            TailPolicy(sla_p99_ms=200.0, max_tail_ratio=3.0, min_samples=50)
+
+    def test_sla_max_gates_top_percent(self):
+        records = _records([100.0] * 99 + [1e9])
+        assert evaluate_tail_gate(records, POLICY).verdict is TailVerdict.PASS
+        policy = TailPolicy(
+            sla_p99_ms=200.0, max_tail_ratio=3.0, sla_max_ms=1000.0
+        )
+        result = evaluate_tail_gate(records, policy)
+        assert result.verdict is TailVerdict.FAIL
+        assert TailBreach.MAX_LATENCY in result.breaches
