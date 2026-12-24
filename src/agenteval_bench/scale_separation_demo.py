@@ -16,6 +16,7 @@ from agenteval_bench.scale_separation import (
     TraceRecord,
     check_release_gate,
     positional_end_to_end_score,
+    rejudge_trace,
     render_gate_summary,
     reorder_trace,
 )
@@ -28,6 +29,7 @@ POLICY = ScalePolicy(
 TRACE = TraceRecord(
     trace_id="demo-trace",
     outcome_score=0.9,
+    judgment_id="judge-run-1",
     steps=(
         StepRecord("read_orders", "gather", 0.95,
                    output="orders loaded\n  42 rows"),
@@ -52,8 +54,9 @@ def main() -> None:
 
     canonical_global = positional_end_to_end_score(TRACE, expected)
     swapped_global = positional_end_to_end_score(swapped, expected)
-    print(f"positional end-to-end: {canonical_global:.1f} -> "
-          f"{swapped_global:.1f} on a benign reorder")
+    print(f"positional end-to-end (first-divergence worst case): "
+          f"{canonical_global:.1f} -> {swapped_global:.1f} "
+          "on a benign reorder")
     assert canonical_global - swapped_global >= 0.7
 
     reflowed = TraceRecord(
@@ -68,8 +71,19 @@ def main() -> None:
             for st in TRACE.steps
         ),
     )
+    def rejudged(deformed: TraceRecord, judgment_id: str) -> TraceRecord:
+        return rejudge_trace(
+            deformed, judgment_id,
+            {st.step_id: st.score for st in deformed.steps},
+            deformed.outcome_score,
+        )
+
     result = check_release_gate(
-        TRACE, POLICY, deformed_traces=(swapped, reflowed),
+        TRACE, POLICY,
+        deformed_traces=(
+            rejudged(swapped, "judge-run-2"),
+            rejudged(reflowed, "judge-run-3"),
+        ),
         expected_order=expected,
     )
     print(render_gate_summary(result))
@@ -84,7 +98,8 @@ def main() -> None:
     ]
     steps.append(StepRecord("small_0", "small", 0.1, output="small"))
     collapsed = TraceRecord(
-        trace_id="demo-collapsed", outcome_score=0.95, steps=tuple(steps)
+        trace_id="demo-collapsed", outcome_score=0.95,
+        judgment_id="judge-run-1", steps=tuple(steps),
     )
     collapsed_order = [st.step_id for st in collapsed.steps]
     collapsed_order[0], collapsed_order[1] = (
@@ -104,8 +119,10 @@ def main() -> None:
     result = check_release_gate(
         collapsed, POLICY,
         deformed_traces=(
-            reorder_trace(collapsed, collapsed_order),
-            collapsed_reflowed,
+            rejudged(
+                reorder_trace(collapsed, collapsed_order), "judge-run-2"
+            ),
+            rejudged(collapsed_reflowed, "judge-run-3"),
         ),
     )
     print(render_gate_summary(result))
@@ -113,9 +130,10 @@ def main() -> None:
 
     # A judge that collapses when the same trace is re-presented
     # fails on measured movement, not on the recorded strata.
-    rejudged = TraceRecord(
+    collapsed_judgment = TraceRecord(
         trace_id=TRACE.trace_id,
         outcome_score=0.2,
+        judgment_id="judge-run-2",
         steps=tuple(
             StepRecord(
                 st.step_id, st.subtask_id, 0.2,
@@ -125,7 +143,10 @@ def main() -> None:
         ),
     )
     result = check_release_gate(
-        TRACE, POLICY, deformed_traces=(rejudged, reflowed)
+        TRACE, POLICY,
+        deformed_traces=(
+            collapsed_judgment, rejudged(reflowed, "judge-run-3")
+        ),
     )
     print(render_gate_summary(result))
     assert result.verdict is ScaleVerdict.FAIL, result.reasons
@@ -136,7 +157,8 @@ def main() -> None:
     assert result.verdict is ScaleVerdict.UNKNOWN, result.reasons
     result = check_release_gate(TRACE, POLICY, deformed_traces=(TRACE,))
     assert result.verdict is ScaleVerdict.UNKNOWN, result.reasons
-    print("scale-separation demo: global swings 1.0, strata diff 0.0, "
+    print("scale-separation demo: positional worst case swings 1.0, "
+          "strata diff 0.0, "
           "collapsed subtask FAIL, re-judged collapse FAIL, "
           "unmeasured stability UNKNOWN")
 

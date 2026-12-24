@@ -3,7 +3,11 @@
 A single end-to-end score can pass every invariance check and
 still swing wildly under a benign trace deformation: swap two
 independent reads and a presentation-sensitive judge moves the
-number while capability is unchanged. The failure signal lives at
+number while capability is unchanged. The positional baseline
+shipped here is a first-divergence, prefix-credit grader, the
+worst-case end of that family; per-position and edit-distance
+graders move less. It is labelled context only wherever it
+appears. The failure signal lives at
 finer scales and is destroyed by premature global aggregation
 (arena#101, adapted from Bronstein et al., Geometric Deep
 Learning, sec. 3.4: scale separation and stability under small
@@ -63,7 +67,14 @@ the gate. Anything that changes the trace itself is refused, at
 case load and at gate time, so a different result cannot be
 laundered into the battery. The recorded case format declares
 deformations as an `order` permutation, an `outputs` replacement
-map, or both, with optional re-judged scores.
+map, or both, and every entry must carry a `judgment_id` distinct
+from the original judgment, a complete re-judged `scores` map,
+and a re-judged `outcome_score`. Omitted scores are refused:
+absence is not a measurement. A trace whose steps are fully
+dependency-chained cannot exercise the reorder class, and a trace
+with one subtask, or only singleton subtasks, does not exercise
+coarsening; both verdicts are UNKNOWN, honestly, until the trace
+shape supports the measurement.
 
 ## Honest limits
 

@@ -30,6 +30,7 @@ from agenteval_bench.scale_separation import (
     check_release_gate,
     check_stability,
     positional_end_to_end_score,
+    rejudge_trace,
     reorder_trace,
     stratified_report,
     verify_stratified_report,
@@ -45,6 +46,7 @@ def _trace(outcome: float = 0.9) -> TraceRecord:
     return TraceRecord(
         trace_id="trace-1",
         outcome_score=outcome,
+        judgment_id="judge-run-1",
         steps=(
             StepRecord("read_orders", "gather", 0.95,
                        output="orders loaded\n  42 rows"),
@@ -84,9 +86,23 @@ def _reflowed(trace: TraceRecord) -> TraceRecord:
     )
 
 
+def _rejudged(trace: TraceRecord, judgment_id: str) -> TraceRecord:
+    return rejudge_trace(
+        trace,
+        judgment_id,
+        {st.step_id: st.score for st in trace.steps},
+        trace.outcome_score,
+    )
+
+
 def _battery(trace: TraceRecord) -> tuple[TraceRecord, ...]:
-    # Both deformation classes, as the gate requires.
-    return (_swapped(trace), _reflowed(trace))
+    # Both deformation classes under recorded re-judgments, as
+    # the gate requires. Scores are explicit and complete; the
+    # judgment identity differs from the original.
+    return (
+        _rejudged(_swapped(trace), "judge-run-2"),
+        _rejudged(_reflowed(trace), "judge-run-3"),
+    )
 
 
 class TestScaleSeparation:
@@ -214,6 +230,7 @@ class TestGateContract:
         collapsed = TraceRecord(
             trace_id=trace.trace_id,
             outcome_score=0.2,
+            judgment_id="judge-run-2",
             steps=tuple(
                 StepRecord(
                     st.step_id, st.subtask_id, 0.2,
@@ -224,10 +241,63 @@ class TestGateContract:
         )
         result = check_release_gate(
             trace, POLICY,
-            deformed_traces=(collapsed, _reflowed(trace)),
+            deformed_traces=(
+                collapsed, _rejudged(_reflowed(trace), "judge-run-3")
+            ),
         )
         assert result.verdict is ScaleVerdict.FAIL
         assert any("beyond the declared bound" in r for r in result.reasons)
+
+    def test_copied_scores_measure_nothing(self) -> None:
+        # Both classes present, but the deformed traces carry the
+        # original judgment identity: copied, not re-judged.
+        trace = _trace()
+        result = check_release_gate(
+            trace, POLICY,
+            deformed_traces=(_swapped(trace), _reflowed(trace)),
+        )
+        assert result.verdict is ScaleVerdict.UNKNOWN
+        assert "re-judgment" in result.reasons[0]
+
+    def test_single_member_collapse_under_deformation_fails(self) -> None:
+        steps = [
+            StepRecord(f"s{i}_0", f"sub{i}", 1.0, output=f"out {i}")
+            for i in range(5)
+        ] + [
+            StepRecord(f"s{i}_1", f"sub{i}", 1.0, output=f"out {i}b")
+            for i in range(5)
+        ]
+        trace = TraceRecord(
+            trace_id="trace-member", outcome_score=1.0,
+            judgment_id="judge-run-1", steps=tuple(steps),
+        )
+        scores = {st.step_id: st.score for st in trace.steps}
+        scores["s0_0"] = 0.0
+        collapsed = rejudge_trace(
+            _swapped(trace), "judge-run-2", scores, 1.0
+        )
+        result = check_release_gate(
+            trace, POLICY,
+            deformed_traces=(
+                collapsed, _rejudged(_reflowed(trace), "judge-run-3")
+            ),
+        )
+        assert result.verdict is ScaleVerdict.FAIL
+
+    def test_degenerate_coarsening_is_unknown(self) -> None:
+        steps = tuple(
+            StepRecord(f"s{i}", "only", 0.95, output=f"out {i}")
+            for i in range(4)
+        )
+        trace = TraceRecord(
+            trace_id="trace-degenerate", outcome_score=0.95,
+            judgment_id="judge-run-1", steps=steps,
+        )
+        result = check_release_gate(
+            trace, POLICY, deformed_traces=_battery(trace)
+        )
+        assert result.verdict is ScaleVerdict.UNKNOWN
+        assert "coarsening is the identity" in result.reasons[0]
 
     def test_worst_subtask_dilution_fails(self) -> None:
         # Nine healthy subtasks and one dead one: the subtask mean
@@ -436,6 +506,7 @@ class TestJsonBoundary:
             "trace": {
                 "trace_id": trace.trace_id,
                 "outcome_score": trace.outcome_score,
+                "judgment_id": trace.judgment_id,
                 "steps": [
                     {
                         "step_id": s.step_id,
@@ -454,8 +525,14 @@ class TestJsonBoundary:
             },
             "deformations": [
                 {"order": ["read_inventory", "read_orders", "join_tables",
-                           "rank_items", "draft_summary", "check_totals"]},
-                {"outputs": {"read_orders": "orders loaded 42 rows"}},
+                           "rank_items", "draft_summary", "check_totals"],
+                 "judgment_id": "judge-run-2",
+                 "scores": {st.step_id: st.score for st in trace.steps},
+                 "outcome_score": trace.outcome_score},
+                {"outputs": {"read_orders": "orders loaded 42 rows"},
+                 "judgment_id": "judge-run-3",
+                 "scores": {st.step_id: st.score for st in trace.steps},
+                 "outcome_score": trace.outcome_score},
             ],
             "expected_order": [s.step_id for s in trace.steps],
         }
@@ -488,7 +565,7 @@ class TestJsonBoundary:
 
     def test_rejudged_scores_in_json_deformation(self) -> None:
         case = self._case()
-        case["deformations"][0]["scores"] = {"rank_items": 0.1}
+        case["deformations"][0]["scores"]["rank_items"] = 0.1
         case["deformations"][0]["outcome_score"] = 0.3
         result = case_from_json(json.dumps(case)).run()
         assert result.verdict is ScaleVerdict.FAIL
@@ -497,14 +574,32 @@ class TestJsonBoundary:
 
     def test_scores_without_deformation_refused_at_load(self) -> None:
         case = self._case()
-        case["deformations"] = [{"scores": {"rank_items": 0.1}}]
+        entry = dict(case["deformations"][0])
+        entry.pop("order")
+        case["deformations"] = [entry]
         with pytest.raises(ScaleSeparationError, match="deform nothing"):
+            case_from_json(json.dumps(case))
+
+    def test_omitted_rejudged_scores_refused_at_load(self) -> None:
+        case = self._case()
+        del case["deformations"][0]["scores"]
+        with pytest.raises(ScaleSeparationError, match="missing"):
+            case_from_json(json.dumps(case))
+        case = self._case()
+        del case["deformations"][0]["scores"]["rank_items"]
+        with pytest.raises(ScaleSeparationError, match="every step"):
+            case_from_json(json.dumps(case))
+
+    def test_huge_json_score_refused_not_overflow(self) -> None:
+        case = self._case()
+        case["trace"]["steps"][0]["score"] = 10**400
+        with pytest.raises(ScaleSeparationError):
             case_from_json(json.dumps(case))
 
     def test_non_benign_deformation_refused_at_load(self) -> None:
         case = self._case()
-        case["deformations"] = [
-            {"outputs": {"read_orders": "orders loaded 99 rows"}}
-        ]
+        entry = dict(case["deformations"][1])
+        entry["outputs"] = {"read_orders": "orders loaded 99 rows"}
+        case["deformations"] = [entry]
         with pytest.raises(ScaleSeparationError, match="beyond"):
             case_from_json(json.dumps(case))

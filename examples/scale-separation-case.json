@@ -8,12 +8,32 @@
     "rank_items",
     "draft_summary",
     "check_totals"
-   ]
+   ],
+   "judgment_id": "judge-run-2",
+   "scores": {
+    "read_orders": 0.95,
+    "read_inventory": 0.9,
+    "join_tables": 0.92,
+    "rank_items": 0.88,
+    "draft_summary": 0.91,
+    "check_totals": 0.93
+   },
+   "outcome_score": 0.9
   },
   {
    "outputs": {
     "read_orders": "orders loaded 42 rows"
-   }
+   },
+   "judgment_id": "judge-run-3",
+   "scores": {
+    "read_orders": 0.95,
+    "read_inventory": 0.9,
+    "join_tables": 0.92,
+    "rank_items": 0.88,
+    "draft_summary": 0.91,
+    "check_totals": 0.93
+   },
+   "outcome_score": 0.9
   }
  ],
  "expected_order": [
@@ -81,6 +101,7 @@
     "subtask_id": "report"
    }
   ],
-  "trace_id": "recorded-trace-1"
+  "trace_id": "recorded-trace-1",
+  "judgment_id": "judge-run-1"
  }
 }

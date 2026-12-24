@@ -3695,7 +3695,7 @@ def cmd_scale_separation(args: list[str]) -> int:
     try:
         with open(case_path, encoding="utf-8") as f:
             result = case_from_json(f.read()).run()
-    except (OSError, ScaleSeparationError) as e:
+    except (OSError, UnicodeDecodeError, ScaleSeparationError) as e:
         print(f"Error: cannot run scale-separation case: {e}", file=sys.stderr)
         return 2
     ledger_audit = audit_measured(

@@ -1573,20 +1573,21 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
             assumptions=(
                 _a(
                     "The diff is computed only over deformations "
-                    "verified benign (same steps, scores, "
-                    "dependencies, and outcome; order and output "
-                    "whitespace may differ), so a small diff is "
+                    "verified benign (same steps and dependencies, "
+                    "outputs equal up to whitespace) carrying a "
+                    "recorded re-judgment under a new judgment "
+                    "identity, so a small diff is measured "
                     "stability under presentation change, not "
                     "evidence the underlying scores are right",
                     "the diff is quoted as an accuracy or quality "
                     "guarantee",
                 ),
                 _a(
-                    "Strata aggregate in canonical step-id order, "
-                    "so a diff of exactly 0.0 is the constructed "
-                    "invariance of the aggregation, and the gate "
-                    "still requires every stratum at or above its "
-                    "declared floor",
+                    "The diff covers stratum means, worst "
+                    "members, and the largest single-step "
+                    "movement, and the gate still requires every "
+                    "stratum, deformed strata included, at or "
+                    "above its declared floor",
                     "a zero diff is quoted without the stratum "
                     "scores and floors beside it",
                 ),
