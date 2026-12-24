@@ -3540,6 +3540,45 @@ def test_metric_claim_alignment_scans_violation_rate(monkeypatch, capsys):
     )
 
 
+def test_workload_realism_scans_violation_rate(monkeypatch, capsys):
+    # arena#105: the violation rate is a HARD proportion over gate
+    # checks; per-cell and aggregate rows are its declared
+    # components. The shipped example is an honest full-matrix
+    # selection claim, so the command exits 0.
+    code, out, _ = _run(
+        [
+            "workload-realism",
+            "--case",
+            _examples("workload-realism-case.json"),
+        ],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "workload-realism verdict: pass" in out
+    assert "Metric ledger (workload-realism): 1/1 metrics clean" in out
+    _assert_stdout_covered(
+        out,
+        "workload-realism",
+        [
+            (
+                r"^workload_realism_violation_rate: \d+\.\d+",
+                "workload_realism_violation_rate",
+                "workload_realism_violation_rate line",
+            ),
+            (
+                r"^  CELL system=\S+ cell=\S+ value=",
+                None,
+                "per-cell result row (declared component)",
+            ),
+            (
+                r"^  AGGREGATE system=\S+ value=",
+                None,
+                "weighted aggregate row (declared component)",
+            ),
+        ],
+    )
+
+
 def test_metric_claim_alignment_json_out_stdout_is_pure_json(
     monkeypatch, capsys, tmp_path
 ):
@@ -3622,6 +3661,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("expansion-attribution", None): "test_expansion_attribution_scans_min_precision",
     ("distractor-robustness", None): "test_distractor_robustness_scans_influence_gap",
     ("metric-claim-alignment", None): "test_metric_claim_alignment_scans_violation_rate",
+    ("workload-realism", None): "test_workload_realism_scans_violation_rate",
     ("trace-coherence", None): "test_trace_coherence_scans_coherence_metrics",
     ("cost", None): "test_cost_scans_expected_calls",
     ("snapshot", "publish"): "test_snapshot_publish_scans_baseline_line",

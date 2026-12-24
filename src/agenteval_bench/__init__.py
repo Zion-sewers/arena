@@ -971,6 +971,55 @@ from agenteval_bench.validity import (
     validate_matcher_labels,
     validate_proxy,
 )
+from agenteval_bench.workload_realism import (
+    BenchmarkRun as WorkloadBenchmarkRun,
+)
+from agenteval_bench.workload_realism import (
+    CellResult as WorkloadCellResult,
+)
+from agenteval_bench.workload_realism import Claim as WorkloadClaim
+from agenteval_bench.workload_realism import (
+    ClaimKind as WorkloadClaimKind,
+)
+from agenteval_bench.workload_realism import (
+    ClaimStatus as WorkloadClaimStatus,
+)
+from agenteval_bench.workload_realism import (
+    Finding as WorkloadFinding,
+)
+from agenteval_bench.workload_realism import (
+    FindingKind as WorkloadFindingKind,
+)
+from agenteval_bench.workload_realism import (
+    MetricKind as WorkloadMetricKind,
+)
+from agenteval_bench.workload_realism import Report as WorkloadReport
+from agenteval_bench.workload_realism import (
+    SystemAggregate as WorkloadSystemAggregate,
+)
+from agenteval_bench.workload_realism import (
+    Verdict as WorkloadVerdict,
+)
+from agenteval_bench.workload_realism import (
+    WorkloadCell,
+    WorkloadError,
+    WorkloadProfile,
+)
+from agenteval_bench.workload_realism import (
+    audit_claim as audit_workload_claim,
+)
+from agenteval_bench.workload_realism import (
+    case_from_json as workload_case_from_json,
+)
+from agenteval_bench.workload_realism import (
+    render_summary as render_workload_summary,
+)
+from agenteval_bench.workload_realism import (
+    reweight_run as reweight_workload_run,
+)
+from agenteval_bench.workload_realism import (
+    weighted_aggregate as workload_weighted_aggregate,
+)
 
 __all__ = [
     "ADVERSARIAL_MARKER",
@@ -1517,6 +1566,20 @@ __all__ = [
     "Verdict",
     "VerificationStatus",
     "ViewReport",
+    "WorkloadBenchmarkRun",
+    "WorkloadCell",
+    "WorkloadCellResult",
+    "WorkloadClaim",
+    "WorkloadClaimKind",
+    "WorkloadClaimStatus",
+    "WorkloadError",
+    "WorkloadFinding",
+    "WorkloadFindingKind",
+    "WorkloadMetricKind",
+    "WorkloadProfile",
+    "WorkloadReport",
+    "WorkloadSystemAggregate",
+    "WorkloadVerdict",
     "account_cost",
     "aggregate_deduped",
     "aggregate_final_state",
@@ -1553,6 +1616,7 @@ __all__ = [
     "audit_run",
     "audit_scorecard",
     "audit_token_drop_case",
+    "audit_workload_claim",
     "batch_from_json",
     "battery_digest",
     "battery_from_json",
@@ -1732,6 +1796,7 @@ __all__ = [
     "render_stage_substitution_summary",
     "render_suite_summary",
     "render_token_drop_summary",
+    "render_workload_summary",
     "reorder_premises_prompt",
     "reorder_trace",
     "require_calibrated",
@@ -1745,6 +1810,7 @@ __all__ = [
     "require_triple_regime",
     "retrieval_case_from_json",
     "review_run",
+    "reweight_workload_run",
     "run_battery",
     "run_cold_start_controlled",
     "run_contamination_pipeline",
@@ -1794,4 +1860,6 @@ __all__ = [
     "weighted_scanner",
     "wilson_interval",
     "worker_count",
+    "workload_case_from_json",
+    "workload_weighted_aggregate",
 ]

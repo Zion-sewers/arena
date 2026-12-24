@@ -1,0 +1,100 @@
+{
+  "run": {
+    "run_id": "full-matrix-example",
+    "profile": {
+      "profile_id": "doc-ops-serving",
+      "version": 1,
+      "required_weight_threshold": 0.1,
+      "cells": [
+        {
+          "cell_id": "short-low",
+          "input_tokens": 100,
+          "output_tokens": 100,
+          "concurrency": 1,
+          "weight": 0.2
+        },
+        {
+          "cell_id": "short-high",
+          "input_tokens": 100,
+          "output_tokens": 100,
+          "concurrency": 32,
+          "weight": 0.2
+        },
+        {
+          "cell_id": "long-low",
+          "input_tokens": 5000,
+          "output_tokens": 512,
+          "concurrency": 1,
+          "weight": 0.3
+        },
+        {
+          "cell_id": "long-high",
+          "input_tokens": 5000,
+          "output_tokens": 512,
+          "concurrency": 32,
+          "weight": 0.3
+        }
+      ]
+    },
+    "metric": "throughput_rps",
+    "results": [
+      {
+        "system": "engine-a",
+        "cell_id": "short-low",
+        "value": 120.0,
+        "samples": 30
+      },
+      {
+        "system": "engine-a",
+        "cell_id": "short-high",
+        "value": 400.0,
+        "samples": 30
+      },
+      {
+        "system": "engine-a",
+        "cell_id": "long-low",
+        "value": 20.0,
+        "samples": 30
+      },
+      {
+        "system": "engine-a",
+        "cell_id": "long-high",
+        "value": 60.0,
+        "samples": 30
+      },
+      {
+        "system": "engine-b",
+        "cell_id": "short-low",
+        "value": 110.0,
+        "samples": 30
+      },
+      {
+        "system": "engine-b",
+        "cell_id": "short-high",
+        "value": 380.0,
+        "samples": 30
+      },
+      {
+        "system": "engine-b",
+        "cell_id": "long-low",
+        "value": 30.0,
+        "samples": 30
+      },
+      {
+        "system": "engine-b",
+        "cell_id": "long-high",
+        "value": 90.0,
+        "samples": 30
+      }
+    ],
+    "profile_hash": "63eb94541c9d54078ac65e05ef78b9e9d96af444c5f5a30ed9cf8b95abea5902"
+  },
+  "claim": {
+    "kind": "selection",
+    "subject": "engine-b",
+    "rival": "engine-a",
+    "profile_id": "doc-ops-serving",
+    "profile_version": 1,
+    "profile_hash": "63eb94541c9d54078ac65e05ef78b9e9d96af444c5f5a30ed9cf8b95abea5902"
+  }
+}

@@ -1942,6 +1942,43 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "workload_realism_violation_rate": MetricSpec(
+            name="workload_realism_violation_rate",
+            kind=MetricKind.HARD,
+            phenomenon="typed workload-realism findings per gate "
+            "check on one claim: whether a selection or capacity "
+            "claim was measured on the declared production workload "
+            "matrix, with the weighted aggregate recomputed from "
+            "per-cell results (arena#105)",
+            assumptions=(
+                _a(
+                    "The rate is meaningless without the finding "
+                    "kinds beside it: one missing_required_cell "
+                    "finding makes the claim unsupported, while the "
+                    "rate alone reads as a small blemish",
+                    "a low rate is quoted as support while a "
+                    "claim-invalidating finding stands",
+                ),
+                _a(
+                    "The declared profile is checked for internal "
+                    "consistency and hash binding, not against real "
+                    "production traffic: a profile that declares "
+                    "away the long cells passes this gate and fails "
+                    "in production",
+                    "a passing claim is quoted as proof the "
+                    "declared matrix matches production",
+                ),
+                _a(
+                    "The denominator is the number of checks the "
+                    "claim shape triggers, so rates are not "
+                    "comparable across component, selection, and "
+                    "capacity claims; compare claim status and "
+                    "kinds, not rates",
+                    "violation rates are ranked across unlike "
+                    "claims as a quality leaderboard",
+                ),
+            ),
+        ),
         "token_drop_overall_rate": MetricSpec(
             name="token_drop_overall_rate",
             kind=MetricKind.HARD,
