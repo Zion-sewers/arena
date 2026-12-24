@@ -79,6 +79,8 @@ class FindingKind(Enum):
     CLAIM_PROFILE_MISMATCH = "claim_profile_mismatch"
     UNKNOWN_CELL_RESULT = "unknown_cell_result"
     MISSING_REQUIRED_CELL = "missing_required_cell"
+    INSUFFICIENT_COVERAGE = "insufficient_coverage"
+    ASYMMETRIC_COVERAGE = "asymmetric_coverage"
     CLAIM_CELL_NOT_IN_PROFILE = "claim_cell_not_in_profile"
     WINNER_NOT_SUPPORTED_BY_CELL = "winner_not_supported_by_cell"
     WINNER_NOT_SUPPORTED_BY_AGGREGATE = (
@@ -636,6 +638,19 @@ def audit_claim(run: BenchmarkRun, claim: Claim) -> Report:
         # matrix for every system the claim is about.
         for aggregate in aggregates:
             check(
+                aggregate.coverage_weight
+                >= 1.0 - profile.required_weight_threshold
+                - WEIGHT_SUM_TOLERANCE,
+                FindingKind.INSUFFICIENT_COVERAGE,
+                f"{aggregate.system} measured "
+                f"{aggregate.coverage_weight:.4f} of production "
+                "weight; a selection or capacity claim needs at "
+                "least "
+                f"{1.0 - profile.required_weight_threshold:.4f}, so "
+                "splitting production into many sub-threshold cells "
+                "and measuring one of them cannot support the claim",
+            )
+            check(
                 not aggregate.missing_required_cells,
                 FindingKind.MISSING_REQUIRED_CELL,
                 f"{aggregate.system} is missing required cells "
@@ -644,9 +659,29 @@ def audit_claim(run: BenchmarkRun, claim: Claim) -> Report:
                 f"{claim.kind.value} claim from a partial matrix is "
                 "unsupported, not a win for either side",
             )
+        if claim.kind is ClaimKind.SELECTION:
+            measured_sets = {
+                frozenset(a.measured_cells) for a in aggregates
+            }
+            check(
+                len(measured_sets) == 1,
+                FindingKind.ASYMMETRIC_COVERAGE,
+                "selection aggregates are computed over different "
+                "measured cells per system; optional cells measured "
+                "for one side only can move a close result, so both "
+                "systems must be measured on the same cells",
+            )
         complete = all(
-            not a.missing_required_cells and a.value is not None
+            not a.missing_required_cells
+            and a.coverage_weight
+            >= 1.0 - profile.required_weight_threshold
+            - WEIGHT_SUM_TOLERANCE
+            and a.value is not None
             for a in aggregates
+        ) and (
+            claim.kind is not ClaimKind.SELECTION
+            or len({frozenset(a.measured_cells) for a in aggregates})
+            == 1
         )
         if complete and claim.kind is ClaimKind.SELECTION:
             rival_agg = by_system[claim.rival or ""]
@@ -686,6 +721,9 @@ def audit_claim(run: BenchmarkRun, claim: Claim) -> Report:
     if claim.claimed_aggregate is not None:
         complete_subject = (
             not subject_agg.missing_required_cells
+            and subject_agg.coverage_weight
+            >= 1.0 - profile.required_weight_threshold
+            - WEIGHT_SUM_TOLERANCE
             and subject_agg.value is not None
         )
         check(

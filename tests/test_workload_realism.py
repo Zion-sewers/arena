@@ -535,3 +535,51 @@ def test_cli_on_shipped_example(capsys: pytest.CaptureFixture[str]) -> None:
     assert "workload_realism_violation_rate: 0.0000" in out
     assert cmd_workload_realism([]) == 2
     assert cmd_workload_realism(["--case", "/nonexistent.json"]) == 2
+
+
+def test_many_subthreshold_cells_cannot_be_evaded_in_aggregate() -> None:
+    # Eleven distinct cells at 1/11 each: none is required alone,
+    # but measuring one cell per system (different cells) must not
+    # support a selection claim at 9 percent coverage.
+    cells = tuple(
+        WorkloadCell(f"c{i}", 100 + i, 100, 1, 1.0 / 11) for i in range(11)
+    )
+    prof = WorkloadProfile(profile_id="split11", version=1, cells=cells)
+    assert prof.required_cells() == ()
+    run = BenchmarkRun.record(
+        "one-cell-each",
+        prof,
+        MetricKind.THROUGHPUT_RPS,
+        (
+            CellResult("a", "c0", 120.0),
+            CellResult("b", "c1", 110.0),
+        ),
+    )
+    report = audit_claim(run, claim(prof, ClaimKind.SELECTION, "a", "b"))
+    assert report.claim_status is ClaimStatus.UNSUPPORTED
+    assert FindingKind.INSUFFICIENT_COVERAGE in kinds(report)
+    assert FindingKind.ASYMMETRIC_COVERAGE in kinds(report)
+
+
+def test_optional_cell_measured_for_one_side_only_fails() -> None:
+    prof = WorkloadProfile(
+        profile_id="asym",
+        version=1,
+        cells=(
+            WorkloadCell("main", 100, 100, 1, 0.95),
+            WorkloadCell("rare", 9000, 512, 1, 0.05),
+        ),
+    )
+    run = BenchmarkRun.record(
+        "asym",
+        prof,
+        MetricKind.THROUGHPUT_RPS,
+        (
+            CellResult("a", "main", 100.0),
+            CellResult("a", "rare", 100.0),
+            CellResult("b", "main", 90.0),
+        ),
+    )
+    report = audit_claim(run, claim(prof, ClaimKind.SELECTION, "a", "b"))
+    assert report.claim_status is ClaimStatus.UNSUPPORTED
+    assert FindingKind.ASYMMETRIC_COVERAGE in kinds(report)

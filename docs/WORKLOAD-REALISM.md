@@ -30,7 +30,12 @@ profile version, fail by typed finding kind.
   and may only be stricter; a higher threshold would declare
   required cells away. Weight is aggregated by cell shape, so
   splitting one production cell into identical-shape pieces below
-  the threshold does not make it optional.
+  the threshold does not make it optional, measured coverage must
+  reach at least 1 minus the threshold of production weight (so
+  many distinct sub-threshold cells cannot be evaded in aggregate
+  either), and a selection claim needs both systems measured on
+  the same cells, so optional-cell cherry-picking cannot move a
+  close result.
 - A selection or capacity claim whose run is missing a required
   cell is recorded UNSUPPORTED, not as a win for either side.
 
