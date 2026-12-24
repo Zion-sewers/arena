@@ -3734,6 +3734,71 @@ def cmd_scale_separation(args: list[str]) -> int:
     return 2
 
 
+def cmd_cold_start(args: list[str]) -> int:
+    """Cold-start contamination gate over a recorded run (arena#104).
+
+    Reads a recorded run manifest with per-case serving states.
+    Exit 0 = PASS (manifest recomputes from the records and a
+    headline mean exists), 1 = FAIL (valid manifest, but every
+    case was quarantined so there is no headline to gate on),
+    2 = bad input, including a manifest whose quarantined cases
+    were scored into the headline. The cold stratum is printed
+    beside the headline, never blended into it.
+    """
+    from agenteval_bench.cold_start import (
+        ColdStartError,
+        render_gate_summary,
+        run_from_json,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: cold-start takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            run = run_from_json(f.read())
+    except (OSError, UnicodeDecodeError, ColdStartError) as e:
+        print(f"Error: cannot run cold-start case: {e}", file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"cold_start_quarantine_share": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "cold-start",
+        "cold_start_quarantine_share": (
+            run.manifest.quarantine_count / len(run.records)
+        ),
+        **run.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_gate_summary(run))
+        share = run.manifest.quarantine_count / len(run.records)
+        print(f"cold_start_quarantine_share: {share:.4f}")
+        print(ledger_audit.summary("cold-start"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    return 0 if run.headline_mean is not None else 1
+
+
 def cmd_dream(args: list[str]) -> int:
     """Dream-state replay over sampled historical answers (arena#71).
 
@@ -5980,6 +6045,11 @@ def main() -> None:
         print("                                 2 UNKNOWN or bad input)")
         print("                                (step/subtask/trajectory strata;")
         print("                                 end-to-end never gates)")
+        print("       agenteval-bench cold-start --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 FAIL,")
+        print("                                 2 bad input; cold cases")
+        print("                                 quarantined, never scored)")
         print("       agenteval-bench dream --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                [--strict-ledger]")
@@ -6142,6 +6212,8 @@ def main() -> None:
         sys.exit(cmd_error_gates(rest))
     elif cmd == "scale-separation":
         sys.exit(cmd_scale_separation(rest))
+    elif cmd == "cold-start":
+        sys.exit(cmd_cold_start(rest))
     elif cmd == "dream":
         sys.exit(cmd_dream(rest))
     elif cmd == "bugsmith":

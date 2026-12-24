@@ -3004,6 +3004,40 @@ def test_scale_separation_scans_max_stratum_diff(monkeypatch, capsys):
         ],
     )
 
+
+def test_cold_start_scans_quarantine_share(monkeypatch, capsys):
+    # arena#104: the quarantine share is a HARD proportion recomputed
+    # from per-case serving states; headline and cold-stratum
+    # means are its declared components, never blended.
+    code, out, _ = _run(
+        ["cold-start", "--case", _examples("cold-start-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "Metric ledger (cold-start): 1/1 metrics clean" in out
+    assert "cold_start_quarantine_share: 0.0000" in out
+    _assert_stdout_covered(
+        out,
+        "cold-start",
+        [
+            (
+                r"^cold_start_quarantine_share: \d+\.\d+",
+                "cold_start_quarantine_share",
+                "cold_start_quarantine_share line",
+            ),
+            (
+                r"^headline_mean: \d+\.\d+ over \d+ warm case\(s\)",
+                None,
+                "headline mean over warm cases (declared component)",
+            ),
+            (
+                r"^restart after \d+ case\(s\): \w+",
+                None,
+                "restart events (declared components)",
+            ),
+        ],
+    )
+
 def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
     # arena#76: the worst-view top-ceiling share is a HARD proportion
     # counted from cluster assignments; per-view distributions are
@@ -3575,6 +3609,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("contamination", None): "test_contamination_scans_blocking_overlap_rate",
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
     ("scale-separation", None): "test_scale_separation_scans_max_stratum_diff",
+    ("cold-start", None): "test_cold_start_scans_quarantine_share",
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",

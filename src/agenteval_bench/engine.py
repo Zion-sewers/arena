@@ -6,6 +6,13 @@ import random
 import warnings
 from collections.abc import Callable, Mapping
 
+from agenteval_bench.cold_start import (
+    ColdStartError,
+    ColdStartGate,
+    ColdStartPolicy,
+    KeepAliveFn,
+    TransportIdentityFn,
+)
 from agenteval_bench.decision import (
     CostEvidence,
     Decision,
@@ -31,7 +38,13 @@ from agenteval_bench.fanout import (
     bounded_map,
     validate_fanout_config,
 )
-from agenteval_bench.models import EvalCase, EvalResult, EvalSuite, RunResult
+from agenteval_bench.models import (
+    EvalCase,
+    EvalResult,
+    EvalSuite,
+    ExpectedOutput,
+    RunResult,
+)
 from agenteval_bench.scoring import DeterministicScorer
 
 AgentFn = Callable[[str], str]
@@ -283,6 +296,117 @@ class EvalRunner:
         validate_fanout_config(fan_out)
         return fan_out
 
+    def _execute_cold_start(
+        self,
+        suite: EvalSuite,
+        agent_fn: AgentFn,
+        seed: int,
+        policy: ColdStartPolicy,
+        keep_alive: KeepAliveFn | None,
+        transport_identity: TransportIdentityFn | None,
+        escalation_signals: Mapping[str, EscalationSignals] | None = None,
+    ) -> RunResult:
+        """One pass through the warmup gate (arena#104).
+
+        Serving state is a sequential property: warmup probes, batch
+        boundaries, and restart detection only mean something in
+        dispatch order, so a raised fan-out ceiling refuses instead
+        of reordering the contamination it claims to control.
+        Warmup probes run the full agent-plus-scorer path and are
+        discarded; cold-graded cases keep their result and serving
+        state but leave passed/failed/pass_rate, counted in the
+        manifest quarantine instead.
+        """
+        matrix = self._validate_evaluators(suite)
+        fan_out = self._validate_fan_out(suite)
+        if fan_out.case_dispatch.ceiling != 1:
+            raise ColdStartError(
+                "cold-start control requires sequential dispatch "
+                f"(case_dispatch ceiling 1), suite {suite.name!r} "
+                f"declares {fan_out.case_dispatch.ceiling}: serving "
+                "state at grading time is undefined under fan-out"
+            )
+        active_ids = [case.id for case in suite.cases if not case.skip]
+        if len(set(active_ids)) != len(active_ids):
+            raise ColdStartError(
+                "cold-start control needs unique case ids: serving "
+                "records are keyed by case and duplicates would "
+                "silently merge two gradings"
+            )
+        signals_by_case = escalation_signals or {}
+        rng = random.Random(seed)
+        rng_draws = [rng.random() for _case in suite.cases]
+        gate = ColdStartGate(policy, keep_alive, transport_identity)
+
+        def probe_grade(prompt: str) -> float:
+            probe = EvalCase(
+                id="warmup-probe",
+                input=prompt,
+                expected=ExpectedOutput(contains=[""]),
+            )
+            return self.scorer.score(probe, agent_fn(prompt)).score
+
+        gate.open_scoring(probe_grade)
+        results: list[EvalResult] = []
+        active = [
+            (case, draw)
+            for case, draw in zip(suite.cases, rng_draws, strict=True)
+            if not case.skip
+        ]
+        batch_size = policy.batch_size or max(len(active), 1)
+        graded: dict[int, EvalResult] = {}
+        for start in range(0, len(active), batch_size):
+            if start > 0:
+                gate.check_boundary(probe_grade)
+            for case, rng_draw in active[start : start + batch_size]:
+                result = self.scorer.score(case, agent_fn(case.input))
+                record = gate.record(case.id, result.score)
+                result.details["rng_draw"] = rng_draw
+                result.details["fan_out"] = fan_out.as_dict()
+                result.details["serving_state"] = record.serving_state.value
+                result.details["cold_contaminated"] = record.cold_contaminated
+                result.details["scored_in_headline"] = record.scored_in_headline
+                self._record_evaluator_provenance(
+                    result,
+                    case,
+                    matrix,
+                    signals_by_case.get(case.id, EscalationSignals()),
+                )
+                graded[id(case)] = result
+        for case, rng_draw in zip(suite.cases, rng_draws, strict=True):
+            if case.skip:
+                results.append(
+                    EvalResult(
+                        case_id=case.id,
+                        passed=False,
+                        score=0.0,
+                        details={
+                            "skipped": True,
+                            "rng_draw": rng_draw,
+                            "fan_out": fan_out.as_dict(),
+                        },
+                    )
+                )
+            else:
+                results.append(graded[id(case)])
+        manifest = gate.run().manifest if active else gate.manifest()
+        headline = [
+            r
+            for r in results
+            if not r.details.get("skipped") and r.details["scored_in_headline"]
+        ]
+        passed = sum(1 for r in headline if r.passed)
+        return RunResult(
+            suite_name=suite.name,
+            results=results,
+            total=len(results),
+            passed=passed,
+            failed=len(headline) - passed,
+            skipped=sum(1 for r in results if r.details.get("skipped")),
+            pass_rate=passed / len(headline) if headline else 0.0,
+            cold_start_manifest=manifest,
+        )
+
     def run(
         self,
         suite: EvalSuite,
@@ -290,13 +414,42 @@ class EvalRunner:
         seed: int = DEFAULT_SEED,
         *,
         escalation_signals: Mapping[str, EscalationSignals] | None = None,
+        cold_start_policy: ColdStartPolicy | None = None,
+        keep_alive: KeepAliveFn | None = None,
+        transport_identity: TransportIdentityFn | None = None,
     ) -> RunResult:
         """Execute all cases in the suite and return aggregate results.
 
         ``escalation_signals`` carries per-case run-time signals (judge
         variance, policy ambiguity, disagreement, high-risk slice) the
         evaluator matrix evaluates and records per case (arena#69).
+
+        ``cold_start_policy`` (arena#104) grades through the warmup
+        gate: declared probes before scoring opens, restart
+        detection between batches via ``keep_alive`` /
+        ``transport_identity``, cold-graded cases quarantined out of
+        the pass rate and counted in the run manifest. Without a
+        policy the run is exactly the pre-existing behaviour, and
+        monitoring callbacks without a policy are refused rather
+        than silently ignored.
         """
+        if cold_start_policy is None:
+            if keep_alive is not None or transport_identity is not None:
+                raise ColdStartError(
+                    "keep_alive / transport_identity need a "
+                    "cold_start_policy: restart monitoring without a "
+                    "declared warmup gate would be silently ignored"
+                )
+        else:
+            return self._execute_cold_start(
+                suite,
+                agent_fn,
+                seed,
+                cold_start_policy,
+                keep_alive,
+                transport_identity,
+                escalation_signals,
+            )
         results, _outputs = self._execute(
             suite, agent_fn, seed, escalation_signals=escalation_signals
         )

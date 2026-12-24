@@ -1593,6 +1593,34 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "cold_start_quarantine_share": MetricSpec(
+            name="cold_start_quarantine_share",
+            kind=MetricKind.HARD,
+            phenomenon="share of cases graded while the serving state "
+            "was cold and quarantined out of the headline mean in the "
+            "cold-start gate (arena#104)",
+            assumptions=(
+                _a(
+                    "The share is recomputed from per-case serving "
+                    "states at grading time, and a manifest whose "
+                    "quarantined cases were scored into the "
+                    "headline fails validation before this number "
+                    "is printed",
+                    "the share is quoted without the declared "
+                    "warmup probes and restart events beside it",
+                ),
+                _a(
+                    "Serving state is only as honest as the "
+                    "declared warmup count, keep-alive probe, and "
+                    "transport identity that produced it; a zero "
+                    "share certifies the gate accounting, not that "
+                    "the declared warmup was sufficient for the "
+                    "real cold regime",
+                    "a zero quarantine share is quoted as proof "
+                    "the run was uncontaminated",
+                ),
+            ),
+        ),
         "dispatch_top_ceiling_share": MetricSpec(
             name="dispatch_top_ceiling_share",
             kind=MetricKind.HARD,
