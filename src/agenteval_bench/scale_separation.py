@@ -863,9 +863,11 @@ def _derive_gate_outcome(
     }
     if _coarsening_is_identity(trace):
         return ScaleVerdict.UNKNOWN, (
-            "subtask coarsening is the identity on this trace (one "
-            "subtask, or every subtask a singleton); scale "
-            "separation was not exercised",
+            (
+                "subtask coarsening is the identity on this trace (one "
+                "subtask, or every subtask a singleton); scale "
+                "separation was not exercised"
+            ),
         )
     if exercised != set(DEFORMATION_KINDS):
         missing = sorted(
@@ -878,9 +880,11 @@ def _derive_gate_outcome(
             "unmeasured and unmeasured cannot gate",
         )
     return ScaleVerdict.PASS, (
-        "every stratum at or above its declared floor and every "
-        "benign deformation, both classes exercised, inside the "
-        "declared stability bound",
+        (
+            "every stratum at or above its declared floor and every "
+            "benign deformation, both classes exercised, inside the "
+            "declared stability bound"
+        ),
     )
 
 
