@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agenteval_bench.cold_start import ColdStartManifest
 from agenteval_bench.evaluator_matrix import (
     EvaluatorClass,
     EvaluatorMatrix,
@@ -382,7 +383,14 @@ class RunResult:
     passed: int = 0
     failed: int = 0
     skipped: int = 0
-    pass_rate: float = 0.0
+    # None when no case entered the headline (e.g. every case
+    # cold-quarantined, arena#104): never a fabricated 0.0.
+    pass_rate: float | None = 0.0
+    # Cold-start accounting (arena#104): present exactly when the
+    # run graded through a declared warmup gate. Quarantined cases
+    # are in ``results`` with their serving state, excluded from
+    # passed/failed/pass_rate, and counted in the manifest.
+    cold_start_manifest: ColdStartManifest | None = None
 
     def evaluator_mix(self) -> dict[str, int]:
         """Scored cases per evaluator class (arena#69 provenance).
@@ -408,8 +416,19 @@ class RunResult:
                 f"Total: {self.total} | Passed: {self.passed} | "
                 f"Failed: {self.failed} | Skipped: {self.skipped}"
             ),
-            f"Pass rate: {self.pass_rate:.1%}",
+            (
+                f"Pass rate: {self.pass_rate:.1%}"
+                if self.pass_rate is not None
+                else "Pass rate: n/a (no case scored into the headline)"
+            ),
         ]
+        if self.cold_start_manifest is not None:
+            manifest = self.cold_start_manifest
+            lines.append(
+                f"Cold-start: warmup {manifest.warmup_probes_sent} probe(s) "
+                f"sent, {manifest.quarantine_count} quarantined, "
+                f"{len(manifest.restart_events)} restart(s)"
+            )
         mix = self.evaluator_mix()
         if mix:
             lines.append(

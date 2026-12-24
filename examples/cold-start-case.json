@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "initial_state": "cold",
+  "declared_warmup_probes": 3,
+  "warmup_probes_sent": 6,
+  "quarantine_count": 0,
+  "scored_count": 9,
+  "restart_events": [
+    {
+      "after_cases": 6,
+      "reason": "keep_alive_failed",
+      "previous_identity": null,
+      "new_identity": null
+    }
+  ],
+  "headline_mean": 0.9,
+  "cold_stratum_mean": null,
+  "records": [
+    {
+      "case_id": "case-0",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-1",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-2",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-3",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-4",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-5",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-6",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-7",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    },
+    {
+      "case_id": "case-8",
+      "serving_state": "warm",
+      "score": 0.9,
+      "scored_in_headline": true,
+      "cold_contaminated": false
+    }
+  ]
+}

@@ -245,7 +245,9 @@ def compare_against_frozen(
             regressed.append(case.id)
 
     reasons: list[str] = []
-    if result.pass_rate < threshold:
+    if result.pass_rate is None:
+        reasons.append("aggregate pass_rate n/a: no case scored into the headline")
+    elif result.pass_rate < threshold:
         reasons.append(
             f"aggregate pass_rate {result.pass_rate:.1%} below threshold {threshold:.1%}"
         )

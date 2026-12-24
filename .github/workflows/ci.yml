@@ -191,3 +191,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.scale_separation_demo
       - name: Scale-separation CLI (recorded case, every stratum green, stability inside bound)
         run: agenteval-bench scale-separation --case examples/scale-separation-case.json
+      - name: Cold-start demo (naive mean biased by startup, gated mean steady, restart re-warmed, zero-warmup quarantines all)
+        run: PYTHONPATH=src python -m agenteval_bench.cold_start_demo
+      - name: Cold-start CLI (recorded run, manifest recomputes, headline present)
+        run: agenteval-bench cold-start --case examples/cold-start-case.json
