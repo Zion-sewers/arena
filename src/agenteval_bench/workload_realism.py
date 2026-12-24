@@ -639,16 +639,15 @@ def audit_claim(run: BenchmarkRun, claim: Claim) -> Report:
         for aggregate in aggregates:
             check(
                 aggregate.coverage_weight
-                >= 1.0 - profile.required_weight_threshold
-                - WEIGHT_SUM_TOLERANCE,
+                >= 1.0 - WEIGHT_SUM_TOLERANCE,
                 FindingKind.INSUFFICIENT_COVERAGE,
                 f"{aggregate.system} measured "
                 f"{aggregate.coverage_weight:.4f} of production "
-                "weight; a selection or capacity claim needs at "
-                "least "
-                f"{1.0 - profile.required_weight_threshold:.4f}, so "
-                "splitting production into many sub-threshold cells "
-                "and measuring one of them cannot support the claim",
+                "weight; a selection or capacity claim needs the "
+                "full declared matrix, because omitted cells carry "
+                "unbounded values and any omitted share, however "
+                "small, can reverse a close aggregate or break a "
+                "capacity claim",
             )
             check(
                 not aggregate.missing_required_cells,
@@ -673,9 +672,7 @@ def audit_claim(run: BenchmarkRun, claim: Claim) -> Report:
             )
         complete = all(
             not a.missing_required_cells
-            and a.coverage_weight
-            >= 1.0 - profile.required_weight_threshold
-            - WEIGHT_SUM_TOLERANCE
+            and a.coverage_weight >= 1.0 - WEIGHT_SUM_TOLERANCE
             and a.value is not None
             for a in aggregates
         ) and (
@@ -722,8 +719,7 @@ def audit_claim(run: BenchmarkRun, claim: Claim) -> Report:
         complete_subject = (
             not subject_agg.missing_required_cells
             and subject_agg.coverage_weight
-            >= 1.0 - profile.required_weight_threshold
-            - WEIGHT_SUM_TOLERANCE
+            >= 1.0 - WEIGHT_SUM_TOLERANCE
             and subject_agg.value is not None
         )
         check(

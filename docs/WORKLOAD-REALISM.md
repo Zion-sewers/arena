@@ -31,9 +31,11 @@ profile version, fail by typed finding kind.
   required cells away. Weight is aggregated by cell shape, so
   splitting one production cell into identical-shape pieces below
   the threshold does not make it optional, measured coverage must
-  reach at least 1 minus the threshold of production weight (so
-  many distinct sub-threshold cells cannot be evaded in aggregate
-  either), and a selection claim needs both systems measured on
+  be the full declared matrix (omitted cells carry unbounded
+  values, so any omitted share can reverse a close aggregate;
+  the threshold names the cells whose absence is reported as a
+  missing required cell, coverage names the rest), and a
+  selection claim needs both systems measured on
   the same cells, so optional-cell cherry-picking cannot move a
   close result.
 - A selection or capacity claim whose run is missing a required

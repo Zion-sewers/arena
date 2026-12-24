@@ -292,7 +292,10 @@ def test_splitting_a_cell_does_not_make_it_optional() -> None:
     assert required == {"short"} | {f"long-{i}" for i in range(5)}
 
 
-def test_optional_cell_below_threshold_may_be_missing() -> None:
+def test_optional_cell_below_threshold_may_not_be_missing() -> None:
+    # The threshold names required cells; the claim still needs the
+    # full declared matrix, because the omitted 5 percent carries
+    # unbounded values and can reverse a close aggregate.
     prof = WorkloadProfile(
         profile_id="tiny-tail",
         version=1,
@@ -311,10 +314,12 @@ def test_optional_cell_below_threshold_may_be_missing() -> None:
         ),
     )
     report = audit_claim(run, claim(prof, ClaimKind.SELECTION, "a", "b"))
-    assert report.claim_status is ClaimStatus.SUPPORTED
+    assert report.claim_status is ClaimStatus.UNSUPPORTED
+    assert FindingKind.INSUFFICIENT_COVERAGE in kinds(report)
     agg = report.aggregate("a")
     assert agg is not None
     assert agg.coverage_weight == pytest.approx(0.95)
+    assert agg.missing_required_cells == ()
 
 
 def test_edited_weights_break_recorded_hash() -> None:
@@ -583,3 +588,27 @@ def test_optional_cell_measured_for_one_side_only_fails() -> None:
     report = audit_claim(run, claim(prof, ClaimKind.SELECTION, "a", "b"))
     assert report.claim_status is ClaimStatus.UNSUPPORTED
     assert FindingKind.ASYMMETRIC_COVERAGE in kinds(report)
+
+
+def test_small_omitted_share_still_blocks_close_claim() -> None:
+    cells = [WorkloadCell("main", 100, 100, 1, 0.91)] + [
+        WorkloadCell(f"long-{i}", 5000 + i, 512, 1, 0.01)
+        for i in range(9)
+    ]
+    prof = WorkloadProfile(profile_id="close", version=1, cells=tuple(cells))
+    run = BenchmarkRun.record(
+        "main-only",
+        prof,
+        MetricKind.THROUGHPUT_RPS,
+        (
+            CellResult("a", "main", 100.0),
+            CellResult("b", "main", 99.0),
+        ),
+    )
+    report = audit_claim(run, claim(prof, ClaimKind.SELECTION, "a", "b"))
+    assert report.claim_status is ClaimStatus.UNSUPPORTED
+    assert FindingKind.INSUFFICIENT_COVERAGE in kinds(report)
+    capacity = audit_claim(
+        run, claim(prof, ClaimKind.CAPACITY, "a", claimed_value=50.0)
+    )
+    assert capacity.claim_status is ClaimStatus.UNSUPPORTED
