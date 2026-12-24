@@ -3734,6 +3734,69 @@ def cmd_scale_separation(args: list[str]) -> int:
     return 2
 
 
+def cmd_differential_gate(args: list[str]) -> int:
+    """Differential new-failure gate over a recorded case.
+
+    Gates on failures new versus the live-equivalent baseline
+    only (arena#102). Exit 0 = PASS (empty delta), 1 = BLOCK
+    (named culprit set), 2 = UNKNOWN or bad input. Absolute
+    failure counts are printed as context and never decide.
+    """
+    from agenteval_bench.differential_gate import (
+        DifferentialGateError,
+        DifferentialVerdict,
+        case_from_json,
+        render_gate_summary,
+    )
+
+    args, case_path = _flag(args, "--case")
+    args, out = _flag(args, "--out")
+    args, as_json = _has(args, "--json")
+    if args or not case_path:
+        print(
+            "Error: differential-gate takes --case <file.json> "
+            "[--json] [--out report.json]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            result = case_from_json(f.read()).run()
+    except (OSError, UnicodeDecodeError, DifferentialGateError) as e:
+        print(f"Error: cannot run differential-gate case: {e}",
+              file=sys.stderr)
+        return 2
+    ledger_audit = audit_measured({"culprit_set_size": True})
+    payload = {
+        "tool": "agenteval-bench",
+        "command": "differential-gate",
+        **result.to_dict(),
+        "metric_ledger": {
+            "all_ok": ledger_audit.all_ok,
+            "metrics": sorted(f.metric for f in ledger_audit.findings),
+            "flagged": ledger_audit.flagged,
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, sort_keys=True, indent=2))
+    else:
+        print(render_gate_summary(result))
+        print(ledger_audit.summary("differential-gate"))
+    if out:
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(json.dumps(payload, sort_keys=True, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: cannot write report: {e}", file=sys.stderr)
+            return 2
+        print(f"Report: {out}")
+    if result.verdict is DifferentialVerdict.PASS:
+        return 0
+    if result.verdict is DifferentialVerdict.BLOCK:
+        return 1
+    return 2
+
+
 def cmd_dream(args: list[str]) -> int:
     """Dream-state replay over sampled historical answers (arena#71).
 
@@ -5974,6 +6037,12 @@ def main() -> None:
         print("                                 2 UNKNOWN or bad input)")
         print("                                (gates at error classes;")
         print("                                 aggregate never decides)")
+        print("       agenteval-bench differential-gate --case <file.json>")
+        print("                                [--json] [--out report.json]")
+        print("                                (exit 0 PASS, 1 BLOCK,")
+        print("                                 2 UNKNOWN or bad input)")
+        print("                                (new failures vs baseline gate;")
+        print("                                 absolute counts never gate)")
         print("       agenteval-bench scale-separation --case <file.json>")
         print("                                [--json] [--out report.json]")
         print("                                (exit 0 PASS, 1 FAIL,")
@@ -6140,6 +6209,8 @@ def main() -> None:
         sys.exit(cmd_contamination(rest))
     elif cmd == "error-gates":
         sys.exit(cmd_error_gates(rest))
+    elif cmd == "differential-gate":
+        sys.exit(cmd_differential_gate(rest))
     elif cmd == "scale-separation":
         sys.exit(cmd_scale_separation(rest))
     elif cmd == "dream":

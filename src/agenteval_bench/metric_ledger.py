@@ -1563,6 +1563,24 @@ METRIC_LEDGER: Mapping[str, MetricSpec] = MappingProxyType(
                 ),
             ),
         ),
+        "culprit_set_size": MetricSpec(
+            name="culprit_set_size",
+            kind=MetricKind.HARD,
+            phenomenon="count of candidate failures absent from the "
+            "live-equivalent baseline in the differential gate "
+            "(arena#102)",
+            assumptions=(
+                _a(
+                    "The count is a set difference over recorded "
+                    "per-case outcomes from runs verified to be the "
+                    "identical suite covering exactly the declared "
+                    "cases, so it measures new failures against "
+                    "that baseline, not absolute quality",
+                    "the count is quoted without the baseline "
+                    "overlap and absolute counts beside it",
+                ),
+            ),
+        ),
         "scale_max_stratum_diff": MetricSpec(
             name="scale_max_stratum_diff",
             kind=MetricKind.HARD,

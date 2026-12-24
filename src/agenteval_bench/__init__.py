@@ -192,6 +192,25 @@ from agenteval_bench.decision_hygiene import battery_from_json as decision_hygie
 from agenteval_bench.decision_hygiene import evaluate_battery as evaluate_decision_hygiene_battery
 from agenteval_bench.decision_hygiene import evaluate_case as evaluate_decision_hygiene_case
 from agenteval_bench.decision_hygiene import render_summary as render_decision_hygiene_summary
+from agenteval_bench.differential_gate import (
+    BaselineKind,
+    CaseOutcome,
+    DifferentialCase,
+    DifferentialGateError,
+    DifferentialReport,
+    DifferentialVerdict,
+    Outcome,
+    SuiteRun,
+    evaluate_differential,
+    require_pass,
+    verify_differential_report,
+)
+from agenteval_bench.differential_gate import (
+    case_from_json as differential_case_from_json,
+)
+from agenteval_bench.differential_gate import (
+    render_gate_summary as render_differential_gate_summary,
+)
 from agenteval_bench.decoding_stability import (
     ActionDecision,
     CascadeKindReport,
@@ -1391,6 +1410,14 @@ __all__ = [
     "SabotageType",
     "SampleSource",
     "SamplingCadence",
+    "BaselineKind",
+    "CaseOutcome",
+    "DifferentialCase",
+    "DifferentialGateError",
+    "DifferentialReport",
+    "DifferentialVerdict",
+    "Outcome",
+    "SuiteRun",
     "Scale",
     "ScaleGateResult",
     "ScalePolicy",
@@ -1553,6 +1580,11 @@ __all__ = [
     "check_release_gate",
     "check_remediation",
     "check_retrieval",
+    "differential_case_from_json",
+    "evaluate_differential",
+    "render_differential_gate_summary",
+    "require_pass",
+    "verify_differential_report",
     "check_scale_release_gate",
     "check_scale_stability",
     "check_stability",

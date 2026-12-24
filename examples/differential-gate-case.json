@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "case-01",
+    "case-02",
+    "case-03",
+    "case-04",
+    "case-05",
+    "case-06",
+    "case-07",
+    "case-08"
+  ],
+  "baseline_kind": "replay_of_live",
+  "baseline": {
+    "run_id": "live-2026-12-23",
+    "suite_id": "warehouse-benchmark",
+    "suite_digest": "8faa576874856c03e6db8c5bba61feba0419c7771fd5912867cbbdec32844a8d",
+    "outcomes": {
+      "case-01": "pass",
+      "case-02": "fail",
+      "case-03": "pass",
+      "case-04": "pass",
+      "case-05": "fail",
+      "case-06": "pass",
+      "case-07": "fail",
+      "case-08": "pass"
+    }
+  },
+  "candidate": {
+    "run_id": "candidate-2026-12-24",
+    "suite_id": "warehouse-benchmark",
+    "suite_digest": "8faa576874856c03e6db8c5bba61feba0419c7771fd5912867cbbdec32844a8d",
+    "outcomes": {
+      "case-01": "pass",
+      "case-02": "fail",
+      "case-03": "pass",
+      "case-04": "pass",
+      "case-05": "fail",
+      "case-06": "pass",
+      "case-07": "pass",
+      "case-08": "pass"
+    }
+  }
+}

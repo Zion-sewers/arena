@@ -191,3 +191,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.scale_separation_demo
       - name: Scale-separation CLI (recorded case, every stratum green, stability inside bound)
         run: agenteval-bench scale-separation --case examples/scale-separation-case.json
+      - name: Differential-gate demo (one new failure BLOCKs inside a naive threshold, all-known delta PASSes with overlap, suite mismatch UNKNOWN, forged PASS refused)
+        run: PYTHONPATH=src python -m agenteval_bench.differential_gate_demo
+      - name: Differential-gate CLI (recorded case, no new failures versus live-equivalent baseline)
+        run: agenteval-bench differential-gate --case examples/differential-gate-case.json
