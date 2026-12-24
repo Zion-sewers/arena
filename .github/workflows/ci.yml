@@ -187,3 +187,7 @@ jobs:
         run: PYTHONPATH=src python -m agenteval_bench.decision_hygiene_demo
       - name: Decision-hygiene CLI (recorded battery at its declared process floor)
         run: agenteval-bench decision-hygiene --case examples/decision-hygiene-case.json
+      - name: Scale-separation demo (positional worst case swings on benign reorder, strata diff 0.0, collapsed subtask FAIL, re-judged collapse FAIL, unmeasured stability UNKNOWN)
+        run: PYTHONPATH=src python -m agenteval_bench.scale_separation_demo
+      - name: Scale-separation CLI (recorded case, every stratum green, stability inside bound)
+        run: agenteval-bench scale-separation --case examples/scale-separation-case.json

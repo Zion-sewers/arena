@@ -2944,6 +2944,66 @@ def test_error_gates_scans_high_severity_share(monkeypatch, capsys):
         ],
     )
 
+
+def test_scale_separation_scans_max_stratum_diff(monkeypatch, capsys):
+    # arena#101: the max stratum diff is a HARD movement measured
+    # over the verified-benign deformation battery; per-stratum
+    # lines are its declared components and the positional
+    # end-to-end score is context only.
+    code, out, _ = _run(
+        ["scale-separation", "--case",
+         _examples("scale-separation-case.json")],
+        monkeypatch, capsys,
+    )
+    assert code == 0, out
+    assert "scale-separated gate: PASS" in out
+    assert "Metric ledger (scale-separation): 1/1 metrics clean" in out
+    assert "scale_max_stratum_diff: 0.0000" in out
+    _assert_stdout_covered(
+        out,
+        "scale-separation",
+        [
+            (
+                r"^scale_max_stratum_diff: \d+\.\d+",
+                "scale_max_stratum_diff",
+                "scale_max_stratum_diff line",
+            ),
+            (
+                (
+                    r"^  \[(ok|BREACH)\] (step|subtask|trajectory) "
+                    r"\d+\.\d+ \(floor \d+\.\d+, n=\d+\)"
+                ),
+                None,
+                (
+                    "per-stratum score, floor, and count "
+                    "(declared components)"
+                ),
+            ),
+            (
+                (
+                    r"^  stability: \d+ benign deformation\(s\), "
+                    r"max stratum diff \d+\.\d+"
+                ),
+                None,
+                (
+                    "deformation count and max diff "
+                    "(declared components)"
+                ),
+            ),
+            (
+                (
+                    r"^  end-to-end score \(context only, never gates\): "
+                    r"\d+\.\d+"
+                ),
+                None,
+                (
+                    "positional end-to-end score, declared "
+                    "context-only component"
+                ),
+            ),
+        ],
+    )
+
 def test_dispatch_simulate_scans_top_ceiling_share(monkeypatch, capsys):
     # arena#76: the worst-view top-ceiling share is a HARD proportion
     # counted from cluster assignments; per-view distributions are
@@ -3514,6 +3574,7 @@ _DISPATCH_COVERAGE: dict[tuple[str, str | None], str] = {
     ("call-injection", None): "test_call_injection_scans_fail_open_rate",
     ("contamination", None): "test_contamination_scans_blocking_overlap_rate",
     ("error-gates", None): "test_error_gates_scans_high_severity_share",
+    ("scale-separation", None): "test_scale_separation_scans_max_stratum_diff",
     ("dispatch-simulate", None): "test_dispatch_simulate_scans_top_ceiling_share",
     ("ladder", None): "test_ladder_scans_task_success_rate",
     ("final-state", None): "test_final_state_scans_task_success_rate",
@@ -3572,3 +3633,4 @@ def test_dispatch_every_command_is_classified():
         assert test_name in globals(), (
             f"{key}: proving test {test_name!r} is not defined in this file"
         )
+
