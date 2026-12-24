@@ -157,6 +157,10 @@ def test_changing_margin_or_sla_rederives_from_stored_sweep() -> None:
     # SLA loosened past the 32 point's P99.
     assert loose_sla.capacity_concurrency == 16
     assert loose_sla.points == claim.points
+    strict_margin = rederive_claim(
+        claim, CapacityPolicy(p99_sla_ms=500.0, growth_margin=0.9, min_points=3)
+    )
+    assert strict_margin.capacity_concurrency == 2
 
 
 def test_record_round_trips_and_recomputes_on_load() -> None:
@@ -187,16 +191,24 @@ def test_fabricated_status_in_record_fails_on_load() -> None:
 def test_hand_assembled_structural_claim_fails_validation() -> None:
     # Structurally plausible: knee 8, evidence above it. But the
     # sweep actually supports 16, so recomputation refuses it.
-    claim = CapacityClaim(
-        status=ClaimStatus.SATURATED,
-        policy=POLICY,
-        points=tuple(SWEEP),
-        capacity_concurrency=8,
-        throughput_at_capacity=66.0,
-        saturation_evidence=tuple(SWEEP[4:]),
-    )
     with pytest.raises(CapacityError, match="disagrees"):
-        validate_claim(claim)
+        CapacityClaim(
+            status=ClaimStatus.SATURATED,
+            policy=POLICY,
+            points=tuple(SWEEP),
+            capacity_concurrency=8,
+            throughput_at_capacity=66.0,
+            saturation_evidence=tuple(SWEEP[4:]),
+        )
+
+
+def test_structurally_valid_wrong_knee_record_fails_on_load() -> None:
+    record = derive_capacity_claim(SWEEP, POLICY).to_dict()
+    record["capacity_concurrency"] = 8
+    record["throughput_at_capacity"] = 66.0
+    record["saturation_evidence"] = [p.to_dict() for p in SWEEP[4:]]
+    with pytest.raises(CapacityError, match="disagrees"):
+        claim_from_json(json.dumps(record))
 
 
 def test_duplicate_json_key_refused() -> None:
@@ -249,7 +261,7 @@ def test_invalid_points_and_policies_refused(make: object) -> None:
 
 
 def test_saturated_claim_without_evidence_cannot_be_constructed() -> None:
-    with pytest.raises(CapacityError, match="saturation evidence"):
+    with pytest.raises(CapacityError, match="disagrees"):
         CapacityClaim(
             status=ClaimStatus.SATURATED,
             policy=POLICY,
@@ -260,7 +272,7 @@ def test_saturated_claim_without_evidence_cannot_be_constructed() -> None:
 
 
 def test_lower_bound_claim_with_point_estimate_cannot_be_constructed() -> None:
-    with pytest.raises(CapacityError, match="never a point estimate"):
+    with pytest.raises(CapacityError, match="disagrees"):
         CapacityClaim(
             status=ClaimStatus.SATURATION_NOT_OBSERVED,
             policy=POLICY,
@@ -303,3 +315,111 @@ def test_property_claim_never_exceeds_qualifying_prefix(
     if claim.status is ClaimStatus.SATURATION_NOT_OBSERVED:
         assert claim.capacity_concurrency is None
         assert claim.lower_bound_concurrency == sweep[-1].concurrency
+
+
+def test_hand_built_lower_bound_over_saturated_sweep_cannot_be_constructed() -> None:
+    # The naive-64 reading: saturation not observed, lower bound at
+    # the highest swept point, over a sweep that breached and fell.
+    with pytest.raises(CapacityError, match="disagrees"):
+        CapacityClaim(
+            status=ClaimStatus.SATURATION_NOT_OBSERVED,
+            policy=POLICY,
+            points=tuple(SWEEP),
+            lower_bound_concurrency=64,
+        )
+
+
+def test_alien_saturation_evidence_cannot_be_constructed() -> None:
+    with pytest.raises(CapacityError, match="disagrees"):
+        CapacityClaim(
+            status=ClaimStatus.SATURATED,
+            policy=POLICY,
+            points=tuple(SWEEP[:5]),
+            capacity_concurrency=16,
+            throughput_at_capacity=110.0,
+            saturation_evidence=(SweepPoint(999, 1.0, 9999.0),),
+        )
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        [SweepPoint(32, 108.0, 900.0), SweepPoint(64, 95.0, 2400.0)],
+        (p for p in SWEEP[5:]),
+    ],
+)
+def test_non_tuple_saturation_evidence_refused(evidence: object) -> None:
+    with pytest.raises(CapacityError, match="must be a tuple"):
+        CapacityClaim(
+            status=ClaimStatus.SATURATED,
+            policy=POLICY,
+            points=tuple(SWEEP),
+            capacity_concurrency=16,
+            throughput_at_capacity=110.0,
+            saturation_evidence=evidence,  # type: ignore[arg-type]
+        )
+
+
+def test_float_capacity_and_bool_throughput_refused() -> None:
+    with pytest.raises(CapacityError):
+        CapacityClaim(
+            status=ClaimStatus.SATURATED,
+            policy=POLICY,
+            points=tuple(SWEEP),
+            capacity_concurrency=16.0,  # type: ignore[arg-type]
+            throughput_at_capacity=110.0,
+            saturation_evidence=tuple(SWEEP[5:]),
+        )
+    with pytest.raises(CapacityError):
+        CapacityClaim(
+            status=ClaimStatus.SATURATED,
+            policy=POLICY,
+            points=tuple(SWEEP),
+            capacity_concurrency=16,
+            throughput_at_capacity=True,  # type: ignore[arg-type]
+            saturation_evidence=tuple(SWEEP[5:]),
+        )
+
+
+def test_flat_throughput_is_not_growth_at_tiny_margin() -> None:
+    sweep = [SweepPoint(1, 100.0, 100.0), SweepPoint(2, 100.0, 100.0), SweepPoint(4, 100.0, 100.0)]
+    claim = derive_capacity_claim(
+        sweep, CapacityPolicy(p99_sla_ms=500.0, growth_margin=1e-18, min_points=3)
+    )
+    assert claim.status is ClaimStatus.INSUFFICIENT_SWEEP
+    assert claim.lower_bound_concurrency is None
+
+
+def test_subnormal_flat_throughput_is_not_growth() -> None:
+    sweep = [
+        SweepPoint(1, 5e-324, 100.0),
+        SweepPoint(2, 5e-324, 100.0),
+        SweepPoint(4, 5e-324, 100.0),
+    ]
+    claim = derive_capacity_claim(sweep, POLICY)
+    assert claim.status is ClaimStatus.INSUFFICIENT_SWEEP
+
+
+def test_huge_integer_json_number_is_bad_input_not_a_crash() -> None:
+    record = derive_capacity_claim(SWEEP, POLICY).to_dict()
+    record["points"][0]["throughput_per_s"] = 10**400  # type: ignore[index]
+    with pytest.raises(CapacityError):
+        claim_from_json(json.dumps(record))
+    with pytest.raises(CapacityError):
+        SweepPoint(1, 10**400, 100.0)  # type: ignore[arg-type]
+
+
+def test_cli_exit_codes_for_non_issuable_and_bad_input(tmp_path: object) -> None:
+    from agenteval_bench.cli import cmd_capacity
+
+    insufficient = derive_capacity_claim(SWEEP[:1], POLICY)
+    case = tmp_path / "insufficient.json"  # type: ignore[operator]
+    case.write_text(json.dumps(insufficient.to_dict()), encoding="utf-8")
+    assert cmd_capacity(["--case", str(case)]) == 1
+
+    bad = tmp_path / "bad.json"  # type: ignore[operator]
+    record = derive_capacity_claim(SWEEP, POLICY).to_dict()
+    record["points"][0]["throughput_per_s"] = 10**400  # type: ignore[index]
+    bad.write_text(json.dumps(record), encoding="utf-8")
+    assert cmd_capacity(["--case", str(bad)]) == 2
+    assert cmd_capacity(["--case", str(tmp_path / "missing.json")]) == 2  # type: ignore[operator]

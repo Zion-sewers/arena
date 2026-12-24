@@ -101,7 +101,10 @@ def _check_int(name: str, value: object, minimum: int) -> int:
 def _check_positive(name: str, value: object) -> float:
     if type(value) not in (int, float):
         raise CapacityError(f"{name} must be a number, got {value!r}")
-    number = float(value)  # type: ignore[arg-type]
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except OverflowError as e:
+        raise CapacityError(f"{name} must be finite and > 0, got {value!r}") from e
     if not math.isfinite(number) or number <= 0.0:
         raise CapacityError(f"{name} must be finite and > 0, got {value!r}")
     return number
@@ -175,14 +178,14 @@ class CapacityPolicy:
 class CapacityClaim:
     """A capacity claim plus the sweep and policy it derives from.
 
-    Structural invariants are enforced at construction: a
-    SATURATED claim carries a capacity, a point below it, and
-    saturation evidence above it; a SATURATION_NOT_OBSERVED
-    claim carries only a lower bound; INSUFFICIENT_SWEEP and
-    BELOW_SWEEP_RANGE carry no capacity number at all.
-    ``validate_claim`` additionally recomputes the claim from the
-    stored sweep and policy, so a hand-assembled claim that
-    merely looks structural still fails validation.
+    Construction enforces derivation: the claim must be exactly
+    the claim its stored sweep and policy derive, so a SATURATED
+    claim always carries a swept point below the knee and the
+    saturation evidence above it, a SATURATION_NOT_OBSERVED
+    claim carries only a lower bound, and INSUFFICIENT_SWEEP and
+    BELOW_SWEEP_RANGE carry no capacity number at all. A
+    hand-assembled claim the sweep does not support cannot be
+    constructed.
     """
 
     status: ClaimStatus
@@ -199,47 +202,44 @@ class CapacityClaim:
         if type(self.policy) is not CapacityPolicy:
             raise CapacityError(f"policy must be a CapacityPolicy, got {self.policy!r}")
         _check_points(self.points)
+        if type(self.saturation_evidence) is not tuple:
+            raise CapacityError(
+                f"saturation_evidence must be a tuple, got {self.saturation_evidence!r}"
+            )
         for point in self.saturation_evidence:
             if type(point) is not SweepPoint:
                 raise CapacityError(f"saturation evidence must be SweepPoints, got {point!r}")
-        if self.status is ClaimStatus.SATURATED:
-            if self.capacity_concurrency is None or self.throughput_at_capacity is None:
-                raise CapacityError("a saturated claim must carry its capacity")
-            if self.lower_bound_concurrency is not None:
-                raise CapacityError("a saturated claim carries no lower bound")
-            if not self.saturation_evidence:
-                raise CapacityError(
-                    "a saturated claim must carry saturation evidence above the knee"
-                )
-            knee = [p for p in self.points if p.concurrency == self.capacity_concurrency]
-            if len(knee) != 1 or knee[0].throughput_per_s != self.throughput_at_capacity:
-                raise CapacityError("capacity must be a swept point at its swept throughput")
-            if not any(p.concurrency < self.capacity_concurrency for p in self.points):
-                raise CapacityError("a saturated claim needs a swept point below the knee")
-            if any(
-                p.concurrency <= self.capacity_concurrency for p in self.saturation_evidence
-            ):
-                raise CapacityError("saturation evidence must sit above the knee")
-        elif self.status is ClaimStatus.SATURATION_NOT_OBSERVED:
-            if self.capacity_concurrency is not None or self.throughput_at_capacity is not None:
-                raise CapacityError(
-                    "saturation not observed is a lower bound, never a point estimate"
-                )
-            if self.lower_bound_concurrency is None:
-                raise CapacityError("saturation not observed must carry its lower bound")
-            if self.saturation_evidence:
-                raise CapacityError("no saturation observed means no saturation evidence")
-            if not self.points or self.lower_bound_concurrency != self.points[-1].concurrency:
-                raise CapacityError("the lower bound is the highest swept point")
-        else:
-            if (
-                self.capacity_concurrency is not None
-                or self.throughput_at_capacity is not None
-                or self.lower_bound_concurrency is not None
-            ):
-                raise CapacityError(f"{self.status.value} carries no capacity number")
-            if self.status is ClaimStatus.INSUFFICIENT_SWEEP and self.saturation_evidence:
-                raise CapacityError("an insufficient sweep carries no saturation evidence")
+        if self.capacity_concurrency is not None:
+            _check_int("capacity_concurrency", self.capacity_concurrency, 1)
+        if self.lower_bound_concurrency is not None:
+            _check_int("lower_bound_concurrency", self.lower_bound_concurrency, 1)
+        if self.throughput_at_capacity is not None:
+            object.__setattr__(
+                self,
+                "throughput_at_capacity",
+                _check_positive("throughput_at_capacity", self.throughput_at_capacity),
+            )
+        # The claim must be exactly the claim its sweep and policy
+        # derive. A hand-assembled claim that merely looks
+        # structural, alien saturation evidence, or a lower bound
+        # over a saturated sweep cannot be constructed, so no
+        # consumer can read capacity language the sweep never
+        # supported.
+        expected = _derive_fields(self.points, self.policy)
+        actual = (
+            self.status,
+            self.capacity_concurrency,
+            self.throughput_at_capacity,
+            self.lower_bound_concurrency,
+            self.saturation_evidence,
+        )
+        if actual != expected:
+            raise CapacityError(
+                "claim disagrees with its sweep and policy: "
+                f"stored status {self.status.value} capacity "
+                f"{self.capacity_concurrency}, derived status "
+                f"{expected[0].value} capacity {expected[1]}"
+            )
 
     @property
     def issuable(self) -> bool:
@@ -273,10 +273,10 @@ def _check_points(points: object) -> tuple[SweepPoint, ...]:
     return points
 
 
-def derive_capacity_claim(
-    points: Sequence[SweepPoint], policy: CapacityPolicy
-) -> CapacityClaim:
-    """Compute the capacity claim a sweep supports under a policy.
+def _derive_fields(
+    points: tuple[SweepPoint, ...], policy: CapacityPolicy
+) -> tuple[ClaimStatus, int | None, float | None, int | None, tuple[SweepPoint, ...]]:
+    """The claim fields a sweep derives under a policy.
 
     The knee is the last point of the qualifying prefix: the
     first point qualifies when its P99 is within the SLA, each
@@ -286,47 +286,63 @@ def derive_capacity_claim(
     everything from there on is saturation evidence, including
     any later recovery.
     """
-    if type(policy) is not CapacityPolicy:
-        raise CapacityError(f"policy must be a CapacityPolicy, got {policy!r}")
-    swept = _check_points(tuple(points))
-    if len(swept) < policy.min_points:
-        return CapacityClaim(ClaimStatus.INSUFFICIENT_SWEEP, policy, swept)
-    if swept[0].p99_ms > policy.p99_sla_ms:
-        return CapacityClaim(
-            ClaimStatus.BELOW_SWEEP_RANGE,
-            policy,
-            swept,
-            saturation_evidence=swept,
-        )
+    if len(points) < policy.min_points:
+        return (ClaimStatus.INSUFFICIENT_SWEEP, None, None, None, ())
+    if points[0].p99_ms > policy.p99_sla_ms:
+        return (ClaimStatus.BELOW_SWEEP_RANGE, None, None, None, points)
     knee_index = 0
-    for index in range(1, len(swept)):
-        previous, current = swept[index - 1], swept[index]
-        grows = current.throughput_per_s >= previous.throughput_per_s * (
-            1.0 + policy.growth_margin
-        )
+    for index in range(1, len(points)):
+        previous, current = points[index - 1], points[index]
+        # Growth as a ratio of the difference, never a scaled
+        # threshold: 1.0 + a tiny margin rounds to 1.0 and a
+        # subnormal throughput scaled by (1 + margin) rounds back
+        # to itself, both of which would call flat throughput
+        # growth. Flat is not growth at any declared margin.
+        grows = current.throughput_per_s > previous.throughput_per_s and (
+            current.throughput_per_s - previous.throughput_per_s
+        ) / previous.throughput_per_s >= policy.growth_margin
         if grows and current.p99_ms <= policy.p99_sla_ms:
             knee_index = index
         else:
             break
-    if knee_index == len(swept) - 1:
-        return CapacityClaim(
+    if knee_index == len(points) - 1:
+        return (
             ClaimStatus.SATURATION_NOT_OBSERVED,
-            policy,
-            swept,
-            lower_bound_concurrency=swept[-1].concurrency,
+            None,
+            None,
+            points[-1].concurrency,
+            (),
         )
     if knee_index == 0:
         # The knee would be the lowest swept point: nothing below
         # it was swept, so the sweep does not span the claim.
-        return CapacityClaim(ClaimStatus.INSUFFICIENT_SWEEP, policy, swept)
-    knee = swept[knee_index]
-    return CapacityClaim(
+        return (ClaimStatus.INSUFFICIENT_SWEEP, None, None, None, ())
+    knee = points[knee_index]
+    return (
         ClaimStatus.SATURATED,
-        policy,
-        swept,
-        capacity_concurrency=knee.concurrency,
-        throughput_at_capacity=knee.throughput_per_s,
-        saturation_evidence=swept[knee_index + 1 :],
+        knee.concurrency,
+        knee.throughput_per_s,
+        None,
+        points[knee_index + 1 :],
+    )
+
+
+def derive_capacity_claim(
+    points: Sequence[SweepPoint], policy: CapacityPolicy
+) -> CapacityClaim:
+    """Compute the capacity claim a sweep supports under a policy."""
+    if type(policy) is not CapacityPolicy:
+        raise CapacityError(f"policy must be a CapacityPolicy, got {policy!r}")
+    swept = _check_points(tuple(points))
+    status, capacity, throughput, lower_bound, evidence = _derive_fields(swept, policy)
+    return CapacityClaim(
+        status=status,
+        policy=policy,
+        points=swept,
+        capacity_concurrency=capacity,
+        throughput_at_capacity=throughput,
+        lower_bound_concurrency=lower_bound,
+        saturation_evidence=evidence,
     )
 
 
@@ -385,6 +401,8 @@ def promote_observation_to_capacity(
 
 
 def render_observation(observation: ThroughputObservation) -> str:
+    if type(observation) is not ThroughputObservation:
+        raise CapacityError(f"observation must be a ThroughputObservation, got {observation!r}")
     point = observation.point
     return (
         f"throughput observation at concurrency {point.concurrency}: "
