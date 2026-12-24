@@ -3842,12 +3842,16 @@ def cmd_tail_ratio(args: list[str]) -> int:
     except (OSError, UnicodeDecodeError, TailRatioError) as e:
         print(f"Error: cannot run tail-ratio case: {e}", file=sys.stderr)
         return 2
-    result = evaluate_tail_gate(case.records, case.policy)
-    comparison = None
-    if case.baseline_records is not None:
-        comparison = compare_tail_gate(
-            case.baseline_records, case.records, case.policy
-        )
+    try:
+        result = evaluate_tail_gate(case.records, case.policy)
+        comparison = None
+        if case.baseline_records is not None:
+            comparison = compare_tail_gate(
+                case.baseline_records, case.records, case.policy
+            )
+    except TailRatioError as e:
+        print(f"Error: cannot run tail-ratio case: {e}", file=sys.stderr)
+        return 2
     ledger_audit = audit_measured({"tail_ratio_p99_p50": True})
     payload = {
         "tool": "agenteval-bench",

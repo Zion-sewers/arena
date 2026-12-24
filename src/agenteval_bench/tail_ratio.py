@@ -89,6 +89,8 @@ class TailSignal(Enum):
     TAIL_PATHOLOGY = "tail-pathology"
     INSUFFICIENT_SAMPLES = "insufficient-samples"
     INCOMPLETE_RECORDS = "incomplete-records"
+    EXCESS_RECORDS = "excess-records"
+    MISSING_DECLARED_SLICE = "missing-declared-slice"
 
 
 class ComparisonClass(Enum):
@@ -125,6 +127,7 @@ def _check_label(name: str, value: object) -> str:
         raise TailRatioError(f"{name} must be a non-empty string, got {_safe_repr(value)}")
     if len(value) > MAX_LABEL_CHARS:
         raise TailRatioError(f"{name} exceeds {MAX_LABEL_CHARS} characters")
+    value = unicodedata.normalize("NFC", value)
     for ch in value:
         if (
             unicodedata.category(ch) in ("Cs", "Cc", "Cf")
@@ -273,6 +276,28 @@ class LatencySummary:
             raise TailRatioError(
                 "summary percentiles must satisfy p50 <= p95 <= p99 <= max"
             )
+        if self.n == 1 and not (
+            self.mean_ms == self.p50_ms == self.p95_ms == self.p99_ms == self.max_ms
+        ):
+            raise TailRatioError("a one-record summary has all values equal")
+        # Order-statistic bounds on the mean: values at ranks >= the
+        # P50 rank are at least p50; values below the P99 rank are at
+        # most p99 and the rest at most max. A mean outside these
+        # bounds cannot come from any recorded set with these
+        # percentiles. Slack covers float rounding of the mean.
+        slack = Fraction(1, 10**9)
+        r50 = -(-50 * self.n // 100)
+        r99 = -(-99 * self.n // 100)
+        mean_exact = Fraction(self.mean_ms)
+        lower = Fraction(self.n - r50 + 1, self.n) * Fraction(self.p50_ms)
+        upper = (
+            Fraction(r99 - 1, self.n) * Fraction(self.p99_ms)
+            + Fraction(self.n - r99 + 1, self.n) * Fraction(self.max_ms)
+        )
+        if mean_exact < lower * (1 - slack) or mean_exact > upper * (1 + slack):
+            raise TailRatioError(
+                "summary mean is impossible for its percentiles and n"
+            )
 
     @property
     def tail_ratio(self) -> float:
@@ -330,23 +355,52 @@ class TailSliceSummary:
         }
 
 
+def _rebuild_policy(policy: TailPolicy) -> TailPolicy:
+    """Revalidate a policy field by field; forged objects fail typed."""
+    if type(policy) is not TailPolicy:
+        raise TailRatioError(f"policy must be a TailPolicy, got {_safe_repr(policy)}")
+    return TailPolicy(
+        sla_p99_ms=getattr(policy, "sla_p99_ms", None),  # type: ignore[arg-type]
+        max_tail_ratio=getattr(policy, "max_tail_ratio", None),  # type: ignore[arg-type]
+        min_samples=getattr(policy, "min_samples", None),  # type: ignore[arg-type]
+        expected_samples=getattr(policy, "expected_samples", None),
+        declared_slices=getattr(policy, "declared_slices", None),  # type: ignore[arg-type]
+        sla_max_ms=getattr(policy, "sla_max_ms", None),
+    )
+
+
+# Relative slack for binary-float representation of decimal
+# recordings: 0.9 recorded against a 3.0 ratio bound over a 0.3 P50
+# is exactly at the bound in decimal and must pass the inclusive
+# bound, although the binary floats sit a hair above it.
+_BOUND_SLACK = Fraction(1, 10**12)
+
+
+def _exceeds(value: float, bound: Fraction) -> bool:
+    return Fraction(value) > bound * (1 + _BOUND_SLACK)
+
+
 def _breaches_for(summary: LatencySummary, policy: TailPolicy) -> tuple[TailBreach, ...]:
     breaches: list[TailBreach] = []
-    if Fraction(summary.p99_ms) > Fraction(policy.sla_p99_ms):
+    if _exceeds(summary.p99_ms, Fraction(policy.sla_p99_ms)):
         breaches.append(TailBreach.SLA_P99)
-    if Fraction(summary.p99_ms) > Fraction(policy.max_tail_ratio) * Fraction(
-        summary.p50_ms
+    if _exceeds(
+        summary.p99_ms,
+        Fraction(policy.max_tail_ratio) * Fraction(summary.p50_ms),
     ):
         breaches.append(TailBreach.TAIL_RATIO)
-    if policy.sla_max_ms is not None and Fraction(summary.max_ms) > Fraction(
-        policy.sla_max_ms
+    if policy.sla_max_ms is not None and _exceeds(
+        summary.max_ms, Fraction(policy.sla_max_ms)
     ):
         breaches.append(TailBreach.MAX_LATENCY)
     return tuple(breaches)
 
 
 def _signals_for(
-    summary: LatencySummary, policy: TailPolicy, breaches: tuple[TailBreach, ...]
+    summary: LatencySummary,
+    policy: TailPolicy,
+    breaches: tuple[TailBreach, ...],
+    present_slices: frozenset[str] = frozenset(),
 ) -> tuple[TailSignal, ...]:
     signals: list[TailSignal] = []
     if TailBreach.TAIL_RATIO in breaches:
@@ -355,17 +409,26 @@ def _signals_for(
         signals.append(TailSignal.INSUFFICIENT_SAMPLES)
     if policy.expected_samples is not None and summary.n < policy.expected_samples:
         signals.append(TailSignal.INCOMPLETE_RECORDS)
+    if policy.expected_samples is not None and summary.n > policy.expected_samples:
+        signals.append(TailSignal.EXCESS_RECORDS)
+    if policy.declared_slices and not set(policy.declared_slices) <= present_slices:
+        signals.append(TailSignal.MISSING_DECLARED_SLICE)
     return tuple(signals)
 
 
 def _verdict_for(
-    summary: LatencySummary, policy: TailPolicy, breaches: tuple[TailBreach, ...]
+    summary: LatencySummary,
+    policy: TailPolicy,
+    breaches: tuple[TailBreach, ...],
+    present_slices: frozenset[str] = frozenset(),
 ) -> TailVerdict:
     if breaches:
         return TailVerdict.FAIL
     if summary.n < policy.min_samples:
         return TailVerdict.UNKNOWN
-    if policy.expected_samples is not None and summary.n < policy.expected_samples:
+    if policy.declared_slices and not set(policy.declared_slices) <= present_slices:
+        return TailVerdict.UNKNOWN
+    if policy.expected_samples is not None and summary.n != policy.expected_samples:
         return TailVerdict.UNKNOWN
     return TailVerdict.PASS
 
@@ -394,35 +457,108 @@ class TailGateResult:
             raise TailRatioError("result summary must be a LatencySummary")
         if type(self.policy) is not TailPolicy:
             raise TailRatioError("result policy must be a TailPolicy")
-        expected_breaches = _breaches_for(self.summary, self.policy)
+        for field_name in ("breaches", "signals", "slices"):
+            if type(getattr(self, field_name)) is not tuple:
+                raise TailRatioError(f"result {field_name} must be a tuple")
+        # Rebuild summary, policy, and slices through their
+        # constructors: fields mutated after construction are
+        # revalidated, never trusted.
+        summary = LatencySummary(
+            n=getattr(self.summary, "n", None),  # type: ignore[arg-type]
+            mean_ms=getattr(self.summary, "mean_ms", None),  # type: ignore[arg-type]
+            p50_ms=getattr(self.summary, "p50_ms", None),  # type: ignore[arg-type]
+            p95_ms=getattr(self.summary, "p95_ms", None),  # type: ignore[arg-type]
+            p99_ms=getattr(self.summary, "p99_ms", None),  # type: ignore[arg-type]
+            max_ms=getattr(self.summary, "max_ms", None),  # type: ignore[arg-type]
+        )
+        policy = _rebuild_policy(self.policy)
+        slices: list[TailSliceSummary] = []
+        for entry in self.slices:
+            if type(entry) is not TailSliceSummary:
+                raise TailRatioError("result slices must be TailSliceSummary")
+            entry_summary = getattr(entry, "summary", None)
+            if type(entry_summary) is not LatencySummary:
+                raise TailRatioError("slice summary must be a LatencySummary")
+            slices.append(
+                TailSliceSummary(
+                    slice_name=getattr(entry, "slice_name", None),  # type: ignore[arg-type]
+                    summary=LatencySummary(
+                        n=getattr(entry_summary, "n", None),  # type: ignore[arg-type]
+                        mean_ms=getattr(entry_summary, "mean_ms", None),  # type: ignore[arg-type]
+                        p50_ms=getattr(entry_summary, "p50_ms", None),  # type: ignore[arg-type]
+                        p95_ms=getattr(entry_summary, "p95_ms", None),  # type: ignore[arg-type]
+                        p99_ms=getattr(entry_summary, "p99_ms", None),  # type: ignore[arg-type]
+                        max_ms=getattr(entry_summary, "max_ms", None),  # type: ignore[arg-type]
+                    ),
+                    tail_records=getattr(entry, "tail_records", None),  # type: ignore[arg-type]
+                    tail_share=getattr(entry, "tail_share", None),  # type: ignore[arg-type]
+                    tail_excess_share=getattr(entry, "tail_excess_share", None),  # type: ignore[arg-type]
+                )
+            )
+        object.__setattr__(self, "summary", summary)
+        object.__setattr__(self, "policy", policy)
+        object.__setattr__(self, "slices", tuple(slices))
+        names = [entry.slice_name for entry in slices]
+        if len(names) != len(set(names)):
+            raise TailRatioError("result slices contain duplicate names")
+        if sum(entry.summary.n for entry in slices) != summary.n:
+            raise TailRatioError("result slices do not add up to the summary n")
+        if slices:
+            weighted_mean = sum(
+                (Fraction(entry.summary.mean_ms) * entry.summary.n for entry in slices),
+                Fraction(0),
+            ) / summary.n
+            if abs(weighted_mean - Fraction(summary.mean_ms)) > Fraction(
+                summary.mean_ms
+            ) * Fraction(1, 10**9):
+                raise TailRatioError(
+                    "slice means do not add up to the headline mean"
+                )
+            if max(entry.summary.max_ms for entry in slices) != summary.max_ms:
+                raise TailRatioError(
+                    "slice maximum does not match the headline maximum"
+                )
+            for entry in slices:
+                if entry.summary.p99_ms > summary.max_ms:
+                    raise TailRatioError("slice p99 exceeds the headline maximum")
+            for share_name in ("tail_share", "tail_excess_share"):
+                total_share = sum(getattr(entry, share_name) for entry in slices)
+                if total_share > 1e-9 and abs(total_share - 1.0) > 1e-6:
+                    raise TailRatioError(f"slice {share_name} values must sum to 1")
+        present = frozenset(names)
+        expected_breaches = _breaches_for(summary, policy)
         if tuple(self.breaches) != expected_breaches:
             raise TailRatioError(
                 "result breaches disagree with summary and policy: "
                 f"{self.breaches!r} vs {expected_breaches!r}"
             )
-        expected_signals = _signals_for(self.summary, self.policy, expected_breaches)
+        expected_signals = _signals_for(summary, policy, expected_breaches, present)
         if tuple(self.signals) != expected_signals:
             raise TailRatioError(
                 "result signals disagree with summary and policy: "
                 f"{self.signals!r} vs {expected_signals!r}"
             )
-        expected_verdict = _verdict_for(self.summary, self.policy, expected_breaches)
+        expected_verdict = _verdict_for(summary, policy, expected_breaches, present)
         if self.verdict is not expected_verdict:
             raise TailRatioError(
                 f"result verdict {self.verdict!r} disagrees with derived "
                 f"{expected_verdict!r}"
             )
-        names = [s.slice_name for s in self.slices]
-        if len(names) != len(set(names)):
-            raise TailRatioError("result slices contain duplicate names")
-        if sum(s.summary.n for s in self.slices) != self.summary.n:
-            raise TailRatioError("result slices do not add up to the summary n")
         if self.worst_slice is not None:
             _check_label("worst_slice", self.worst_slice)
             if self.worst_slice not in names:
                 raise TailRatioError("worst_slice is not among the result slices")
             if not self.breaches:
                 raise TailRatioError("worst_slice set without a breach")
+            worst_entry = next(
+                entry for entry in slices if entry.slice_name == self.worst_slice
+            )
+            if worst_entry.tail_excess_share < max(
+                entry.tail_excess_share for entry in slices
+            ) - 1e-12:
+                raise TailRatioError(
+                    "worst_slice does not hold the largest excess share"
+                )
         if type(self.reason) is not str or not self.reason:
             raise TailRatioError("result reason must be a non-empty string")
 
@@ -437,7 +573,10 @@ class TailGateResult:
             "policy": self.policy.to_dict(),
             "breaches": [b.value for b in self.breaches],
             "signals": [s.value for s in self.signals],
-            "slices": [s.to_dict() for s in self.slices],
+            "slices": [
+                {**s.to_dict(), "thin": s.summary.n < self.policy.min_samples}
+                for s in self.slices
+            ],
             "worst_slice": self.worst_slice,
             "reason": self.reason,
         }
@@ -454,11 +593,12 @@ def _classify(
     is REGRESSION even inside the bounds. IMPROVEMENT requires a
     passing candidate whose tail did not worsen.
     """
-    tail_worsened = Fraction(candidate.summary.p99_ms) > Fraction(
-        baseline.summary.p99_ms
-    ) or Fraction(candidate.summary.p99_ms) * Fraction(
-        baseline.summary.p50_ms
-    ) > Fraction(baseline.summary.p99_ms) * Fraction(candidate.summary.p50_ms)
+    tail_worsened = (
+        Fraction(candidate.summary.p99_ms) > Fraction(baseline.summary.p99_ms)
+        or Fraction(candidate.summary.p95_ms) > Fraction(baseline.summary.p95_ms)
+        or Fraction(candidate.summary.p99_ms) * Fraction(baseline.summary.p50_ms)
+        > Fraction(baseline.summary.p99_ms) * Fraction(candidate.summary.p50_ms)
+    )
     tail_improved = Fraction(candidate.summary.p99_ms) < Fraction(
         baseline.summary.p99_ms
     )
@@ -474,10 +614,19 @@ def _classify(
         return ComparisonClass.UNKNOWN
     # Candidate passes here.
     if baseline.verdict is TailVerdict.FAIL:
+        if mean_delta > 0 and Fraction(candidate.summary.p99_ms) > Fraction(
+            baseline.summary.p99_ms
+        ):
+            # The gate passes now, but the system got slower on both
+            # mean and P99: that is not an improvement to celebrate.
+            return ComparisonClass.UNCHANGED
         return ComparisonClass.IMPROVEMENT
-    if tail_worsened and mean_delta >= 0:
+    if tail_worsened:
+        # Tail-first: a worsened P95/P99/ratio is a regression even
+        # when the mean improved inside the bounds. The mean never
+        # outvotes the tail.
         return ComparisonClass.REGRESSION
-    if mean_delta < 0 and not tail_worsened:
+    if mean_delta < 0:
         return ComparisonClass.IMPROVEMENT
     if tail_improved and mean_delta <= 0:
         return ComparisonClass.IMPROVEMENT
@@ -486,42 +635,74 @@ def _classify(
 
 @dataclass(frozen=True)
 class TailComparison:
-    """Baseline vs candidate; mean delta is derived, never stored."""
+    """Baseline vs candidate under one policy.
+
+    ``mean_delta_exact`` is the exact Fraction mean delta from the
+    recorded values; construction validates it against the summary
+    means within float-rounding distance, so a forged delta that
+    would flip the classification is refused. ``mean_delta_ms``
+    is derived from the summaries, never stored.
+    """
 
     classification: ComparisonClass
     baseline: TailGateResult
     candidate: TailGateResult
+    mean_delta_exact: Fraction | None = None
 
     def __post_init__(self) -> None:
         if type(self.baseline) is not TailGateResult or type(
             self.candidate
         ) is not TailGateResult:
             raise TailRatioError("comparison sides must be TailGateResult")
-        if self.baseline.policy != self.candidate.policy:
-            raise TailRatioError("comparison sides must share one policy")
-        delta = Fraction(self.candidate.summary.mean_ms) - Fraction(
-            self.baseline.summary.mean_ms
+        baseline = TailGateResult(
+            verdict=self.baseline.verdict,
+            summary=self.baseline.summary,
+            policy=self.baseline.policy,
+            breaches=self.baseline.breaches,
+            signals=self.baseline.signals,
+            slices=self.baseline.slices,
+            worst_slice=self.baseline.worst_slice,
+            reason=self.baseline.reason,
         )
-        if delta == 0:
-            # Summary means are float-rounded; an exact mean delta
-            # below float resolution can carry either sign. Accept
-            # any classification the exact delta could have derived.
-            plausible = {
-                _classify(self.baseline, self.candidate, Fraction(d))
-                for d in (-1, 0, 1)
-            }
-            if self.classification not in plausible:
-                raise TailRatioError(
-                    f"classification {self.classification!r} disagrees with "
-                    f"derived {sorted(c.value for c in plausible)!r}"
-                )
-        else:
-            expected = _classify(self.baseline, self.candidate, delta)
-            if self.classification is not expected:
-                raise TailRatioError(
-                    f"classification {self.classification!r} disagrees with "
-                    f"derived {expected!r}"
-                )
+        candidate = TailGateResult(
+            verdict=self.candidate.verdict,
+            summary=self.candidate.summary,
+            policy=self.candidate.policy,
+            breaches=self.candidate.breaches,
+            signals=self.candidate.signals,
+            slices=self.candidate.slices,
+            worst_slice=self.candidate.worst_slice,
+            reason=self.candidate.reason,
+        )
+        object.__setattr__(self, "baseline", baseline)
+        object.__setattr__(self, "candidate", candidate)
+        if baseline.policy != candidate.policy:
+            raise TailRatioError("comparison sides must share one policy")
+        float_delta = Fraction(candidate.summary.mean_ms) - Fraction(
+            baseline.summary.mean_ms
+        )
+        if self.mean_delta_exact is None:
+            object.__setattr__(self, "mean_delta_exact", float_delta)
+        elif type(self.mean_delta_exact) is not Fraction:
+            raise TailRatioError("mean_delta_exact must be a Fraction")
+        exact = self.mean_delta_exact
+        assert exact is not None
+        # The exact delta may differ from the float-summary delta
+        # only by float rounding of the two means.
+        rounding_bound = (
+            Fraction(max(baseline.summary.mean_ms, candidate.summary.mean_ms))
+            * Fraction(1, 10**12)
+        )
+        if abs(exact - float_delta) > rounding_bound:
+            raise TailRatioError(
+                "mean_delta_exact disagrees with the summary means"
+            )
+        expected = _classify(baseline, candidate, exact)
+        if self.classification is not expected:
+            raise TailRatioError(
+                f"classification {self.classification!r} disagrees with "
+                f"derived {expected!r}"
+            )
 
     @property
     def mean_delta_ms(self) -> float:
@@ -596,9 +777,9 @@ def _validate_records(
         if type(item) is not LatencyRecord:
             raise TailRatioError(f"record must be a LatencyRecord, got {_safe_repr(item)}")
         record = LatencyRecord(
-            case_id=item.case_id,
-            latency_ms=item.latency_ms,
-            slice_name=item.slice_name,
+            case_id=getattr(item, "case_id", None),  # type: ignore[arg-type]
+            latency_ms=getattr(item, "latency_ms", None),  # type: ignore[arg-type]
+            slice_name=getattr(item, "slice_name", None),  # type: ignore[arg-type]
         )
         if record.case_id in seen:
             raise TailRatioError(f"duplicate case_id {record.case_id!r}")
@@ -607,6 +788,8 @@ def _validate_records(
         items.append(record)
     if len(slices) > MAX_SLICES:
         raise TailRatioError(f"slices exceed {MAX_SLICES}")
+    if policy is not None:
+        policy = _rebuild_policy(policy)
     if policy is not None and policy.declared_slices:
         undeclared = slices - set(policy.declared_slices)
         if undeclared:
@@ -641,27 +824,29 @@ def evaluate_tail_gate(
     records: tuple[LatencyRecord, ...], policy: TailPolicy
 ) -> TailGateResult:
     """Gate one run on its tail shape; the mean never decides."""
-    if type(policy) is not TailPolicy:
-        raise TailRatioError(f"policy must be a TailPolicy, got {_safe_repr(policy)}")
-    # Rebuild the policy too: a mutated policy is revalidated.
-    policy = TailPolicy(
-        sla_p99_ms=policy.sla_p99_ms,
-        max_tail_ratio=policy.max_tail_ratio,
-        min_samples=policy.min_samples,
-        expected_samples=policy.expected_samples,
-        declared_slices=policy.declared_slices,
-        sla_max_ms=policy.sla_max_ms,
-    )
+    policy = _rebuild_policy(policy)
     items = _validate_records(records, policy)
     summary = summarize_latencies(items)
     breaches = _breaches_for(summary, policy)
-    signals = _signals_for(summary, policy, breaches)
-    verdict = _verdict_for(summary, policy, breaches)
+    present = frozenset(r.slice_name for r in items)
+    signals = _signals_for(summary, policy, breaches, present)
+    verdict = _verdict_for(summary, policy, breaches, present)
 
-    ratio_threshold = Fraction(policy.max_tail_ratio) * Fraction(summary.p50_ms)
-    # Attribution reads excess above the tighter of the ratio and
-    # SLA thresholds, so an SLA-only breach still names its slice.
-    threshold = min(ratio_threshold, Fraction(policy.sla_p99_ms))
+    # Attribution reads excess above the threshold of the breach it
+    # explains: the ratio threshold for tail pathology, the SLA
+    # bound for an SLA breach, the max bound for a max breach. An
+    # SLA breach never contaminates ratio attribution.
+    if TailBreach.TAIL_RATIO in breaches:
+        threshold = Fraction(policy.max_tail_ratio) * Fraction(summary.p50_ms)
+    elif TailBreach.SLA_P99 in breaches:
+        threshold = Fraction(policy.sla_p99_ms)
+    elif TailBreach.MAX_LATENCY in breaches and policy.sla_max_ms is not None:
+        threshold = Fraction(policy.sla_max_ms)
+    else:
+        threshold = min(
+            Fraction(policy.max_tail_ratio) * Fraction(summary.p50_ms),
+            Fraction(policy.sla_p99_ms),
+        )
     by_slice: dict[str, list[LatencyRecord]] = {}
     for record in items:
         by_slice.setdefault(record.slice_name, []).append(record)
@@ -752,6 +937,7 @@ def compare_tail_gate(
     regression; the mean delta is reported and never outvotes the
     candidate verdict or its tail movement.
     """
+    policy = _rebuild_policy(policy)
     baseline_items = _validate_records(baseline_records, policy)
     candidate_items = _validate_records(candidate_records, policy)
     baseline_cases = {r.case_id: r.slice_name for r in baseline_items}
@@ -772,7 +958,10 @@ def compare_tail_gate(
     ) / len(baseline_items)
     classification = _classify(baseline, candidate, exact_delta)
     return TailComparison(
-        classification=classification, baseline=baseline, candidate=candidate
+        classification=classification,
+        baseline=baseline,
+        candidate=candidate,
+        mean_delta_exact=exact_delta,
     )
 
 
@@ -790,6 +979,13 @@ def validate_reported_latency(
     """
     if type(reported) is not ReportedLatency:
         raise TailRatioError(f"reported must be ReportedLatency, got {_safe_repr(reported)}")
+    reported = ReportedLatency(
+        mean_ms=getattr(reported, "mean_ms", None),  # type: ignore[arg-type]
+        p50_ms=getattr(reported, "p50_ms", None),
+        p95_ms=getattr(reported, "p95_ms", None),
+        p99_ms=getattr(reported, "p99_ms", None),
+        tail_ratio=getattr(reported, "tail_ratio", None),
+    )
     _check_number("rel_tolerance", rel_tolerance, 0.0, 0.01)
     missing = [
         name
@@ -821,6 +1017,18 @@ def validate_reported_latency(
 
 
 def render_gate_summary(result: TailGateResult) -> str:
+    if type(result) is not TailGateResult:
+        raise TailRatioError("render needs a TailGateResult")
+    result = TailGateResult(
+        verdict=result.verdict,
+        summary=result.summary,
+        policy=result.policy,
+        breaches=result.breaches,
+        signals=result.signals,
+        slices=result.slices,
+        worst_slice=result.worst_slice,
+        reason=result.reason,
+    )
     s = result.summary
     lines = [
         f"tail-ratio verdict: {result.verdict.value}",

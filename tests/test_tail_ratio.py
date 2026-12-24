@@ -10,6 +10,7 @@ from agenteval_bench import cli
 from agenteval_bench.tail_ratio import (
     ComparisonClass,
     LatencyRecord,
+    LatencySummary,
     ReportedLatency,
     TailBreach,
     TailGateResult,
@@ -436,3 +437,124 @@ class TestRound1Findings:
         result = evaluate_tail_gate(records, policy)
         assert result.verdict is TailVerdict.FAIL
         assert TailBreach.MAX_LATENCY in result.breaches
+
+
+class TestRound2Findings:
+    def test_cli_mismatched_baseline_exit_2(self, tmp_path, monkeypatch, capsys):
+        doc = _case_doc()
+        doc["baseline_records"] = [
+            {"case_id": f"other-{i}", "latency_ms": 100, "slice": "chat"}
+            for i in range(100)
+        ]
+        path = tmp_path / "case.json"
+        path.write_text(json.dumps(doc))
+        code, _, err = _run_cli(
+            ["tail-ratio", "--case", str(path)], monkeypatch, capsys
+        )
+        assert code == 2
+        assert "Traceback" not in err
+
+    def test_impossible_summary_refused(self):
+        with pytest.raises(TailRatioError):
+            LatencySummary(
+                n=100, mean_ms=1e12, p50_ms=100, p95_ms=100,
+                p99_ms=100, max_ms=100,
+            )
+        with pytest.raises(TailRatioError):
+            LatencySummary(
+                n=1, mean_ms=5, p50_ms=5, p95_ms=6, p99_ms=6, max_ms=6
+            )
+
+    def test_forged_slice_inside_pass_refused(self):
+        from agenteval_bench.tail_ratio import TailSliceSummary
+
+        summary = LatencySummary(
+            n=100, mean_ms=100, p50_ms=100, p95_ms=100, p99_ms=100, max_ms=100
+        )
+        forged = TailSliceSummary(
+            slice_name="chat",
+            summary=LatencySummary(
+                n=100, mean_ms=1e9, p50_ms=100, p95_ms=100,
+                p99_ms=1e12, max_ms=1e12,
+            ),
+            tail_records=0, tail_share=0.0, tail_excess_share=0.0,
+        )
+        with pytest.raises(TailRatioError):
+            TailGateResult(
+                verdict=TailVerdict.PASS, summary=summary, policy=POLICY,
+                breaches=(), signals=(), slices=(forged,),
+                worst_slice=None, reason="forged",
+            )
+
+    def test_mutable_breaches_list_refused(self):
+        result = evaluate_tail_gate(_system_a(), POLICY)
+        with pytest.raises(TailRatioError):
+            TailGateResult(
+                verdict=result.verdict, summary=result.summary,
+                policy=result.policy, breaches=[], signals=result.signals,
+                slices=result.slices, worst_slice=None, reason="x",
+            )
+
+    def test_mutated_reported_nan_refused(self):
+        summary = summarize_latencies(_system_b())
+        reported = ReportedLatency(
+            mean_ms=summary.mean_ms, p50_ms=summary.p50_ms,
+            p95_ms=summary.p95_ms, p99_ms=summary.p99_ms,
+            tail_ratio=summary.tail_ratio,
+        )
+        object.__setattr__(reported, "p99_ms", float("nan"))
+        with pytest.raises(TailRatioError):
+            validate_reported_latency(reported, _system_b())
+
+    def test_ratio_attribution_not_contaminated_by_sla(self):
+        fast = _records([100.0] * 60, slice_name="fast", prefix="f")
+        mild = _records([290.0] * 35, slice_name="mild", prefix="m")
+        cat = _records([1000.0] * 5, slice_name="cat", prefix="x")
+        policy = TailPolicy(sla_p99_ms=110.0, max_tail_ratio=3.0)
+        result = evaluate_tail_gate(fast + mild + cat, policy)
+        assert result.worst_slice == "cat"
+
+    def test_max_only_breach_attributed(self):
+        records = _records([100.0] * 99 + [1000.0], slice_name="chat")
+        policy = TailPolicy(
+            sla_p99_ms=10000.0, max_tail_ratio=3.0, sla_max_ms=150.0
+        )
+        result = evaluate_tail_gate(records, policy)
+        assert result.breaches == (TailBreach.MAX_LATENCY,)
+        assert result.worst_slice == "chat"
+
+    def test_excess_records_and_missing_declared_slice_unknown(self):
+        policy = TailPolicy(
+            sla_p99_ms=200.0, max_tail_ratio=3.0, expected_samples=100
+        )
+        diluted = _records([57.9] * 995 + [500.0] * 5)
+        result = evaluate_tail_gate(diluted, policy)
+        assert result.verdict is TailVerdict.UNKNOWN
+        declared = TailPolicy(
+            sla_p99_ms=200.0, max_tail_ratio=3.0,
+            declared_slices=("chat", "batch-export"),
+        )
+        absent = evaluate_tail_gate(_records([100.0] * 100), declared)
+        assert absent.verdict is TailVerdict.UNKNOWN
+
+    def test_decimal_bound_inclusive(self):
+        records = _records([0.3] * 98 + [0.9, 0.9])
+        policy = TailPolicy(sla_p99_ms=10.0, max_tail_ratio=3.0)
+        assert evaluate_tail_gate(records, policy).verdict is TailVerdict.PASS
+
+    def test_forged_empty_objects_typed(self):
+        forged = object.__new__(LatencyRecord)
+        with pytest.raises(TailRatioError):
+            summarize_latencies((forged,))
+        with pytest.raises(TailRatioError):
+            compare_tail_gate(_system_a(), _system_a(), "x")  # type: ignore[arg-type]
+
+    def test_identical_sides_cannot_be_improvement(self):
+        from agenteval_bench.tail_ratio import TailComparison
+
+        result = evaluate_tail_gate(_system_a(), POLICY)
+        with pytest.raises(TailRatioError):
+            TailComparison(
+                classification=ComparisonClass.IMPROVEMENT,
+                baseline=result, candidate=result,
+            )
