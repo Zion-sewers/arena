@@ -812,252 +812,32 @@ def _coarsening_is_identity(trace: TraceRecord) -> bool:
     return len(sizes) < 2 or max(sizes.values()) < 2
 
 
-@dataclass(frozen=True)
-class ScaleGateResult:
-    """The release-gate verdict over a stratified report.
-
-    The result carries the trace, policy, and deformation battery
-    it was computed from and recomputes its evidence at
-    construction: a PASS assembled from invented strata or invented
-    stability diffs does not construct.
-    """
-
-    report: StratifiedReport
-    stability: tuple[StabilityResult, ...]
-    verdict: ScaleVerdict
-    reasons: tuple[str, ...]
-    trace: TraceRecord
-    policy: ScalePolicy
-    deformed_traces: tuple[TraceRecord, ...] = ()
-    expected_order: tuple[str, ...] | None = None
-
-    def __post_init__(self) -> None:
-        if type(self.report) is not StratifiedReport:
-            raise ScaleSeparationError("report must be a StratifiedReport")
-        if type(self.stability) not in (tuple, list):
-            raise ScaleSeparationError("stability must be a sequence")
-        stability = tuple(self.stability)
-        for entry in stability:
-            if type(entry) is not StabilityResult:
-                raise ScaleSeparationError(
-                    f"stability entries must be StabilityResult, got {entry!r}"
-                )
-        object.__setattr__(self, "stability", stability)
-        if type(self.verdict) is not ScaleVerdict:
-            raise ScaleSeparationError(f"verdict must be a ScaleVerdict, got {self.verdict!r}")
-        if type(self.reasons) not in (tuple, list):
-            raise ScaleSeparationError("reasons must be a sequence of strings")
-        reasons = tuple(_check_text("reason", r) for r in self.reasons)
-        if not reasons or any(not r.strip() for r in reasons):
-            raise ScaleSeparationError("a gate verdict carries at least one reason")
-        object.__setattr__(self, "reasons", reasons)
-        if type(self.trace) is not TraceRecord:
-            raise ScaleSeparationError("trace must be a TraceRecord")
-        if type(self.policy) is not ScalePolicy:
-            raise ScaleSeparationError("policy must be a ScalePolicy")
-        if type(self.deformed_traces) not in (tuple, list):
-            raise ScaleSeparationError("deformed_traces must be a sequence")
-        deformed = tuple(self.deformed_traces)
-        for deformed_entry in deformed:
-            if type(deformed_entry) is not TraceRecord:
-                raise ScaleSeparationError(
-                    "deformed_traces must be TraceRecord values, "
-                    f"got {deformed_entry!r}"
-                )
-        object.__setattr__(self, "deformed_traces", deformed)
-        # Recompute the evidence from the carried inputs. The
-        # end-to-end context score decides nothing and is the one
-        # field not recomputed; strata and stability must match
-        # exactly, and the verdict must be the one the evidence
-        # derives.
-        recomputed = stratified_report(self.trace, self.policy)
-        if (
-            self.report.trace_id != recomputed.trace_id
-            or self.report.strata != recomputed.strata
-        ):
-            raise ScaleSeparationError(
-                "report does not recompute from the carried trace and policy"
-            )
-        if self.expected_order is not None:
-            if type(self.expected_order) not in (tuple, list):
-                raise ScaleSeparationError("expected_order must be a sequence")
-            object.__setattr__(
-                self, "expected_order", tuple(self.expected_order)
-            )
-        if self.report.end_to_end_score is not None and (
-            self.expected_order is None
-            or self.report.end_to_end_score
-            != positional_end_to_end_score(self.trace, self.expected_order)
-        ):
-            raise ScaleSeparationError(
-                "end-to-end context score does not recompute from the "
-                "carried trace and expected order"
-            )
-        expected_stability = tuple(
-            check_stability(self.trace, entry, self.policy) for entry in deformed
-        )
-        if stability != expected_stability:
-            raise ScaleSeparationError(
-                "stability results do not recompute from the carried "
-                "deformation battery"
-            )
-        exercised = {
-            kind
-            for entry in stability
-            if entry.measured
-            for kind in entry.kinds
-        }
-        if not self.report.all_strata_green or not all(
-            s.within_bound for s in stability
-        ):
-            derived = ScaleVerdict.FAIL
-        elif exercised != set(DEFORMATION_KINDS) or _coarsening_is_identity(
-            self.trace
-        ):
-            derived = ScaleVerdict.UNKNOWN
-        else:
-            derived = ScaleVerdict.PASS
-        if self.verdict is not derived:
-            raise ScaleSeparationError(
-                f"verdict {self.verdict.value} does not match the carried "
-                f"evidence, which derives {derived.value}"
-            )
-
-    @property
-    def max_stratum_diff(self) -> float | None:
-        if not self.stability:
-            return None
-        return max(s.max_diff for s in self.stability)
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "schema_version": SCHEMA_VERSION,
-            "verdict": self.verdict.value,
-            "reasons": list(self.reasons),
-            "report": self.report.to_dict(),
-            "stability": [s.to_dict() for s in self.stability],
-            "max_stratum_diff": self.max_stratum_diff,
-        }
-
-
-def check_release_gate(
+def _derive_gate_outcome(
+    report: StratifiedReport,
+    stability: tuple[StabilityResult, ...],
     trace: TraceRecord,
-    policy: ScalePolicy,
-    deformed_traces: Sequence[TraceRecord] = (),
-    expected_order: Sequence[str] | None = None,
-) -> ScaleGateResult:
-    """Gate a release on the stratified report, never the global.
+) -> tuple[ScaleVerdict, tuple[str, ...]]:
+    """The one derivation site for a gate verdict and its reasons.
 
-    PASS requires every stratum at or above its declared floor
-    (worst member included), every benign deformation in the
-    battery inside the declared stability bound, and both
-    deformation classes exercised. A red stratum or an
-    out-of-bound deformation is FAIL. A battery missing a class
-    is UNKNOWN: that stability was not measured, and unmeasured
-    blocks.
+    ``check_release_gate`` builds results through this function and
+    ``ScaleGateResult.__post_init__`` recomputes through it, so the
+    reason text rendered beside a verdict is always the text the
+    carried evidence derives. Invented, softened, reordered, or
+    duplicated reasons do not construct.
     """
-    if type(deformed_traces) not in (tuple, list):
-        raise ScaleSeparationError("deformed_traces must be a sequence")
-    report = stratified_report(trace, policy, expected_order=expected_order)
-    stability = tuple(
-        check_stability(trace, deformed, policy) for deformed in deformed_traces
-    )
-    reasons: list[str] = []
-    failed = [s for s in report.strata if not s.passed]
-    for stratum in failed:
-        if stratum.score < stratum.floor:
-            reasons.append(
-                f"{stratum.scale.value} stratum {stratum.score:.4f} below "
-                f"declared floor {stratum.floor:.4f}"
-            )
-        if (
-            stratum.worst_floor is not None
-            and stratum.worst_score is not None
-            and stratum.worst_score < stratum.worst_floor
-        ):
-            reasons.append(
-                f"{stratum.scale.value} worst member {stratum.worst_id} "
-                f"{stratum.worst_score:.4f} below declared worst floor "
-                f"{stratum.worst_floor:.4f}"
-            )
-    for index, result in enumerate(stability):
-        if result.max_diff > result.bound:
-            reasons.append(
-                f"deformation {index} moved a stratum or member by "
-                f"{result.max_diff:.4f}, beyond the declared bound "
-                f"{result.bound:.4f}"
-            )
-        if not result.deformed_green:
-            reasons.append(
-                f"deformation {index} left a stratum below its declared "
-                "floor under re-judgment"
-            )
-    if reasons:
-        return ScaleGateResult(
-            report=report,
-            stability=stability,
-            verdict=ScaleVerdict.FAIL,
-            reasons=tuple(reasons),
-            trace=trace,
-            policy=policy,
-            deformed_traces=tuple(deformed_traces),
-            expected_order=(
-                tuple(expected_order) if expected_order is not None else None
-            ),
-        )
-    exercised = {
-        kind for entry in stability if entry.measured for kind in entry.kinds
-    }
-    if exercised != set(DEFORMATION_KINDS) or _coarsening_is_identity(trace):
-        if _coarsening_is_identity(trace):
-            unknown_reason = (
-                "subtask coarsening is the identity on this trace (one "
-                "subtask, or every subtask a singleton); scale "
-                "separation was not exercised"
-            )
-        else:
-            missing = sorted(
-                kind.value
-                for kind in DEFORMATION_KINDS
-                if kind not in exercised
-            )
-            unknown_reason = (
-                "deformation battery does not exercise "
-                + ", ".join(missing)
-                + " under a recorded re-judgment; that stability is "
-                "unmeasured and unmeasured cannot gate"
-            )
-        return ScaleGateResult(
-            report=report,
-            stability=stability,
-            verdict=ScaleVerdict.UNKNOWN,
-            trace=trace,
-            policy=policy,
-            deformed_traces=tuple(deformed_traces),
-            expected_order=(
-                tuple(expected_order) if expected_order is not None else None
-            ),
-            reasons=(unknown_reason,),
-        )
+    verdict, reasons = _derive_gate_outcome(report, stability, trace)
     return ScaleGateResult(
         report=report,
         stability=stability,
-        verdict=ScaleVerdict.PASS,
+        verdict=verdict,
+        reasons=reasons,
         trace=trace,
         policy=policy,
         deformed_traces=tuple(deformed_traces),
         expected_order=(
             tuple(expected_order) if expected_order is not None else None
         ),
-        reasons=(
-            (
-                "every stratum at or above its declared floor and every "
-                "benign deformation, both classes exercised, inside the "
-                "declared stability bound"
-            ),
-        ),
     )
-
 
 # --- JSON case boundary -------------------------------------------------
 #
