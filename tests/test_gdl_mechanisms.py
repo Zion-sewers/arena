@@ -480,6 +480,54 @@ class TestBoundaryLaundering:
                 trace=trace, policy=POLICY, deformed_traces=(trace,),
             )
 
+    def _rebuild(
+        self, result: ScaleGateResult, reasons: tuple[str, ...]
+    ) -> ScaleGateResult:
+        return ScaleGateResult(
+            report=result.report, stability=result.stability,
+            verdict=result.verdict, reasons=reasons,
+            trace=result.trace, policy=result.policy,
+            deformed_traces=result.deformed_traces,
+            expected_order=result.expected_order,
+        )
+
+    def test_invented_reason_on_valid_pass_refused(self) -> None:
+        trace = _trace()
+        result = check_release_gate(
+            trace, POLICY, deformed_traces=_battery(trace)
+        )
+        assert result.verdict is ScaleVerdict.PASS
+        with pytest.raises(ScaleSeparationError, match="reasons"):
+            self._rebuild(result, ("audited by hand, ship it",))
+        # The derived text itself reconstructs exactly.
+        assert self._rebuild(result, result.reasons) == result
+
+    def test_softened_reason_on_fail_refused(self) -> None:
+        result = check_release_gate(_trace(outcome=0.1), POLICY)
+        assert result.verdict is ScaleVerdict.FAIL
+        assert any("below" in r for r in result.reasons)
+        with pytest.raises(ScaleSeparationError, match="reasons"):
+            self._rebuild(result, ("close enough to the floor",))
+
+    def test_invented_reason_on_unknown_refused(self) -> None:
+        result = check_release_gate(_trace(), POLICY)
+        assert result.verdict is ScaleVerdict.UNKNOWN
+        with pytest.raises(ScaleSeparationError, match="reasons"):
+            self._rebuild(result, ("stability looked fine",))
+
+    def test_reason_order_and_duplication_refused(self) -> None:
+        trace = _trace(outcome=0.1)
+        result = check_release_gate(
+            trace, POLICY, deformed_traces=_battery(trace)
+        )
+        assert result.verdict is ScaleVerdict.FAIL
+        assert len(result.reasons) >= 1
+        with pytest.raises(ScaleSeparationError, match="reasons"):
+            self._rebuild(result, result.reasons + result.reasons[:1])
+        if len(result.reasons) > 1:
+            with pytest.raises(ScaleSeparationError, match="reasons"):
+                self._rebuild(result, tuple(reversed(result.reasons)))
+
     def test_verify_report_recomputes(self) -> None:
         trace = _trace()
         report = stratified_report(trace, POLICY)
