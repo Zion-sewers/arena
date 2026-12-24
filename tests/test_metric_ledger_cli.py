@@ -1300,6 +1300,7 @@ _METRIC_VALUE = re.compile(
     r"\d+\.\d+\s*%|\d+\.\d+|\d+\s*%|\d+/\d+"
     r"|z\s*=\s*[-+]?\d|chi2\s*=\s*[-+]?\d"
     r"|mined \d+|corpus: \d+ trace|consecutive failures: \d+"
+    r"|culprit_set_size: \d+"
     r"|\d+ (?:tests?|cases?|instances?|runs?|bins?|observations?|scores?|points?|versions?|traces?|prompts?|payloads?|candidates?)\b"
     r"|\b(?:score|rate|total|count|recorded)\s*:?\s*\d+\b"
 )
@@ -3017,6 +3018,7 @@ def test_differential_gate_scans_culprit_set_size(monkeypatch, capsys):
     assert code == 0, out
     assert "differential gate: PASS" in out
     assert "Metric ledger (differential-gate): 1/1 metrics clean" in out
+    assert "culprit_set_size: 0" in out
     _assert_stdout_covered(
         out,
         "differential-gate",
@@ -3025,32 +3027,6 @@ def test_differential_gate_scans_culprit_set_size(monkeypatch, capsys):
                 r"^culprit_set_size: \d+",
                 "culprit_set_size",
                 "culprit_set_size line",
-            ),
-            (
-                r"^suite: \S+ \([0-9a-f]+\)",
-                None,
-                "suite identity (declared component)",
-            ),
-            (
-                r"^(baseline|candidate): \S+ \(.*\d+ failures, "
-                r"context only\)",
-                None,
-                "absolute failure counts, context only",
-            ),
-            (
-                r"^baseline_overlap: case-02, case-05",
-                None,
-                "baseline overlap list (declared component)",
-            ),
-            (
-                r"^fixed_failures: case-07",
-                None,
-                "fixed failures list (declared component)",
-            ),
-            (
-                r"^reason: .*\d+ pre-existing",
-                None,
-                "overlap count in reason (declared component)",
             ),
         ],
     )
